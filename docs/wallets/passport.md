@@ -273,15 +273,16 @@ Notes from driving it:
   So the board cropped the scene to the scaler's input window before the
   model saw it (`scaler_window`, a **STOP-GAP** for rsemu#245; gone on the
   rsemu 0.2 crates, whose `ovm7690` decodes the scaler's input size as a
-  centred window `[?]` of the array, the window registers `0x17`-`0x1A`
-  not decoded, and averages by area instead of nearest neighbour), and the scenario
+  centred window `[?]` of the array, and averages by area instead of nearest neighbour), and the scenario
   holds the code as a person holds a dense one, close enough to fill the
   viewfinder: `camera qr-close` draws the code and its quiet zone across
   the field's height, 3.4 pixels a module on the frame. Read at once (the
-  review within 4 s), signed, and the signed PSBT read back off the screen
-  as an animated UR. At `camera qr`'s distance it was still not read on
-  rsemu 0.0.32 (2.75 pixels, nearest neighbour; not re-tried on 0.2's area
-  averaging): whether a unit's camera reads it there is open (below). The
+  review 3.5 s after the code is shown), signed, and the signed PSBT read back off the screen
+  as an animated UR. At `camera qr`'s distance it is still not read: on
+  rsemu 0.0.32 (2.75 pixels, nearest neighbour), and on 0.0.33 with the
+  window and area averaging rsemu 0.2 also has (2026-12-13: the whole code
+  in the viewfinder for 30 s, nothing decoded). Whether a unit's camera
+  reads it there is open (below). The
   animated `sign-qr.wlt` passes with the crop as before (114 s virtual).
   On the 0.2 crates (2026-12-13), rsemu's window and averaging and the
   `power-on = "pattern"` SRAMs in place of both stop-gaps:
@@ -388,8 +389,12 @@ round of a few instructions.
   (rsemu#243).
 - Whether a unit reads a single dense code (a whole PSBT as one UR part,
   version 18) held so it fills only 81 % of the viewfinder's height (2.75
-  pixels a module): the board did not, with rsemu 0.0.32's
-  nearest-neighbour scaling (not re-tried on 0.2's area averaging); held
-  to fill it, it does (*Signing over QR*). And where the
-  OV7690's scaler window sits in the array (centred is assumed; the
-  window registers `0x17`-`0x1A` need the data sheet).
+  pixels a module): the board does not, with nearest-neighbour scaling
+  (rsemu 0.0.32) or area averaging (0.0.33, as 0.2); held to fill it, it
+  does (*Signing over QR*). And where the OV7690's scaler window sits in
+  the array: rsemu centres it, and it is not observable from the
+  registers. v2.4.0 writes the readout window `0x17`-`0x1A` = `0x69`,
+  `0xA4`, `0x0C`, `0xF6` (the whole array and its margin, 656 x 492, on
+  the OmniVision parts that name them `HSTART`/`HSIZE`/`VSTART`/`VSIZE`),
+  which rsemu stores and reads back only; no document available places the
+  scaler's 576 x 480 input inside that readout.
