@@ -257,8 +257,8 @@ spaces (`space`) and each glyph's reading, so every text a step read, and
 every step's outcome, is then what this font gives. A font that learned
 new glyphs resumes; one that reads a glyph the run read otherwise (a
 relabel, or a glyph that was unknown and is known now) does not (`prefix
-state ...: this font reads N of the M glyphs its run read otherwise ...;
-ignored`), and runs the prefix itself. `script::tests::
+state ...: save state: not a prefix state of this run: this font reads N
+of the M glyphs its run read otherwise ...; ignored`), and runs the prefix itself. `script::tests::
 a_prefix_state_outlives_learned_glyphs_but_not_a_relabel` checks both. Every cache keeps a state under the key's **name**
 (`script::prefix_name`): the first 16 hex digits of the build's identity,
 a dash, and the FNV-1a 128 of `<build>/<key>`, where the build's identity

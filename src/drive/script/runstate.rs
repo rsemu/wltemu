@@ -304,9 +304,12 @@ pub(super) fn load(
     let script = f.section(SCRIPT).map(decode_script).transpose()?;
     let prefix = f.section(PREFIX).map(decode_prefix).transpose()?;
     if let Some(next) = next {
-        let refuse = |why: String| DriveError::Failed {
-            what: "a prefix state of this run".into(),
-            seen: why,
+        // A save-state refusal, as one of another model or image is: the
+        // log reads "save state: not a prefix state of this run: ...".
+        let refuse = |why: String| {
+            DriveError::Wallet(crate::Error::State(format!(
+                "not a prefix state of this run: {why}"
+            )))
         };
         let p = prefix
             .as_ref()
