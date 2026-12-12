@@ -1388,17 +1388,44 @@ configured, genuine light red (dev-signed), and the GPU still blank
 The blank GPU is CatCard's behaviour, not the board's: read in its source
 (`crates/catcard-fw/src/gpu.rs` at v7.0.0-beta1), CatCard never programs
 the STM32C011 ("Its firmware update is not used either"). It only talks
-to the co-processor's application at 0x65, to show the activity bar
-during a blocking callgate call (`display::scroll_busy_bar`), and it
-probes it the first time: G_RESET released, `v` polled 50 times 10 ms
-apart; with no answer it logs "gpu: no answer at 0x65; no activity bar"
-and draws its own sweep instead (`SWEEP_AT_LOGIN`). On a unit that left
-the factory under stock firmware the C011 holds the stock application,
-which CatCard would find; the emulated unit boots CatCard on a factory
-bootloader with nothing ever written to the C011, so the probe finds
-nobody, as it would on a real unit in that state. A CatCard run on a
-unit whose C011 stock firmware programmed first (stock firmware, then
-CatCard installed over it) is not exercised.
+to the co-processor's application at 0x65, to have it draw its activity
+bar during a blocking callgate call (`display::scroll_busy_bar`), and it
+probes it the first time it asks: G_RESET released, `v` polled 50 times
+10 ms apart; with no answer it logs "gpu: no answer at 0x65; no activity
+bar". But that bar is only CatCard's fallback: `display::Busy::start`
+first starts CatCard's own blue-white sweep along the bottom rows (DMA1
+channel 7 feeding SPI1, `SWEEP_AT_LOGIN`), and asks the co-processor only
+when the sweep cannot start (no heap block for its buffer, a buffer in
+the callgate's SRAM, a panel command refused). So a unit whose C011 holds
+the stock application runs CatCard exactly as a blank one does, and the
+co-processor is never spoken to: `coldcard-q1-catcard-over-stock.wlt`
+(below) shows it, the sweep under "Logging in...", the C011 running
+stock's application (`gpu=app`) and no "gpu:" line in CatCard's log. The
+GPU path itself is not reached by any scenario.
+
+**CatCard over stock firmware on the Q** (2026-12-13, rsemu 0.0.33):
+`scenarios/coldcard-q1-catcard-over-stock.wlt` passes (356 s of virtual
+time, 2,140 s of host time from a blank unit). Stock 1.5.3Q from the
+factory (the self-test programs the C011 with its application; bagged;
+PIN 12-3456), then the Q build of CatCard 7.0.0-beta1 put on the card and
+installed the way the clean-room install guide gives
+(install-and-usb-transport.md: Advanced/Tools -> Upgrade Firmware -> From
+MicroSD; stock's "This code was signed by an EXTERNAL CONTRIBUTOR and not
+Coinkite" story, "7.0.0b1 2026-11-13", accepted). The bootloader installs
+it ("Danger! Custom!" and its progress bar) and CatCard asks for its PIN
+about 35 s later: `Identify` says "q1", "7.0.0b1", locked and not blank,
+so CatCard sees the PIN stock chose, and stock's 12-3456 typed on
+CatCard's own login opens its menu (New, Scan QR, Settings, Import,
+Utils: the stock unit held no wallet). The genuine light reads green, not
+red as on a unit whose bootloader installed CatCard itself: the install
+went through stock's gate 18/7, which writes the new image's world check
+to SE slot 14 (coldcard-emu docs/BOOTLOADER.md, citing
+install-and-usb-transport.md §2b). CatCard's log, paged out with `catcard
+log`, reads "pin: setup -> prefix, 13 left, 0 fails", "pin: attempt -> in,
+secret slot EMPTY", "pin: unlocked", and nothing about the GPU; the C011
+keeps running the stock application (`gpu=app`) beside CatCard's own
+sweep. CatCard's screens there are checked over USB and in the PNGs, not
+read: a scenario has one font, and this one reads stock's.
 
 `scenarios/coldcard-q1-catcard.wlt` (2026-12-11) takes the Q further:
 PIN 12-3456 chosen ("New PIN prefix", the anti-phishing words "carry
@@ -1412,8 +1439,32 @@ noise art, x < 250, scrolled a line a press) and checked as a valid
 BIP-39 mnemonic, the quiz ("Which is word 11?", three numbered choices)
 answered from them with `nth`, "Wallet created", and the master
 fingerprint in the status bar checked against the words (`btc
-fingerprint`). Not driven yet on the Q: USB (CatCard's protocol and
-pairing as on the Mk3), signing, a card.
+fingerprint`). On 2026-12-13 (rsemu 0.0.33) the scenario goes on from
+that wallet (checkpoint `catcard-q1-wallet`; the 12 words drawn on this
+machine seed are "custom obscure among trigger blanket engage pig yard
+decrease fury surround ridge", 8F7F38BC) over USB: CatCard's paired
+channel as on the Mk3 ("Pair with this computer? / 480 583 / same code
+on computer?" over the menu, the code read off the LCD and compared with
+the host's, accepted with ENTER, the sealed `PairConfirm` `Ok`);
+`Identify` and `HostInfo` sealed; `HostAddresses` answered on the device
+(the account, the chain checklist, its names read right of their icons,
+walked down to "Share these"): fingerprint, BIP-84 and BIP-86 account
+keys and the first BIP-84 address are the words'; the sign blob for
+`coldcard-q1-catcard-unsigned.psbt` (made from those words by
+`drive::btc::psbt::unsigned`; tests/coldcard_q1.rs keeps it so) reviewed
+("0.00060000 BTC") and approved: the signed PSBT finalizes and the
+returned transaction verifies against the output it spends. Then **the
+card**: the same PSBT put on microSD slot A, the Sign tile, From SD,
+"which storage?" -> SD card A (top); one PSBT, so no picker: "stretching
+the seed", then "Sign transaction" read line by line ("Sending 0.00060000
+BTC", "Fee 0.00001000 BTC (1%)", "1 of 1 inputs ours", the destination,
+"change 0.00039000 BTC"), ENTER signs; "Signed / show it as QR" -> BBQr,
+whose four parts are read off the LCD (`capture ... qr parts`), joined,
+inflated and verified as a PSBT; and SIGNED.PSB (471 bytes) and FINAL.TXN
+(444 bytes, hex) taken off the card verify the same way: all three are
+the same transaction, fbca3a44.... 195 s of virtual time; 900 s of host
+time from the wallet's prefix state (the whole scenario from reset about
+2,100 s).
 `catcard-q1.glyphs` reads every one of those screens since its `space`
 went from 5 to 8 (the 7x14 face's word gaps are 8 columns, the 10x20
 face's letters sit up to 7 apart: "prefi x" and "Col l ecti ng" before);
