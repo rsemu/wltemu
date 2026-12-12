@@ -49,6 +49,8 @@ pub fn catalog() -> rsemu_core::Result<Catalog> {
     rsemu_dev_samd51::register(&mut c)?;
     #[cfg(feature = "rsemu-dev-k210")]
     rsemu_dev_k210::register(&mut c)?;
+    #[cfg(feature = "rsemu-dev-nrf52")]
+    rsemu_dev_nrf52::register(&mut c)?;
     Ok(c)
 }
 

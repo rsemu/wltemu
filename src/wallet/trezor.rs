@@ -23,9 +23,11 @@ use crate::firmware::Image;
 use crate::firmware::trezor::Shape;
 use crate::{Error, Result};
 
+pub mod ble;
 pub(crate) mod board;
 pub(crate) mod boot;
 pub mod direct;
+pub mod spi_slave;
 pub mod t1;
 pub mod t2;
 pub mod t2b1;

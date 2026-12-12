@@ -26,9 +26,8 @@
   #   bus 4: I2C5 on PD0/PD1 [?]: 0x38, the touch controller, below
   #
   # Not wired yet: the DSI panel (an ST7701S-class controller from its init
-  # sequence, rsemu#248; the picture is the LTDC's scan-out), the BLE
-  # co-processor (USART3 at 1 Mbaud with RTS/CTS and SPI1 as a slave [?]),
-  # the haptic driver and the STWLC32 (above), NFC.
+  # sequence, rsemu#248; the picture is the LTDC's scan-out), the haptic
+  # driver and the STWLC32 (above), NFC. The BLE co-processor: below.
 
   # -- the power button: a switch to ground [?] on PE5 ------------------------
   #
@@ -136,3 +135,42 @@
   wire spi2.mosi     -> tropic01.mosi
   wire tropic01.miso -> spi2.miso
   wire gpioi.p0      -> tropic01.cs { pull = "up" }
+
+  # -- the BLE co-processor: an nRF52832 [?] on USART3, SPI1 and five GPIOs ---
+  #
+  # Its application (Trezor's "BLE Gateway", Zephyr) is the one the firmware
+  # carries, run on a second rsemu machine (machines/trezor-t3w1-ble.board)
+  # that src/wallet/trezor/ble.rs steps beside this one; `ble` is its end on
+  # this board: its reset and strap inputs, its output pins, the USART3 link.
+  # Its bootloader (MCUboot serial recovery, not published) is a
+  # protocol-level stand-in there. docs/wallets/trezor.md, *Safe 7: the BLE
+  # co-processor*.
+  #
+  # From the firmware (2.13.1, running here, and its code read as data): it
+  # configures PE7, PE11 (inputs), PE13, PE15 and PG0 (outputs) beside USART3
+  # and SPI1, and de-initialises the same set together; it reads PE11 before
+  # it starts a receive. Run against the application:
+  #
+  #   PG0  -> nRESET, active low [?]: pulsed 50 ms to restart the part
+  #   PE15 -> held high across that pulse to keep it in its bootloader [?];
+  #           to P0.14 as well [?] (the application senses P0.14 high)
+  #   PE13 -> P0.12: a pulse there and the application clocks one SPI
+  #           transfer (it watches P0.12 rising on GPIOTE channel 7)
+  #   P0.29 -> PE11 [?]: the application drives P0.29 from its send queue
+  #           (from the image's code)
+  #   P0.25 -> PE7 [?]: the one pair left
+  #
+  # USART3 (1 Mbaud, RTS/CTS; flow control not modelled) is a link to it.
+  replace object usart3 "st.usart" { clock = uartclk, variant = "u5", link = "ble" }
+  object ble "trezor.ble" { clock = hse * 1000000 / hse-hz, link = "ble", version = "@BLE_VERSION@", hash = "@BLE_HASH@" }
+  wire gpiog.p0  -> ble.reset { pull = "up" }
+  wire gpioe.p15 -> ble.boot
+  wire gpioe.p15 -> ble.in0_14
+  wire gpioe.p13 -> ble.in0_12
+  wire ble.p0_29 -> gpioe.in11
+  wire ble.p0_25 -> gpioe.in7
+
+  # STOP-GAP (rsemu#251): SPI1 is the slave of the nRF's SPIM0, and rsemu's
+  # `stm32.spi-h7` does not clock a slave; src/wallet/trezor/spi_slave.rs
+  # stands in for it (what it models and where it departs: there).
+  replace object spi1 "trezor.spi-slave" { clock = pclk2 }

@@ -42,6 +42,7 @@ std = [
     "rsemu-cpu-riscv?/std",
     "rsemu-dev-display?/std",
     "rsemu-dev-k210?/std",
+    "rsemu-dev-nrf52?/std",
     "rsemu-dev-periph?/std",
     "rsemu-dev-samd51?/std",
     "rsemu-dev-secure?/std",
@@ -142,6 +143,9 @@ trezor = [
     "rsemu-dev-stm32/machine-stm32u5g9-tz",
     "rsemu-dev-secure/dev-tropic01",
     "rsemu-dev-periph/dev-npm1300",
+    # Its BLE co-processor, an nRF52832 running the application the firmware
+    # carries (src/wallet/trezor/ble.rs).
+    "rsemu-dev-nrf52/machine-nrf52832",
     # A Safe 5 release keeps the bootloader it carries DEFLATE-compressed;
     # `bootloader auto` inflates the 2.1.6 that 2.7.2 - 2.8.1 carry, which
     # Trezor does not publish (src/wallet/trezor/t3.rs `carried_bootloader`).
@@ -381,6 +385,8 @@ rsemu-cpu-riscv = { version = "0.2.0", default-features = false, optional = true
 rsemu-dev-display = { version = "0.2.1", default-features = false, optional = true }
 # Kendryte K210 and its boards (M5StickV, Maix Amigo): Krux.
 rsemu-dev-k210 = { version = "0.2.1", default-features = false, optional = true }
+# Nordic nRF52832/52840 (the Trezor Safe 7's BLE co-processor).
+rsemu-dev-nrf52 = { version = "0.2.0", default-features = false, optional = true }
 # Small board parts: the keypad matrix, touch controllers, cameras, PMICs,
 # the ADP5587, the GM65 scanner, the I2C bridge.
 rsemu-dev-periph = { version = "0.2.1", default-features = false, optional = true }

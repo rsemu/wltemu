@@ -1979,9 +1979,11 @@ everything, above.
 - Safe 7 MCU part (STM32U5G9-class [?]); the panel's controller
   (ST7701S-class from its init sequence [?]) and the touch controller's
   part and interrupt pin; the haptic driver (DRV2624/2625-class [?]) and
-  the part at 0x61 on I2C2 (the STWLC32 [?]); the BLE part (an nRF52-class
-  part running a Zephyr image [?]) and its link (USART3 with RTS/CTS and
-  SPI1 as a slave, seen; which pins, and which is which, not); the OPTIGA's
+  the part at 0x61 on I2C2 (the STWLC32 [?]); the BLE part (an nRF52832
+  [?], from its image's vector table) and its pins: PG0 its reset and PE15
+  its bootloader strap (and P0.14) [?], P0.29 to PE11 and P0.25 to PE7 [?]
+  (*Safe 7: the BLE co-processor*); what the firmware waits for after its
+  first exchange with the application; the OPTIGA's
   reset pin and the TROPIC01's GPO; what the boardloader leaves (the RTC
   clock, and `NSACR` = 0xC00, which the firmware needs, *On rsemu
   0.0.33*); the board-capabilities block's place (`0x0C00BF00` [?]); the
@@ -2256,7 +2258,8 @@ bootloader):
    ([rsemu#248](https://github.com/rsemu/rsemu/issues/248)); the board names
    no panel and the picture is the LTDC's own scan-out, which is what a
    video-mode panel shows.
-8. **Where it stops: the BLE co-processor.** From about 1.7 s on, the
+8. **Where it stopped: the BLE co-processor** (now running: *Safe 7: the
+   BLE co-processor*, below). From about 1.7 s on, the
    Non-secure side sits in a kernel call waiting for a reply (a state
    machine with a 0x203-byte buffer and a timeout, 0x080967BC), with
    USART3 at 1 Mbaud (`BRR` = 0xA0 at 160 MHz) with RTS/CTS (`CR3` =
@@ -2288,6 +2291,97 @@ printing each transfer; `WLTEMU_SPI` now prints the part's answers too;
 the other Security state sets the other bank's `CFSR`) and prints both
 banks' `CFSR`, `SFSR` and the stacked frame; `WLTEMU_EXC` adds `CPACR`
 (both banks), `NSACR` and both banks' `CFSR`.
+
+### Safe 7: the BLE co-processor (2026-12-13)
+
+**The application is published; the bootloader is not.** Every Safe 7
+firmware carries the co-processor's application as an MCUboot image
+(`3D B8 F3 96`; 2.13.1 at file offset `0x1D7D1C`, 2.11.1 at `0x1BE888`,
+the same size, not the same bytes): header `0x200`, version 1.0.2, image
+`0x2A504` bytes, a protected TLV area (`0xA2` = 3, `0xA3` = `T3W1`), then
+the SHA-256 (`0x10`) and two 64-byte TLVs (`0xA0`, `0xA1`: signatures
+[?]). Its strings: "Trezor BLE Gateway v1.0.2", nRF Connect SDK v2.9.1,
+Zephyr v3.7.99, the SoftDevice Controller and MPSL. From the image (read as
+data and run): it is linked for **slot 0 at `0xE000`** (73 pointers land on
+string starts with that base, at most 36 with another page); its vector
+table has 16 + 39 entries and its stack top is `0x20007680`, an
+**nRF52832** [?] (PS v1.4); its devicetree names `uart@40002000`,
+`spi@40003000`, `gpio@50000000`. Trezor's data repository and the
+release assets hold no image of the bootloader (MCUboot, by the SMP it
+speaks [?]).
+
+**What runs now.** `src/wallet/trezor/ble.rs` builds rsemu's `nrf52832`
+(plus `machines/trezor-t3w1-ble.board`) with the carried image in slot 0
+and, where MCUboot would be, a copy of its vector table (the stand-in for
+the hand-over), and steps it in lockstep with the U5's machine every 50 µs
+of virtual time. Its UARTE0 port is bridged to USART3 (a `bus::uart` link
+on the U5's side, `trezor.ble`), its pins to the U5's GPIOs (changes passed
+on in order, so a pulse shorter than a step arrives), and its SPIM0 clocks
+the U5's SPI1 frame by frame. When the U5 resets the part with its strap
+high, the bootloader is the **protocol-level stand-in**: MCUmgr SMP over
+the serial console (`06 09` framing, Base64, CRC-16/XMODEM), *image state
+read* answered with slot 0 holding the carried image (an up-to-date
+device), nothing else (no upload). Three stop-gaps, each with its issue:
+
+- the two machines and the bridge: an `nrf52832-chip` template and
+  `nrf.serial` on a uart link would put the part on the U5's own board
+  ([rsemu#252](https://github.com/rsemu/rsemu/issues/252));
+- the application's start-up (Nordic's MDK errata checks, from the image's
+  code) reads FICR `0x10000130`, erased in rsemu's `nrf.ficr`, then the ROM
+  table's PID0 at `0xF0000FE0`, unmapped: it bus-faulted and halted. A
+  4 KiB `rom` there with PID0 = 0x06 (rsemu#252);
+- SPI1 is a slave and `stm32.spi-h7` clocks none: `trezor.spi-slave`
+  (`src/wallet/trezor/spi_slave.rs`) stands in, its transmit FIFO a whole
+  transfer deep because the other machine's master clocks a transfer at
+  once ([rsemu#251](https://github.com/rsemu/rsemu/issues/251)).
+
+**The wiring**, from the firmware (its GPIO set-up and tear-down of PE7,
+PE11, PE13, PE15, PG0 beside USART3 and SPI1, from the image's code, and
+running it) and from the application (the registers it leaves programmed;
+its send path driving P0.29 from its queue, from the image's code):
+
+| U5 | nRF52832 | evidence |
+|---|---|---|
+| PG0 (out) | nRESET | pulsed low 50 ms when the firmware restarts the part [?] |
+| PE15 (out) | strap; P0.14 [?] | high across that pulse when the firmware then speaks SMP: the bootloader's entry [?]; the application senses P0.14 high (`PIN_CNF` SENSE) |
+| PE13 (out) | P0.12 | a pulse on it and the application clocks one SPI transfer (GPIOTE channel 7, rising): established by running |
+| PE11 (in, EXTI rising) | P0.29 | [?] the firmware reads PE11 before it starts a receive; the application raises P0.29 with frames to send |
+| PE7 (in) | P0.25 | [?] the pair left |
+| USART3 (1 Mbaud, RTS/CTS) | UARTE0 (TXD P0.06, RTS P0.07, CTS P0.08, RXD P0.09) | both at 1 Mbaud with flow control; used by the bootloader's SMP. The application leaves its UARTE disabled (Zephyr's power management) |
+| SPI1 slave (`TSIZE` 254, DMA both ways) | SPIM0 master (SCK P0.03, MOSI P0.01, MISO P0.02, CS P0.00 [?]) | 254-byte frames both ways |
+
+**The SPI protocol**, as it runs (black-box, both sides): every transfer
+is a 254-byte frame each way: `0xA0 | channel`, a length, the payload,
+zeros, and at byte 253 a CRC-8 (polynomial 0x07) over the first 253 (from
+the application's receive path: it checks the CRC and `byte0 & 0xF0 ==
+0xA0`, then queues the payload to the channel's thread; an idle side sends
+`FF`s). Seen so far: the firmware sends `A2 01 01` (channel 2: the
+application answers `A2 29` with its version `00 01 00 02` and the image's
+SHA-256), `A1 01 00` (channel 1, command 0: the application answers `A1
+1C`, 28 bytes of state), `A1 02 0A 01` (command 0x0A: the application
+stores the byte in a flag) and `A1 02 0F 64`; the application acknowledges
+each channel-1 command with `A1 01 02` (from its code: every case of its
+command switch ends there).
+
+**Where it stops now.** With the application up from power-on, the
+firmware no longer goes to the bootloader at 1.7 s: it pulses PE13, reads
+the application's state, info and version, sends `0A 01` (repeated every
+20 ms until the state's byte 5 reads 1, about 110 ms) and `0F 64`, then is
+silent; ~0.9 s after it started it begins the same exchange again, and
+after a few rounds resets the part into its bootloader (SMP image state,
+answered) and back, for good. The radio is never started (`RADIO` stays
+disabled). Nothing is drawn (the LTDC frame buffer stays zero) and USB
+stays off, through 12 s. Why the firmware starts over is not established:
+the next thing to read is what it waits for after `0F 64` (its BLE driver
+is around `0x080A0B00`-`0x080A1A00` in 2.13.1, from the image's code).
+Run 2026-12-13 on 2.13.1, with bootloader 2.1.16 and by direct boot: the
+same.
+
+Bring-up knobs: `WLTEMU_BLE=1` adds to the diagnostics line what the part
+was told and said (SMP, pin changes, each SPI frame both ways: `[ble spi
+254 > <nRF to U5> < <U5 to nRF>]`), whether its application runs, its PC
+and pins, and SPI1's state; `WLTEMU_BLE_PEEK=<hex>,...` words of the
+nRF52's map.
 
 ## Wire protocol
 

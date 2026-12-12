@@ -31,9 +31,13 @@
 //! the PMIC, a wireless-charging receiver at 0x61 on I2C2, the haptic
 //! driver at 0x5A on I2C3 and the touch controller at 0x38 on I2C5, sets up
 //! the LTDC and sends its DSI panel an ST7701S-class init sequence, and
-//! then waits on its BLE co-processor (USART3 at 1 Mbaud with RTS/CTS, and
-//! SPI1 as a slave), which is not there: the screen stays black (nothing is
-//! drawn into the frame buffer) and USB stays off. It no longer restarts:
+//! then talks to its BLE co-processor: the nRF52832 application the
+//! firmware carries, run beside it on its own machine ([`super::ble`]),
+//! over SPI1 (a slave, [`super::spi_slave`], a stop-gap) and five GPIOs,
+//! its bootloader a protocol-level stand-in on USART3. They exchange
+//! version, hash and state, but the firmware starts that exchange over
+//! every ~0.9 s and draws nothing: the screen stays black (the frame buffer
+//! stays zero) and USB stays off. It no longer restarts:
 //! the ~150 ms restart loop was the monitor giving up on the OPTIGA (not on
 //! I2C4 then), and the ~280 ms one after it a `NOCP` fault, the Non-secure
 //! FPU left off (see [`HANDOFF`]).
@@ -54,7 +58,7 @@
 //! the picture is the LTDC's scan-out), the touch controller's own part (a
 //! FocalTech-class stand-in, its INT on PG15 [?]), the haptic driver
 //! (rsemu#249), the STWLC32 wireless-charging receiver (rsemu#250), the BLE
-//! co-processor, NFC, and I2C5/I2C6 as rsemu's own (stop-gap in the board
+//! co-processor's bootloader (a stand-in) and radio's air, NFC, and I2C5/I2C6 as rsemu's own (stop-gap in the board
 //! file, rsemu#247): see docs/wallets/trezor.md, *Safe 7*.
 
 use alloc::boxed::Box;
@@ -265,6 +269,27 @@ pub(crate) fn open(
     let fragment = bring_up.as_deref().unwrap_or(FRAGMENT);
     #[cfg(not(feature = "std"))]
     let fragment = FRAGMENT;
+    // The BLE part holds the application this firmware carries (an
+    // up-to-date device; `super::ble`).
+    let carried = super::ble::carried_image(bytes);
+    let (ble_version, ble_hash) = carried
+        .as_ref()
+        .map(|(_, _, v, h)| {
+            (
+                v.clone(),
+                h.iter().map(|b| alloc::format!("{b:02x}")).collect(),
+            )
+        })
+        .unwrap_or_else(|| {
+            (
+                alloc::string::String::from("0.0.0"),
+                alloc::string::String::new(),
+            )
+        });
+    let fragment = fragment
+        .replace("@BLE_VERSION@", &ble_version)
+        .replace("@BLE_HASH@", &ble_hash);
+    let fragment = fragment.as_str();
     let board = Board::build(Spec {
         name: model.id,
         mcu: MCU,
@@ -279,6 +304,16 @@ pub(crate) fn open(
         optiga: Some("i2c4"),
         buttons: true,
     })?;
+    let mut board = board;
+    // The BLE part's application, the one this firmware carries, on its
+    // own nRF52 (`super::ble`).
+    if let Some((at, len, _, _)) = carried {
+        board.attach_radio(super::ble::Radio::build(
+            &bytes[at..at + len],
+            seed,
+            engine,
+        )?)?;
+    }
     Ok(Box::new(Safe7 { model, board, how }))
 }
 

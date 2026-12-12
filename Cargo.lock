@@ -233,6 +233,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsemu-dev-nrf52"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d9dea2ca49fbdad063807766865276c492bdb8cf4ce199eae26b84a0c8c3cf63"
+dependencies = [
+ "purecrypto",
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-arm",
+]
+
+[[package]]
 name = "rsemu-dev-periph"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -495,6 +507,7 @@ dependencies = [
  "rsemu-cpu-riscv",
  "rsemu-dev-display",
  "rsemu-dev-k210",
+ "rsemu-dev-nrf52",
  "rsemu-dev-periph",
  "rsemu-dev-samd51",
  "rsemu-dev-secure",

@@ -640,8 +640,12 @@ pub static MODELS: &[Model] = &[
             },
         ],
         other: &[
+            // Its application runs, the one the firmware carries, on
+            // rsemu's nRF52832 beside the U5; its bootloader (MCUboot serial
+            // recovery, not published) is a protocol-level stand-in
+            // (src/wallet/trezor/ble.rs).
             Chip {
-                part: "nRF52 [?]",
+                part: "nRF52832 [?]",
                 role: "Bluetooth LE co-processor",
                 trng: true,
             },
@@ -668,8 +672,10 @@ pub static MODELS: &[Model] = &[
         firmware: &[FirmwareSource::TrezorData { slug: "t3w1" }],
         // The board builds and bootloader 2.1.16 runs through to the
         // firmware (rsemu 0.0.33's nPM1300), whose secure monitor and
-        // Non-secure side start; the screen stays black while the firmware
-        // waits on its BLE co-processor, which is not modelled.
+        // Non-secure side start and exchange their first messages with the
+        // BLE co-processor's application; the screen stays black: the
+        // firmware restarts that exchange every ~0.9 s and, after a few,
+        // the part through its bootloader (docs/wallets/trezor.md).
         status: Status::Boots,
     },
     // ---- OneKey ------------------------------------------------------------
