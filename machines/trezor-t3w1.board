@@ -17,7 +17,7 @@
   # firmware was seen to look for on each bus:
   #
   #   bus 0: I2C1, SCL PG14 / SDA PG13 [?], AF4: the nPM1300 PMIC at 0x6B
-  #          (its interrupt on PH13 [?]), below
+  #          (its interrupt, GPIO0, on PH13), below
   #   bus 1: I2C2 on PF0/PF1 [?]: 0x61, the STWLC32 wireless-charging
   #          receiver [?] (not modelled, rsemu#250)
   #   bus 2: I2C3 on PC0/PC1 [?]: 0x5A, a DRV2624/2625-class haptic driver
@@ -84,6 +84,11 @@
     clock      = hse * 1000000 / hse-hz
     clock-hz   = 1000000
   }
+  # Its interrupt: the firmware (2.13.1) writes GPIOMODE0 (0x0600) = 5,
+  # "interrupt output" (PS §6.6), and GPIO1-4 = 0 (inputs), so GPIO0 is the
+  # line; it takes EXTI13 from port H on a rising edge (EXTICR4 = 0x0600_0700
+  # by 4 s, RTSR1 bit 13), which is PH13, the pin the bootloader reads.
+  wire pmic.gpio0 -> gpioh.in13
 
   # -- the OPTIGA Trust M on I2C4 at 0x30 -------------------------------------
   #
@@ -101,7 +106,10 @@
   # 0x87 = 0A: FocalTech's register set (G_MODE, TH_GROUP, CTRL,
   # TIME_ENTER_MONITOR), at FocalTech's address. The part itself is not
   # identified [?]; rsemu's FT6x06-class model stands in, on the glass's
-  # 380 x 520. Its interrupt line is not found yet [?] (not wired).
+  # 380 x 520. Its interrupt: PG15 [?], the one EXTI line the firmware
+  # takes on a falling edge besides the button (EXTICR4, FTSR1 bit 15 by
+  # 4 s), FocalTech's INT being active low; PC3 and PE11 (rising) are
+  # the other two, not identified.
   object tp "focaltech.ft6x06" {
     clock    = hse * 1000000 / hse-hz
     clock-hz = 1000000
@@ -110,6 +118,7 @@
     width    = 380
     height   = 520
   }
+  wire tp.int -> gpiog.in15
 
   # -- the TROPIC01 on SPI2 ---------------------------------------------------
   #

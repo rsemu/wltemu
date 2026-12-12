@@ -2217,9 +2217,20 @@ bootloader):
    | I2C1 | 0x6B | the PMIC driver's reads and writes, under interrupts | nPM1300 (rsemu) |
    | I2C2 | 0x61 | 16-bit register addresses: reads of 0x0092-0x009C (2 bytes each) and 0x008C, a write of 0x0090 = 01, polled | the STWLC32 wireless-charging receiver [?] (the bootloader names it); not modelled, [rsemu#250](https://github.com/rsemu/rsemu/issues/250) |
    | I2C3 | 0x5A | reads 0x00, writes 0x08, 0x1F, 0x20, 0x23, 0x27-0x29, then a waveform through 0xFD/0xFE/0xFF | a TI DRV2624/DRV2625-class haptic driver [?] (its RAM interface); not modelled, [rsemu#249](https://github.com/rsemu/rsemu/issues/249) |
-   | I2C5 | 0x38 | reads 0x00, writes 0xA4 = 01, 0x80 = 40, 0x86 = 01, 0x87 = 0A | a FocalTech-class touch controller [?]; rsemu's `focaltech.ft6x06` stands in on the 380 × 520 glass, its interrupt line not found [?] |
+   | I2C5 | 0x38 | reads 0x00, writes 0xA4 = 01, 0x80 = 40, 0x86 = 01, 0x87 = 0A | a FocalTech-class touch controller [?]; rsemu's `focaltech.ft6x06` stands in on the 380 × 520 glass, its INT on PG15 [?] (below) |
 
    The firmware takes the NACKs from 0x61 and 0x5A and goes on.
+
+   The interrupt lines, from the EXTI the firmware leaves by 4 s
+   (`EXTI_IMR1` = 0xA828, `EXTICR1`-`4`, `RTSR1` = 0x2808, `FTSR1` =
+   0x8020): PC3 and PE11 rising, PH13 rising, PE5 falling (the button) and
+   PG15 falling. **PH13 is the PMIC's**: answering 0x6B with a stand-in
+   that prints what it is told, the firmware writes `GPIOMODE0` (0x0600)
+   = 5, interrupt output, and inputs on GPIO1-4, so `pmic.gpio0` is wired
+   to PH13 (the bootloader reads PH13 too). PG15 is wired as the touch
+   controller's INT [?] (the only other falling-edge line; FocalTech's INT
+   is active low). PC3 and PE11 are not identified (the TROPIC01's GPO, the
+   BLE part's lines?).
 7. **The display.** The firmware programs the LTDC for 380 × 520 (layer 1
    at the GFXMMU's first virtual buffer, 0x24000000, 32-bit pixels,
    `L1CFBLR` = 0x0C0005F3, `L1CFBLNR` = 0x208; Trezor's published 380 ×

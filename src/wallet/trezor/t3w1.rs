@@ -51,11 +51,11 @@
 //!
 //! The boardloader (not published: the stand-in leaves only what is listed
 //! in [`HANDOFF`]), the DSI panel (an ST7701S-class controller: rsemu#248;
-//! the picture is the LTDC's scan-out), the touch controller's interrupt
-//! line, the haptic driver (rsemu#249), the STWLC32 wireless-charging
-//! receiver (rsemu#250), the BLE co-processor, NFC, and I2C5/I2C6 as
-//! rsemu's own (stop-gap in the board file, rsemu#247): see
-//! docs/wallets/trezor.md, *Safe 7*.
+//! the picture is the LTDC's scan-out), the touch controller's own part (a
+//! FocalTech-class stand-in, its INT on PG15 [?]), the haptic driver
+//! (rsemu#249), the STWLC32 wireless-charging receiver (rsemu#250), the BLE
+//! co-processor, NFC, and I2C5/I2C6 as rsemu's own (stop-gap in the board
+//! file, rsemu#247): see docs/wallets/trezor.md, *Safe 7*.
 
 use alloc::boxed::Box;
 use alloc::vec;
