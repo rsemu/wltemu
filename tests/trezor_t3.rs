@@ -232,9 +232,9 @@ fn safe_3_rev_b_2_8_3_carries_bootloader_2_1_8() {
 
 /// A release that installs its own bootloader leaves it to be read back
 /// (`WLTEMU_T3T1_INSTALLER`: e.g. 2.8.9, with `WLTEMU_T3T1_BOOTLOADER`
-/// 2.1.16, over which it installs 2.1.10). Run it with `--release` until
-/// rsemu#242 is fixed: in a build with overflow checks the GPDMA's burst
-/// counter panics on 2.8.9's first linear transfer of 256 beats.
+/// 2.1.16, over which it installs 2.1.10). Runs in a debug build since
+/// rsemu 0.0.33 (rsemu#242: the GPDMA's burst counter no longer overflows
+/// on 2.8.9's first linear transfer of 256 beats).
 #[test]
 fn a_safe_5_release_installs_its_bootloader() {
     let (Some(inst), Some(base)) = (

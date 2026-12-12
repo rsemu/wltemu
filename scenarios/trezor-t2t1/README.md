@@ -112,7 +112,8 @@ one: `wltemu glyphs learn $FONT final.png --region 0,55,240,25 --text
 ## Learning the font
 
 `wltemu glyphs learn` labels the glyphs of a saved frame (docs/automation.md).
-A scenario that meets an unknown glyph reads it as `?`; its `final.png` (or
+A scenario that meets an unknown glyph reads it as `�` (U+FFFD), so a
+literal `?` on the screen is never mistaken for one; its `final.png` (or
 the `png` it saved) is the screen to label. The TFT's fonts are
 anti-aliased: read a part of the screen with `--region X,Y,W,H`, which is
 binarised against its own background, so dark text on the light buttons

@@ -52,8 +52,8 @@ wltemu matrix --model trezor-t3t1 --versions 2.11.1,2.12.5,2.13.1 --jobs 4 \
    scenarios, then in `~/.local/share/wltemu/glyphs/`. Learn it as for the
    Model T (`scenarios/trezor-t2t1/README.md`, *Learning the font*). The
    text is anti-aliased, so a letter is a slightly different bitmap on each
-   screen: a run that meets a new screen or a new word reads `?` and needs
-   that screen learned. 2.8.9 draws nearly every glyph (digits included)
+   screen: a run that meets a new screen or a new word reads `�` (U+FFFD)
+   for each glyph it does not know and needs that screen learned. 2.8.9 draws nearly every glyph (digits included)
    slightly apart from 2.8.10's and later: its screens are learned on
    their own. Keep the font in the glyph directory's history (a local git
    repository): commit after learning, and restore from there rather than
