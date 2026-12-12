@@ -45,6 +45,7 @@
 //! catcard address CHAIN FORMAT PATH [show]           HostAddressAt
 //! catcard message CHAIN FORMAT SCHEME PATH TEXT      HostSignMessage
 //! catcard sign CHAIN FILE PATH...    HostSignBegin, HostSignData..., HostSignCommit
+//! catcard log [within T]           the device's log, ReadLog paged in the clear; `capture X catcard log`
 //! catcard upgrade FILE [packed] [within T]   UpgradeOffer in the clear (a DfuSe file
 //!                                    unwrapped); `packed`: UpgradePacked, the image deflated
 //! ```
@@ -248,6 +249,11 @@ pub enum Step {
     /// (`UpgradeOffer`), or, `packed`, deflated in blocks
     /// (`UpgradePacked`, [`pack`]).
     Upgrade(String, bool, u64),
+    /// `catcard log [within T]`: the device's log, paged out with
+    /// `ReadLog` in the clear (USB.md, "The protocol": `[u32 offset]` in,
+    /// `[u32 total][u8 flags][bytes]` out) until a page comes back empty;
+    /// each line to the run's log, the whole for `capture X catcard log`.
+    Log(u64),
 }
 
 /// A path as the host-wallet commands carry it: `[u8 depth][depth × u32]`,
@@ -454,7 +460,7 @@ pub enum Mode {
     Clear,
 }
 
-const USAGE: &str = "catcard pair|confirm [within T] | catcard send|tamper|clear OPCODE [HEX] | catcard expect [clear] STATUS [HEX] [within T] | catcard abort | catcard result [STATUS] [within T] | catcard address CHAIN FORMAT PATH [show] | catcard message CHAIN FORMAT SCHEME PATH TEXT | catcard sign CHAIN FILE PATH... | catcard upgrade FILE [packed] [within T]";
+const USAGE: &str = "catcard pair|confirm [within T] | catcard send|tamper|clear OPCODE [HEX] | catcard expect [clear] STATUS [HEX] [within T] | catcard abort | catcard result [STATUS] [within T] | catcard address CHAIN FORMAT PATH [show] | catcard message CHAIN FORMAT SCHEME PATH TEXT | catcard sign CHAIN FILE PATH... | catcard upgrade FILE [packed] [within T] | catcard log [within T]";
 
 fn hex_bytes(s: &str) -> Option<Vec<u8>> {
     if !s.len().is_multiple_of(2) {
@@ -486,6 +492,7 @@ pub fn parse(w: &[String], dur: &dyn Fn(&str) -> Result<u64, String>) -> Result<
         [_, "pair"] => Step::Pair(t),
         [_, "confirm"] => Step::Confirm(t),
         [_, "abort"] => Step::Abort,
+        [_, "log"] => Step::Log(t),
         [_, "result"] => Step::Result(0, t),
         [_, "result", st] => Step::Result(
             by_name(STATUSES, st).ok_or_else(|| format!("catcard: no status {st}"))?,
@@ -675,6 +682,7 @@ mod host {
     const PAIR_ABORT: u16 = 0x0045;
     const UPGRADE_OFFER: u16 = 0x0010;
     const UPGRADE_PACKED: u16 = 0x0013;
+    const READ_LOG: u16 = 0x0012;
     const HOST_SIGN_BEGIN: u16 = 0x0051;
     const HOST_SIGN_DATA: u16 = 0x0052;
     const HOST_SIGN_COMMIT: u16 = 0x0053;
@@ -792,6 +800,8 @@ mod host {
         /// The last host-wallet result `catcard result` fetched, as fields
         /// ([`result_fields`]).
         pub result: Vec<(String, String)>,
+        /// The device's log, as `catcard log` last read it.
+        log: Option<String>,
     }
 
     /// The indexes of a path written `m/84h/0h/0h/0/0` (or with `'`).
@@ -1213,6 +1223,30 @@ mod host {
                     }
                     m => self.send_sealed(d, *op, payload, *m == Mode::Tampered),
                 },
+                Step::Log(t) => {
+                    self.sealed = false;
+                    let mut text = Vec::new();
+                    loop {
+                        let at = text.len() as u32;
+                        self.send(d, READ_LOG, &at.to_le_bytes());
+                        let (st, p) = self.reply(d, "ReadLog", *t)?;
+                        if st != OK || p.len() < 5 {
+                            let shown = format!("{} {}", status_name(st), hex(&p));
+                            return Err(fail("catcard ReadLog: Ok [u32 total][u8 flags]", shown));
+                        }
+                        if p.len() == 5 {
+                            break;
+                        }
+                        text.extend_from_slice(&p[5..]);
+                    }
+                    let text = String::from_utf8_lossy(&text).into_owned();
+                    log.push(format!("catcard: the device's log, {} bytes", text.len()));
+                    for l in text.lines() {
+                        log.push(format!("catcard log: {l}"));
+                    }
+                    self.log = Some(text);
+                    Ok(())
+                }
                 Step::Abort => {
                     self.sealed = false;
                     self.channel = None;
@@ -1253,7 +1287,7 @@ mod host {
             }
         }
 
-        /// `capture NAME catcard code|payload|text|FIELD`, FIELD one of the
+        /// `capture NAME catcard code|payload|text|log|FIELD`, FIELD one of the
         /// last result's ([`result_fields`]).
         pub fn field(&self, f: &str) -> Option<String> {
             if let Some((_, v)) = self.result.iter().find(|(k, _)| k == f) {
@@ -1261,6 +1295,7 @@ mod host {
             }
             match f {
                 "code" => self.channel.as_ref().map(|c| code_text(c.code)),
+                "log" => self.log.clone(),
                 "payload" => self.last.as_ref().map(|(_, p)| hex(p)),
                 "text" => self
                     .last
@@ -1407,6 +1442,10 @@ mod tests {
             Ok(Step::Upgrade("fw.dfu".into(), true, 60_000_000_000))
         );
         assert!(parse(&words("catcard upgrade fw.dfu tight"), &dur).is_err());
+        assert_eq!(
+            parse(&words("catcard log within 20s"), &dur),
+            Ok(Step::Log(20_000_000_000))
+        );
         assert!(parse(&words("catcard address btc p2wpkh m/0 loud"), &dur).is_err());
         assert!(parse(&words("catcard sign xyz f m/0"), &dur).is_err());
         assert_eq!(
