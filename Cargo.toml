@@ -386,7 +386,7 @@ rsemu-dev-display = { version = "0.2.1", default-features = false, optional = tr
 # Kendryte K210 and its boards (M5StickV, Maix Amigo): Krux.
 rsemu-dev-k210 = { version = "0.2.1", default-features = false, optional = true }
 # Nordic nRF52832/52840 (the Trezor Safe 7's BLE co-processor).
-rsemu-dev-nrf52 = { version = "0.2.0", default-features = false, optional = true }
+rsemu-dev-nrf52 = { version = "0.2.1", default-features = false, optional = true }
 # Small board parts: the keypad matrix, touch controllers, cameras, PMICs,
 # the ADP5587, the GM65 scanner, the I2C bridge.
 rsemu-dev-periph = { version = "0.2.1", default-features = false, optional = true }

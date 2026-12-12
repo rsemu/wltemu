@@ -80,7 +80,7 @@ pub const WLTEMU_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// (0.0.33 had `rsemu::core::build::VERSION`), so this is written by hand,
 /// and a test holds it to `Cargo.lock`.
 pub const RSEMU_VERSION: &str = "rsemu-bus 0.2.1, rsemu-core 0.2.1, rsemu-cpu-arm 0.2.2, \
-     rsemu-cpu-riscv 0.2.0, rsemu-cpu-z80 0.2.1, rsemu-dev-display 0.2.1, rsemu-dev-k210 0.2.1, \
+     rsemu-cpu-riscv 0.2.0, rsemu-cpu-z80 0.2.1, rsemu-dev-display 0.2.1, rsemu-dev-k210 0.2.1, rsemu-dev-nrf52 0.2.1, \
      rsemu-dev-periph 0.2.1, rsemu-dev-platform 0.2.1, rsemu-dev-samd51 0.2.1, \
      rsemu-dev-secure 0.2.1, rsemu-dev-stm32 0.2.1, rsemu-dev-storage 0.2.1, \
      rsemu-dev-usb 0.2.1, rsemu-float 0.2.1, rsemu-ir 0.2.1, rsemu-jit 0.2.1";

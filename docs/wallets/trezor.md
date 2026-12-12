@@ -2419,7 +2419,7 @@ somewhere of its own (the U5's secret area at `0x0C000000` is left erased
 here); the emulator would mint one per device and put it where each side
 keeps it, once those places and the response's construction are known), and what raises the illegal
 access under bootloader 2.1.17. Run 2026-12-13 on 2.13.1 (bootloaders
-2.1.17 and 2.1.16, and direct boot) and 2.11.1 (2.1.16). Next: what the
+2.1.17 and 2.1.16, and direct boot) and 2.11.1 (2.1.16). After the move to the rsemu 0.2 crates (`rsemu-dev-nrf52` for the nRF52832) the same: the 5 s run ends on the same screen (hash `12ff843d07f819eb`). Next: what the
 Non-secure firmware requests the reboot for (single-stepping from the
 monitor's SVC back into the Non-secure caller; its BLE driver is around
 `0x080A0B00`-`0x080A1A00`, its "BLE command failed" errors around
