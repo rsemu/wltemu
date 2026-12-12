@@ -229,16 +229,20 @@ Notes from driving it:
     the probe, the device took the 19 parts of 20 bytes and went to the
     review.
 
-  So the board now gives the H753's SRAMs (ITCM, DTCM, AXI SRAM, SRAM1-3,
-  SRAM4) a power-on pattern instead of zeros: a fixed SplitMix64 stream
-  written by debugger before the first instruction, the same every run.
-  This is a **STOP-GAP** for
-  [rsemu#243](https://github.com/rsemu/rsemu/issues/243) (filed
-  2026-12-10: a RAM's power-on content, which belongs in rsemu), not a
+  So the board gives the H753's SRAMs (ITCM, DTCM, AXI SRAM, SRAM1-3,
+  SRAM4) a power-on pattern instead of zeros. Until rsemu 0.2 that was a
+  **STOP-GAP** (a fixed SplitMix64 stream written by debugger before the
+  first instruction) for
+  [rsemu#243](https://github.com/rsemu/rsemu/issues/243); since the 0.2
+  crates it is rsemu's own: the board turns on `power-on = "pattern"` on
+  each of the seven `ram` objects (a board edit, `src/wallet/passport.rs`),
+  a SplitMix64 stream seeded from the board's `seed` and the object's
+  path, refilled at every power-on and never at a warm reset. Not a
   shortcut around the firmware: the firmware reads the words as it does
-  on a unit, and what it finds there is as undefined as a unit's. Not
-  modelled: the RAMECC flags a read of never-written ECC RAM can raise.
-  The other four scenarios pass with the pattern as they did without.
+  on a unit, and what it finds there is as undefined as a unit's. The
+  backup SRAM keeps zeros [?]. Not modelled: the RAMECC flags a read of
+  never-written ECC RAM can raise. The other four scenarios pass with the
+  pattern as they did without.
 
 - **A single dense code** (`sign-qr-single.wlt`, since 2026-12-10): the
   whole PSBT as one `crypto-psbt` UR (757 characters, a version 18 code at
@@ -266,17 +270,23 @@ Notes from driving it:
     thresholded back to black and white it is: v2.4.0's decoder wants
     clean edges, at least on a picture this fine.
 
-  So the board crops the scene to the scaler's input window before the
-  model sees it (`scaler_window`, a **STOP-GAP** for rsemu#245; centred
-  `[?]`, the window registers `0x17`-`0x1A` not decoded), and the scenario
+  So the board cropped the scene to the scaler's input window before the
+  model saw it (`scaler_window`, a **STOP-GAP** for rsemu#245; gone on the
+  rsemu 0.2 crates, whose `ovm7690` decodes the scaler's input size as a
+  centred window `[?]` of the array, the window registers `0x17`-`0x1A`
+  not decoded, and averages by area instead of nearest neighbour), and the scenario
   holds the code as a person holds a dense one, close enough to fill the
   viewfinder: `camera qr-close` draws the code and its quiet zone across
   the field's height, 3.4 pixels a module on the frame. Read at once (the
   review within 4 s), signed, and the signed PSBT read back off the screen
-  as an animated UR. At `camera qr`'s distance it is still not read
-  (2.75 pixels, nearest neighbour): whether a unit's camera reads it there
-  is open (below). The animated `sign-qr.wlt` passes with the crop as
-  before (114 s virtual).
+  as an animated UR. At `camera qr`'s distance it was still not read on
+  rsemu 0.0.32 (2.75 pixels, nearest neighbour; not re-tried on 0.2's area
+  averaging): whether a unit's camera reads it there is open (below). The
+  animated `sign-qr.wlt` passes with the crop as before (114 s virtual).
+  On the 0.2 crates (2026-12-13), rsemu's window and averaging and the
+  `power-on = "pattern"` SRAMs in place of both stop-gaps:
+  `sign-qr.wlt` passes at 114,070 ms virtual, `sign-qr-single.wlt` at
+  109,180 ms.
 
 Verified by `tests/passport.rs` (synthetic image in CI; a release with
 `WLTEMU_PASSPORT_BIN`, which prints the UART log, the entropy counts and
@@ -320,15 +330,17 @@ read with a decoder on the wire (a local bring-up patch, not committed).
    2026-12-10) **RAM power-on content: rsemu zero-fills the SRAMs,
    silicon's are indeterminate.** v2.4.0's UR decoder reads limits from a
    DTCM static it never initialises; zero-filled, no animated QR code is
-   taken. Asked for a seeded power-on pattern per RAM region; the board
-   writes one meanwhile (STOP-GAP, *Signing over QR*). (rsemu master has
-   since added a power-on pattern for `ram` objects, not yet released.)
-5. [rsemu#245](https://github.com/rsemu/rsemu/issues/245) (open, filed
-   2026-12-10) **`ovm7690` ignores the scaler's input size, and scenes are
-   scaled by nearest neighbour.** v2.4.0's 576 x 480 -> 396 x 330 scaler
-   comes out as the whole 4:3 scene squeezed into the frame, and a dense
-   code's modules land unevenly; the board crops the scene to the window
-   meanwhile (STOP-GAP, *Signing over QR*).
+   taken. Asked for a seeded power-on pattern per RAM region. rsemu-core
+   0.2 has it, opt-in (`power-on = "pattern"` on a `ram` object; the H7
+   machines stay zero-filled by default, so the issue is open), and the
+   board turns it on: the stop-gap is gone (*Signing over QR*).
+5. [rsemu#245](https://github.com/rsemu/rsemu/issues/245) (closed
+   2026-12-10, in the 0.2 crates) **`ovm7690` ignored the scaler's input
+   size, and scenes were scaled by nearest neighbour.** v2.4.0's 576 x 480
+   -> 396 x 330 scaler came out as the whole 4:3 scene squeezed into the
+   frame, and a dense code's modules landed unevenly. `rsemu-dev-periph`
+   0.2 takes the window (centred) and averages by area; the board's crop
+   (STOP-GAP, *Signing over QR*) is gone.
 
 ### Upstream: [rsemu#219](https://github.com/rsemu/rsemu/issues/219)
 
@@ -372,10 +384,12 @@ round of a few instructions.
 - What a unit's DTCM holds where v2.4.0's UR decoder keeps its limits
   (fountain decoder `+0xBC94`, `+0xBC98`, `+0xBCA0`, never written by the
   firmware: *Signing over QR*): power-on noise, or what Foundation's
-  bootloader leaves there. The board gives a fixed pattern (rsemu#243).
+  bootloader leaves there. The board gives rsemu's seeded pattern
+  (rsemu#243).
 - Whether a unit reads a single dense code (a whole PSBT as one UR part,
   version 18) held so it fills only 81 % of the viewfinder's height (2.75
-  pixels a module): the board does not, with rsemu's nearest-neighbour
-  scaling; held to fill it, it does (*Signing over QR*). And where the
+  pixels a module): the board did not, with rsemu 0.0.32's
+  nearest-neighbour scaling (not re-tried on 0.2's area averaging); held
+  to fill it, it does (*Signing over QR*). And where the
   OV7690's scaler window sits in the array (centred is assumed; the
   window registers `0x17`-`0x1A` need the data sheet).

@@ -123,6 +123,57 @@ const EDITS: &[Edit] = &[
         replace: "object adc12 \"st.adc\" { variant = \"h7\", adcs = 2, vdda-mv = 2500, adc1-mv = [0, 0, 0, 0, 2050, 0, 0, 0, 250], adc2-mv = [0, 0, 0, 0, 2050, 0, 0, 0, 250] }",
         why: "the supply monitor on PC4/PC5 against the 2.5 V reference",
     },
+    // The SRAMs' power-on content (RM0433 §2.3: ITCM, DTCM, AXI SRAM,
+    // SRAM1-3, SRAM4). Silicon gives them none defined (RM0433 describes no
+    // reset value for them; its RAMECC chapter has software initialise a
+    // RAM before reading it), so each comes up holding rsemu's seeded
+    // pattern instead of its default zeros (`power-on = "pattern"`,
+    // rsemu#243): deterministic, different per object, refilled at every
+    // power-on. v2.4.0 depends on it: its UR fountain decoder is a static
+    // in DTCM (0x20006800) the firmware never initialises (from the image's
+    // code: the reset handler copies `.data` and zeroes `.bss` in AXI SRAM
+    // only, and the decoder is only ever cleared, which leaves its
+    // configuration words alone), so zero-filled its message, sequence and
+    // queue limits read 0 and no animated QR code is taken
+    // (docs/wallets/passport.md, *Signing over QR*). The backup SRAM keeps
+    // rsemu's zeros [?] (battery-backed: a unit's holds what it held when
+    // the supply last dropped). Not modelled: RAMECC's error flags on reads
+    // of never-written ECC RAM.
+    Edit {
+        find: "object itcm    \"ram\" { size = 64K }",
+        replace: "object itcm    \"ram\" { size = 64K, power-on = \"pattern\", seed = seed }",
+        why: "ITCM's power-on content",
+    },
+    Edit {
+        find: "object dtcm    \"ram\" { size = 128K }",
+        replace: "object dtcm    \"ram\" { size = 128K, power-on = \"pattern\", seed = seed }",
+        why: "DTCM's power-on content",
+    },
+    Edit {
+        find: "object axisram \"ram\" { size = 512K }",
+        replace: "object axisram \"ram\" { size = 512K, power-on = \"pattern\", seed = seed }",
+        why: "the AXI SRAM's power-on content",
+    },
+    Edit {
+        find: "object sram1   \"ram\" { size = 128K }",
+        replace: "object sram1   \"ram\" { size = 128K, power-on = \"pattern\", seed = seed }",
+        why: "SRAM1's power-on content",
+    },
+    Edit {
+        find: "object sram2   \"ram\" { size = 128K }",
+        replace: "object sram2   \"ram\" { size = 128K, power-on = \"pattern\", seed = seed }",
+        why: "SRAM2's power-on content",
+    },
+    Edit {
+        find: "object sram3   \"ram\" { size = 32K }",
+        replace: "object sram3   \"ram\" { size = 32K, power-on = \"pattern\", seed = seed }",
+        why: "SRAM3's power-on content",
+    },
+    Edit {
+        find: "object sram4   \"ram\" { size = 64K }",
+        replace: "object sram4   \"ram\" { size = 64K, power-on = \"pattern\", seed = seed }",
+        why: "SRAM4's power-on content",
+    },
     Edit {
         find: "object adc3  \"st.adc\" { variant = \"h7\", first = 3 }",
         replace: "object adc3  \"st.adc\" { variant = \"h7\", first = 3, vdda-mv = 2500, adc3-mv = [1250, 1400] }",
@@ -191,78 +242,10 @@ const BOOT_LEFTOVERS: &[(u32, u32, u32)] = &[
     (0x5802_1000, 3 << 30, 1 << 30), // GPIOE_MODER: PE15 an output
 ];
 
-/// The STM32H753's SRAMs, `(base, size)` (RM0433 §2.3, memory map): ITCM,
-/// DTCM, AXI SRAM, SRAM1-3, SRAM4. Silicon gives them no defined content
-/// at power-on (RM0433 describes no reset value for them; its RAMECC
-/// chapter has software initialise a RAM before reading it), rsemu
-/// zero-fills them.
-///
-/// STOP-GAP for [rsemu#243](https://github.com/rsemu/rsemu/issues/243)
-/// (no power-on pattern for a RAM): the board fills them with
-/// [`SRAM_SEED`]'s SplitMix64 stream by debugger writes before the first
-/// instruction, one fixed pattern, so runs stay deterministic. v2.4.0
-/// depends on it: its UR fountain decoder is a static in DTCM
-/// (0x20006800) that the firmware never initialises (from the image's
-/// code: the reset handler copies `.data` and zeroes `.bss` in AXI SRAM
-/// only, and the decoder is only ever cleared, which leaves its
-/// configuration words alone), so zero-filled its message, sequence and
-/// queue limits read 0 and no animated QR code is taken
-/// (docs/wallets/passport.md, *Signing over QR*). Not modelled: RAMECC's
-/// error flags on reads of never-written ECC RAM.
-const SRAMS: &[(u32, u32)] = &[
-    (0x0000_0000, 64 << 10),
-    (0x2000_0000, 128 << 10),
-    (0x2400_0000, 512 << 10),
-    (0x3000_0000, 288 << 10),
-    (0x3800_0000, 64 << 10),
-];
-/// The seed of the SRAMs' power-on pattern ([`SRAMS`]).
-const SRAM_SEED: u64 = 0x5041_5353_504F_5254;
-
 /// The board's seed for the minted unit (one emulated unit).
 const UNIT_SEED: u64 = 0;
 /// Where the fragment takes the SE's minted serial number.
 const SERIAL_SLOT: &str = "@SE_SERIAL@";
-
-/// The OVM7690's scaler as v2.4.0 sets it up (from the image's code: its
-/// sensor init table writes `0xC8:0xC9` = 576 and `0xCA:0xCB` = 480, the
-/// scaler's input, and `0xCC:0xCD` = 396, `0xCE:0xCF` = 330, its output):
-/// a 576 x 480 window of the array's 640 x 480 field of view, scaled by
-/// 0.6875 both ways.
-const ARRAY_WIDTH: u32 = 640;
-const SCALER_IN_WIDTH: u32 = 576;
-
-/// The part of `image` (the scene, filling the array's field of view) the
-/// OVM7690's scaler takes in: its input window, the central 576 of the
-/// field's 640 columns (centred `[?]`: the window registers `0x17`-`0x1A`
-/// are not decoded), every row.
-///
-/// STOP-GAP for [rsemu#245](https://github.com/rsemu/rsemu/issues/245):
-/// rsemu's `ovm7690` ignores the scaler's input size and stretches the
-/// whole 4:3 scene into its 396 x 330 output (0.62 across, 0.69 down),
-/// so the frame sees a wider field than the device's, squeezed. Handed
-/// the window, the model's scaling is the part's (0.6875 both ways). Its
-/// nearest-neighbour resampling stays (the issue's second half).
-fn scaler_window(image: &CameraImage) -> CameraImage {
-    let (w, h) = (image.width as usize, image.height as usize);
-    let ch = if image.pixels.len() == w * h * 3 {
-        3
-    } else {
-        1
-    };
-    let margin = ((ARRAY_WIDTH - SCALER_IN_WIDTH) / 2) as usize;
-    let x0 = w * margin / ARRAY_WIDTH as usize;
-    let x1 = (w * (ARRAY_WIDTH as usize - margin) / ARRAY_WIDTH as usize).max(x0 + 1);
-    let mut pixels = Vec::with_capacity((x1 - x0) * h * ch);
-    for row in image.pixels.chunks_exact(w * ch) {
-        pixels.extend_from_slice(&row[x0 * ch..x1 * ch]);
-    }
-    CameraImage {
-        width: (x1 - x0) as u32,
-        height: image.height,
-        pixels,
-    }
-}
 
 /// A running Passport.
 pub struct Passport {
@@ -351,22 +334,6 @@ impl Passport {
                 let v = (v & !u64::from(clear)) | u64::from(set);
                 mem.write(a, Width::U32, v, MemAttrs::DEFAULT)
                     .map_err(|_| Error::Emulator(alloc::format!("stand-in write at {addr:#x}")))?;
-            }
-            // STOP-GAP (rsemu#243): the SRAMs' power-on content, see SRAMS.
-            let mut state = SRAM_SEED;
-            for &(base, size) in SRAMS {
-                for off in (0..size).step_by(8) {
-                    state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-                    let mut z = state;
-                    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-                    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-                    z ^= z >> 31;
-                    for (i, word) in [z as u32, (z >> 32) as u32].into_iter().enumerate() {
-                        let a = u64::from(base + off) + 4 * i as u64;
-                        mem.write(a, Width::U32, u64::from(word), MemAttrs::DEBUG)
-                            .map_err(|_| Error::Emulator(alloc::format!("SRAM fill at {a:#x}")))?;
-                    }
-                }
             }
         }
         // The socket is built holding a blank card of the fragment's `size`,
@@ -491,8 +458,7 @@ impl Wallet for Passport {
     }
 
     fn camera(&mut self, image: Option<CameraImage>) -> Result<()> {
-        self.scene
-            .show(image.map(|i| scaler_window(&i).into_rsemu()));
+        self.scene.show(image.map(CameraImage::into_rsemu));
         Ok(())
     }
 

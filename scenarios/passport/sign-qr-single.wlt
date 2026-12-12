@@ -9,10 +9,9 @@
 # `camera qr-close` draws the code and its quiet zone across the field's
 # height (four pixels a module). Held at `camera qr`'s distance (81 % of
 # the height) its modules land on the OVM7690's 396 x 330 frame as 2.75
-# pixels, unevenly (rsemu's nearest-neighbour scaling, rsemu#245), and the
-# device reads nothing; filling the view, 3.4 pixels, it reads it at once.
-# The board crops the scene to the scaler's input window meanwhile
-# (STOP-GAP, docs/wallets/passport.md, *Signing over QR*).
+# pixels, and on rsemu 0.0.32 (nearest-neighbour scaling, rsemu#245) the
+# device read nothing; filling the view, 3.4 pixels, it reads it at once
+# (docs/wallets/passport.md, *Signing over QR*).
 #
 #   wltemu script scenarios/passport/sign-qr-single.wlt --out DIR [--prefix-state DIR]
 
