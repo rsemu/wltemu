@@ -1364,6 +1364,14 @@ none of the image's bytes). A local build (`out/catcard-mk3.dfu`) is
 given as a path, `--image`, with `WLTEMU_BOOTLOADER=<stock .dfu>` when
 the scenario names no bootloader.
 
+**On rsemu 0.0.33** (2026-12-13) every CatCard scenario passes, run one
+after another with one prefix cache (host time): on the Mk3 board
+`coldcard-mk3-catcard-usb.wlt` 322 s (it keeps the wallet's prefix
+state), `-pair` 163 s, `-host` 188 s, `-upgrade` 311 s, `-downgrade` 325
+s, `-highwater` 250 s, `-allow` 129 s; on the Q board
+`coldcard-q1-catcard.wlt` 2,067 s and `coldcard-q1-catcard-over-stock.wlt`
+2,140 s, each from reset.
+
 **The font.** `catcard-mk3.glyphs` is made from CatCard's own font tables
 (`crates/catcard-ui/src/font/`, read at v7.0.0-beta1: X11 misc-fixed 4x6,
 public domain, and zevv-peep 7x14, MIT), every printable ASCII glyph of
