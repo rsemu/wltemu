@@ -1234,7 +1234,9 @@ reset, ~15 min of host time), then Settings → Debug:
 - **Downgraded, the image deflated** (CatCard USB.md, "Deflated, when the
   device says it can take one", "One offer at a time"), 2026-12-13 on
   rsemu 0.0.33: `scenarios/coldcard-mk3-catcard-downgrade.wlt` passes (233
-  s of virtual time, 178 s of host time). beta1, PIN set and logged in,
+  s of virtual time, 325 s of host time). beta1, PIN set and logged in,
+  first gets a packed offer declaring 16 KiB blocks, more than its 8 KiB
+  slab: `RetryUncompressed` on the first report, nothing staged. Then it
   is offered alpha5 as `UpgradePacked`: `catcard upgrade fw:7.0.0-alpha5
   packed` sends the image's length and the block size, then one raw
   deflate stream per 8 KiB block (compcol's encoder, `drive::catcard::

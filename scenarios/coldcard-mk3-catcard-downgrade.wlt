@@ -8,6 +8,8 @@
 # - beta1 from reset to its menu with PIN 12-3456, as in the other CatCard
 #   scenarios (checkpoint `catcard-mk3-downgrade-pin`); `Identify`:
 #   unlocked, capabilities d2 (UPGRADE_PACKED, 10, among them);
+# - a packed offer declaring 16 KiB blocks, more than the device's slab:
+#   RetryUncompressed on its first report;
 # - alpha5's 872,960 bytes travel as 732,276; the device inflates them
 #   block by block into its staging area, checks the signature and
 #   answers Ok with what it found: verified, the length, the build time
@@ -79,6 +81,14 @@ checkpoint catcard-mk3-downgrade-pin
 # them), "mk3", "7.0.0b1".
 catcard clear  Identify
 catcard expect Ok 020001d2036d6b3307372e302e306231 within 5s
+
+# A packed offer whose blocks are larger than the device's 8 KiB slab (16
+# KiB declared, for alpha5's 872,960 bytes) is answered RetryUncompressed
+# on its first report, before anything is staged (USB.md: "A device whose
+# slab is smaller now answers RetryUncompressed before any of it is
+# sent").
+catcard clear  UpgradePacked 00520d00 00400000
+catcard expect clear RetryUncompressed within 5s
 
 # The first offer, deflated: the reply says verified (01), 872,960 bytes,
 # built 2026-10-05 07:17:17, "7.0.0a5", the dev key (slot 0) and older
