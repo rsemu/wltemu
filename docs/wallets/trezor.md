@@ -1301,6 +1301,14 @@ first-boot crash*). The one failure was 2.9.0's onboarding reading `x`
 in "express" in a face the font had not met; learned, the run passes. So
 **105 of 105**: all five scenarios on all 21 releases.
 
+**Re-run on rsemu 0.0.33** (2026-12-13; the crystal as `hse-hz`, the
+GPDMA counter fix; `--versions all --jobs 3`, 4289 s of wall time):
+**105 of 105** in one matrix run, every release on `bootloader auto`,
+2.9.0 through `first-boot.inc`'s replug. The other models were not re-run as
+matrices on 0.0.33; each passes `sign-message.wlt` on its latest release
+(Model One 1.15.0, Model T, Safe 3 rev. A and rev. B 2.13.1, 2026-12-13),
+and every Trezor board builds and boots its latest release.
+
 **The font relearned on rsemu 0.0.31** (2026-12-10). `trezor-t3t1.glyphs`
 was learned again from scratch, screen by screen, from the emulator's own
 renders (the Safe 3 and Model T fonts did not help: other typefaces), and
