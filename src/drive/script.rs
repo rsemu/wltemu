@@ -3689,7 +3689,7 @@ fn catcard_step(
             file: st.expand(file),
             paths: paths.iter().map(|p| st.expand(p)).collect(),
         },
-        C::Upgrade(f, t) => C::Upgrade(st.expand(f), *t),
+        C::Upgrade(f, p, t) => C::Upgrade(st.expand(f), *p, *t),
         other => other.clone(),
     };
     let mut lines = Vec::new();
@@ -4999,7 +4999,7 @@ pub fn reads(s: &Scenario) -> Vec<FileRead> {
             ) => ("ckcc", f),
             Command::Btc(a) if a.len() == 4 && a[0] == "multisig-address" => ("btc", &a[1]),
             Command::Catcard(
-                super::catcard::Step::Sign { file, .. } | super::catcard::Step::Upgrade(file, _),
+                super::catcard::Step::Sign { file, .. } | super::catcard::Step::Upgrade(file, ..),
             ) => ("catcard", file),
             _ => continue,
         };

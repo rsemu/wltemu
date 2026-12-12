@@ -45,7 +45,8 @@
 //! catcard address CHAIN FORMAT PATH [show]           HostAddressAt
 //! catcard message CHAIN FORMAT SCHEME PATH TEXT      HostSignMessage
 //! catcard sign CHAIN FILE PATH...    HostSignBegin, HostSignData..., HostSignCommit
-//! catcard upgrade FILE [within T]    UpgradeOffer in the clear (a DfuSe file unwrapped)
+//! catcard upgrade FILE [packed] [within T]   UpgradeOffer in the clear (a DfuSe file
+//!                                    unwrapped); `packed`: UpgradePacked, the image deflated
 //! ```
 //!
 //! The host-wallet commands follow USB.md, "Host-wallet commands": every
@@ -242,9 +243,11 @@ pub enum Step {
         /// The keys that must sign.
         paths: Vec<String>,
     },
-    /// `catcard upgrade FILE [within T]`: the image (a DfuSe file's
-    /// element, or a raw image) offered in the clear (`UpgradeOffer`).
-    Upgrade(String, u64),
+    /// `catcard upgrade FILE [packed] [within T]`: the image (a DfuSe
+    /// file's element, or a raw image) offered in the clear: as it is
+    /// (`UpgradeOffer`), or, `packed`, deflated in blocks
+    /// (`UpgradePacked`, [`pack`]).
+    Upgrade(String, bool, u64),
 }
 
 /// A path as the host-wallet commands carry it: `[u8 depth][depth × u32]`,
@@ -451,7 +454,7 @@ pub enum Mode {
     Clear,
 }
 
-const USAGE: &str = "catcard pair|confirm [within T] | catcard send|tamper|clear OPCODE [HEX] | catcard expect [clear] STATUS [HEX] [within T] | catcard abort | catcard result [STATUS] [within T] | catcard address CHAIN FORMAT PATH [show] | catcard message CHAIN FORMAT SCHEME PATH TEXT | catcard sign CHAIN FILE PATH... | catcard upgrade FILE [within T]";
+const USAGE: &str = "catcard pair|confirm [within T] | catcard send|tamper|clear OPCODE [HEX] | catcard expect [clear] STATUS [HEX] [within T] | catcard abort | catcard result [STATUS] [within T] | catcard address CHAIN FORMAT PATH [show] | catcard message CHAIN FORMAT SCHEME PATH TEXT | catcard sign CHAIN FILE PATH... | catcard upgrade FILE [packed] [within T]";
 
 fn hex_bytes(s: &str) -> Option<Vec<u8>> {
     if !s.len().is_multiple_of(2) {
@@ -508,7 +511,11 @@ pub fn parse(w: &[String], dur: &dyn Fn(&str) -> Result<u64, String>) -> Result<
             file: String::from(*file),
             paths: paths.iter().map(|p| String::from(*p)).collect(),
         },
-        [_, "upgrade", file] => Step::Upgrade(String::from(*file), t_or(super::ms(300_000))),
+        [_, "upgrade", file, rest @ ..] if rest.is_empty() || rest == ["packed"] => Step::Upgrade(
+            String::from(*file),
+            !rest.is_empty(),
+            t_or(super::ms(300_000)),
+        ),
         [_, m @ ("send" | "tamper" | "clear"), op, rest @ ..] => {
             let op = by_name(OPCODES, op).ok_or_else(|| format!("catcard: no opcode {op}"))?;
             let rest: Vec<String> = rest.iter().map(|s| String::from(*s)).collect();
@@ -612,6 +619,35 @@ impl Reassembly {
     }
 }
 
+/// The block `catcard upgrade ... packed` deflates the image in: CatCard's
+/// own host tool's (`tools/usbclient.py`, `PACK_BLOCK`), the largest its
+/// device inflates (USB.md, "Deflated, when the device says it can take
+/// one").
+#[cfg(feature = "btc")]
+pub const PACK_BLOCK: usize = 8 * 1024;
+
+/// An image as `UpgradePacked` carries it (USB.md, "Deflated, when the
+/// device says it can take one"): a `u32` uncompressed length, a `u32`
+/// block size (little-endian), then one raw deflate stream (RFC 1951, no
+/// zlib or gzip wrapper) per `block` bytes of image, each inflating to
+/// `block` bytes but the last. Nothing frames the streams: each ends with
+/// a final block (BFINAL), which is where the device splits them.
+#[cfg(feature = "btc")]
+pub fn pack(image: &[u8], block: usize) -> Result<Vec<u8>, String> {
+    if block == 0 || !block.is_multiple_of(4) {
+        return Err(format!("a block of {block} bytes (a multiple of 4)"));
+    }
+    let len = u32::try_from(image.len()).map_err(|_| String::from("an image over 4 GiB"))?;
+    let mut out = len.to_le_bytes().to_vec();
+    out.extend_from_slice(&(block as u32).to_le_bytes());
+    for b in image.chunks(block) {
+        let z = compcol::vec::compress_to_vec::<compcol::deflate::Deflate>(b)
+            .map_err(|e| format!("deflate: {e:?}"))?;
+        out.extend_from_slice(&z);
+    }
+    Ok(out)
+}
+
 #[cfg(feature = "btc")]
 pub use host::*;
 
@@ -638,6 +674,7 @@ mod host {
     const PAIR_CONFIRM: u16 = 0x0044;
     const PAIR_ABORT: u16 = 0x0045;
     const UPGRADE_OFFER: u16 = 0x0010;
+    const UPGRADE_PACKED: u16 = 0x0013;
     const HOST_SIGN_BEGIN: u16 = 0x0051;
     const HOST_SIGN_DATA: u16 = 0x0052;
     const HOST_SIGN_COMMIT: u16 = 0x0053;
@@ -1072,20 +1109,36 @@ mod host {
                     self.ask_ok(d, HOST_SIGN_COMMIT, &[], "HostSignCommit", t, log)
                         .map(|_| ())
                 }
-                Step::Upgrade(file, t) => {
+                Step::Upgrade(file, packed, t) => {
                     let raw = load(file).map_err(|e| fail(format!("an image ({file})"), e))?;
                     let img = raw_image(&raw)?;
+                    let (op, what, wire) = if *packed {
+                        let p = super::pack(&img, super::PACK_BLOCK)
+                            .map_err(|e| fail("a deflated image", e))?;
+                        (UPGRADE_PACKED, "UpgradePacked", p)
+                    } else {
+                        (UPGRADE_OFFER, "UpgradeOffer", img.clone())
+                    };
                     self.sealed = false;
-                    self.send(d, UPGRADE_OFFER, &img);
-                    let (st, p) = self.reply(d, "UpgradeOffer", *t)?;
+                    self.send(d, op, &wire);
+                    let (st, p) = self.reply(d, what, *t)?;
                     let shown = format!("{} {}", status_name(st), hex(&p));
-                    log.push(format!(
-                        "catcard: UpgradeOffer of {} bytes: {shown}",
-                        img.len()
-                    ));
+                    if *packed {
+                        log.push(format!(
+                            "catcard: UpgradePacked of {} bytes ({} deflated in {} byte blocks): {shown}",
+                            img.len(),
+                            wire.len(),
+                            super::PACK_BLOCK
+                        ));
+                    } else {
+                        log.push(format!(
+                            "catcard: UpgradeOffer of {} bytes: {shown}",
+                            img.len()
+                        ));
+                    }
                     self.last = Some((st, p));
                     if st != OK {
-                        return Err(fail("catcard UpgradeOffer: Ok", shown));
+                        return Err(fail(format!("catcard {what}: Ok"), shown));
                     }
                     Ok(())
                 }
@@ -1347,8 +1400,13 @@ mod tests {
         );
         assert_eq!(
             parse(&words("catcard upgrade fw.dfu"), &dur),
-            Ok(Step::Upgrade("fw.dfu".into(), 300_000_000_000))
+            Ok(Step::Upgrade("fw.dfu".into(), false, 300_000_000_000))
         );
+        assert_eq!(
+            parse(&words("catcard upgrade fw.dfu packed within 60s"), &dur),
+            Ok(Step::Upgrade("fw.dfu".into(), true, 60_000_000_000))
+        );
+        assert!(parse(&words("catcard upgrade fw.dfu tight"), &dur).is_err());
         assert!(parse(&words("catcard address btc p2wpkh m/0 loud"), &dur).is_err());
         assert!(parse(&words("catcard sign xyz f m/0"), &dur).is_err());
         assert_eq!(
@@ -1356,6 +1414,32 @@ mod tests {
             [2, 0x54, 0, 0, 0x80, 0, 0, 0, 0]
         );
         assert!(path_bytes(&[]).is_err());
+    }
+
+    /// `pack` is what CatCard's device unpacks: the two lengths, then
+    /// one raw deflate stream per block, each inflating to its block.
+    #[cfg(feature = "btc")]
+    #[test]
+    fn a_packed_image_inflates_block_by_block() {
+        use compcol::Decoder as _;
+        let image: Vec<u8> = (0..20_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let p = pack(&image, 8192).unwrap();
+        assert_eq!(p[..4], 20_000u32.to_le_bytes());
+        assert_eq!(p[4..8], 8192u32.to_le_bytes());
+        assert!(p.len() < image.len());
+        // Streams split where deflate says each ends, as the device does.
+        let mut rest = &p[8..];
+        let mut out = Vec::new();
+        while !rest.is_empty() {
+            let mut dec = compcol::deflate::Decoder::new();
+            let mut buf = alloc::vec![0u8; 8192];
+            let (prog, st) = dec.decode(rest, &mut buf).unwrap();
+            assert_eq!(st, compcol::Status::StreamEnd);
+            out.extend_from_slice(&buf[..prog.written]);
+            rest = &rest[prog.consumed..];
+        }
+        assert_eq!(out, image);
+        assert!(pack(&image, 6).is_err());
     }
 
     /// Results laid out as USB.md's "Host-wallet commands" gives them.
