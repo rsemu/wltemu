@@ -70,13 +70,13 @@ pub(crate) const CARD_BYTES: usize = 32 << 20;
     feature = "bitbox",
     feature = "passport"
 ))]
-pub(crate) fn card_medium(image: &[u8]) -> Result<alloc::sync::Arc<rsemu::core::space::RamStore>> {
+pub(crate) fn card_medium(image: &[u8]) -> Result<alloc::sync::Arc<rsemu_core::space::RamStore>> {
     if image.len() > CARD_BYTES {
         return Err(Error::BadImage(
             "the card image is larger than the socket's 32 MiB card",
         ));
     }
-    let store = rsemu::core::space::RamStore::try_new(CARD_BYTES as u64)
+    let store = rsemu_core::space::RamStore::try_new(CARD_BYTES as u64)
         .map_err(|e| Error::Emulator(alloc::format!("{e}")))?;
     if !image.is_empty() {
         store
@@ -251,15 +251,17 @@ impl CameraImage {
 
     /// rsemu's form of it, for a board's camera scene.
     #[cfg(any(feature = "krux", feature = "passport"))]
-    pub(crate) fn into_rsemu(self) -> rsemu::dev::camera::Image {
+    pub(crate) fn into_rsemu(self) -> rsemu_dev_periph::camera::Image {
         let n = self.width as usize * self.height as usize;
         let img = if self.pixels.len() == n * 3 {
-            rsemu::dev::camera::Image::rgb888(self.width, self.height, self.pixels)
+            rsemu_dev_periph::camera::Image::rgb888(self.width, self.height, self.pixels)
         } else {
-            rsemu::dev::camera::Image::gray8(self.width, self.height, self.pixels)
+            rsemu_dev_periph::camera::Image::gray8(self.width, self.height, self.pixels)
         };
         // The sizes were checked where the picture was made.
-        img.unwrap_or_else(|_| rsemu::dev::camera::Image::gray8(1, 1, alloc::vec![0]).expect("1x1"))
+        img.unwrap_or_else(|_| {
+            rsemu_dev_periph::camera::Image::gray8(1, 1, alloc::vec![0]).expect("1x1")
+        })
     }
 }
 
@@ -718,7 +720,7 @@ impl Engine {
             Engine::Interp => true,
             #[cfg(feature = "jit")]
             Engine::Jit => {
-                use rsemu::cpu::arm::v7m::Engine as Rs;
+                use rsemu_cpu_arm::v7m::Engine as Rs;
                 Rs::JitHost.effective() == Rs::JitHost
             }
             #[cfg(not(feature = "jit"))]

@@ -21,9 +21,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 
-use rsemu::bus::swi::{SwiSlave, Token};
-use rsemu::core::Captured;
-use rsemu::core::sync::{LockRank, Mutex};
+use rsemu_bus::swi::{SwiSlave, Token};
+use rsemu_core::Captured;
+use rsemu_core::sync::{LockRank, Mutex};
 
 use crate::wallet::state::{Reader, Writer};
 

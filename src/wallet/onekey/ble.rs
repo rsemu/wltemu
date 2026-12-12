@@ -44,15 +44,15 @@ use alloc::vec::Vec;
 
 use purecrypto::ec::secp256k1_ecdsa::Secp256k1EcdsaPrivateKey;
 use purecrypto::hash::{Sha256, sha256};
-use rsemu::bus::uart::{LinkEnd, Side, links};
-use rsemu::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use rsemu::core::props::{Props, ValueKind};
-use rsemu::core::sched::{Budget, Consumed};
-use rsemu::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use rsemu::core::sync::{LockRank, Mutex};
-use rsemu::host::chardev::CharDevice;
-use rsemu::machine::validate::{ClassSchema, PropSchema};
-use rsemu::machine::{Bindings, Instance};
+use rsemu_bus::uart::{LinkEnd, Side, links};
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::host::chardev::CharDevice;
+use rsemu_core::machine::validate::{ClassSchema, PropSchema};
+use rsemu_core::machine::{Bindings, Instance};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::{Budget, Consumed};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{LockRank, Mutex};
 
 /// The class name a board file writes.
 pub const CLASS_NAME: &str = "onekey.ble";
@@ -230,7 +230,7 @@ pub struct Ble {
 }
 
 impl Ble {
-    fn new(props: &Props) -> rsemu::Result<Ble> {
+    fn new(props: &Props) -> rsemu_core::Result<Ble> {
         let mut r = props.reader();
         let link = r.require_str("link")?.to_string();
         let side = r.or_enum("side", "b", &["a", "b"])?;
@@ -337,7 +337,7 @@ impl Device for Ble {
         &CLASS
     }
 
-    fn realize(&self, _ctx: &mut RealizeCtx<'_>) -> rsemu::Result<()> {
+    fn realize(&self, _ctx: &mut RealizeCtx<'_>) -> rsemu_core::Result<()> {
         Ok(())
     }
 
@@ -359,7 +359,7 @@ impl Device for Ble {
         Consumed::new(budget.ticks)
     }
 
-    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu::Result<()> {
+    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu_core::Result<()> {
         {
             let s = self.state.lock();
             w.write_bytes(&s.rx)?;
@@ -367,13 +367,13 @@ impl Device for Ble {
             w.write_bytes(&tx)?;
         }
         // What the MCU sent and the model has not read yet.
-        rsemu::bus::uart::save_in_flight(Some(&self.line), w)
+        rsemu_bus::uart::save_in_flight(Some(&self.line), w)
     }
 
-    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu::Result<()> {
+    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu_core::Result<()> {
         let rx = r.read_bytes()?.to_vec();
         let tx = r.read_bytes()?.iter().copied().collect();
-        rsemu::bus::uart::load_in_flight(Some(&self.line), r)?;
+        rsemu_bus::uart::load_in_flight(Some(&self.line), r)?;
         let mut s = self.state.lock();
         s.rx = rx;
         s.tx = tx;
@@ -385,11 +385,11 @@ impl Instance for Ble {}
 
 /// Add the class to a build. `keep` sees every instance constructed.
 pub fn install(
-    registry: &mut rsemu::core::Registry,
-    classes: &mut rsemu::machine::validate::ClassTable,
+    registry: &mut rsemu_core::Registry,
+    classes: &mut rsemu_core::machine::validate::ClassTable,
     bindings: &mut Bindings,
     keep: impl Fn(&Arc<Ble>) + Send + Sync + 'static,
-) -> rsemu::Result<()> {
+) -> rsemu_core::Result<()> {
     registry.add(&CLASS)?;
     classes.insert(
         ClassSchema::new(CLASS_NAME)

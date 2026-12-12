@@ -36,14 +36,15 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use rsemu::core::Captured;
-use rsemu::core::clock::GlobalTime;
-use rsemu::core::entropy::EntropyMeter;
-use rsemu::cpu::arm::v7m::ArmV7m;
-use rsemu::dev::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
-use rsemu::host::display::panel::{PanelScanout, capture};
-use rsemu::host::display::{PixelFormat, Scanout, Surface};
-use rsemu::machine::{BuildOptions, Machine, catalog};
+use crate::emu::capture;
+use rsemu_core::Captured;
+use rsemu_core::clock::GlobalTime;
+use rsemu_core::entropy::EntropyMeter;
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
+use rsemu_core::machine::{BuildOptions, Machine};
+use rsemu_cpu_arm::v7m::ArmV7m;
+use rsemu_dev_display::lcd::panel_display::PanelScanout;
+use rsemu_dev_periph::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
 
 use crate::board::Edit;
 use crate::catalog::{Input, Model};
@@ -195,7 +196,7 @@ const OTP_MODEL: &[u8] = b"K1-14AM";
 /// runs, as a production programmer would. Nothing in it is a secret or
 /// per-device.
 fn provision_otp(cpu: &ArmV7m) -> Result<()> {
-    use rsemu::core::space::MemAttrs;
+    use rsemu_core::space::MemAttrs;
     let space = cpu
         .space()
         .ok_or(Error::Unimplemented("the core has no address space"))?;
@@ -328,7 +329,7 @@ impl core::fmt::Debug for KeepKey {
     }
 }
 
-fn rs(e: rsemu::Error) -> Error {
+fn rs(e: rsemu_core::Error) -> Error {
     Error::Emulator(alloc::format!("{e}"))
 }
 
@@ -340,22 +341,23 @@ impl KeepKey {
         seed: Option<u64>,
         engine: crate::wallet::Engine,
     ) -> Result<KeepKey> {
-        let entry = catalog::machine(MCU).ok_or(Error::Unimplemented(
+        let cat = crate::emu::catalog().map_err(rs)?;
+        let entry = cat.machine(MCU).ok_or(Error::Unimplemented(
             "the MCU machine is not compiled into rsemu",
         ))?;
         let source = crate::board::compose_with(entry.source, EDITS, model.id, BOARD)?;
         let cores: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let kept = Arc::clone(&cores);
-        let mut bindings = catalog::bindings().map_err(rs)?;
+        let mut bindings = cat.bindings().clone();
         bindings.replace("cpu.arm.v7m", move |props| {
             let cpu = Arc::new(crate::board::cortex_m(props, engine)?);
             kept.push(&cpu);
             Ok(cpu)
         });
         let mut options = BuildOptions::new()
-            .with_classes(catalog::classes())
+            .with_classes(cat.classes().clone())
             .with_bindings(bindings)
-            .with_includes(rsemu::machine::catalog::includes());
+            .with_includes(cat.includes());
         options.realize.media.insert("firmware", flash);
         // The machine seed (rsemu's `seed` parameter of the MCU file): the
         // TRNG's stream and the UID derive from it.
@@ -367,9 +369,10 @@ impl KeepKey {
         }
         capture::install(&mut options).map_err(rs)?;
         let keys = keys::open(&options.realize.hosts, DEFAULT_KEYPAD_PORT).map_err(rs)?;
-        let bus = rsemu::bus::usb::buses::open(&options.realize.hosts, "usb", 1).map_err(rs)?;
-        let registry = catalog::registry().map_err(rs)?;
-        let machine = rsemu::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
+        let bus = rsemu_bus::usb::buses::open(&options.realize.hosts, "usb", 1).map_err(rs)?;
+        let registry = cat.registry().clone();
+        let machine =
+            rsemu_core::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
         let cpu = cores
             .last()
             .ok_or(Error::Unimplemented("the board has no Cortex-M core"))?;
@@ -496,8 +499,8 @@ impl Wallet for KeepKey {
         // read as a debugger reads them (a bring-up aid, as on the Trezor).
         #[cfg(feature = "std")]
         if let Ok(list) = std::env::var("WLTEMU_PEEK") {
-            use rsemu::core::space::MemAttrs;
-            use rsemu::core::value::Width;
+            use rsemu_core::space::MemAttrs;
+            use rsemu_core::value::Width;
             for a in list.split(',') {
                 let Ok(addr) = u32::from_str_radix(a.trim().trim_start_matches("0x"), 16) else {
                     continue;

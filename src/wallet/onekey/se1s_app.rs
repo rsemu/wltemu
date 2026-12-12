@@ -10,7 +10,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use rsemu::core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
 
 use purecrypto::ec::secp256k1_ecdsa::Secp256k1EcdsaPrivateKey;
 use purecrypto::hash::Sha256;
@@ -487,7 +487,7 @@ impl App {
         *self = App::with_tries(self.seed, self.tries);
     }
 
-    pub fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu::Result<()> {
+    pub fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu_core::Result<()> {
         w.write_u64(self.seed)?;
         for a in &self.areas {
             w.write_bytes(a)?;
@@ -521,7 +521,7 @@ impl App {
         }
     }
 
-    pub fn load(&mut self, r: &mut ChunkReader<'_>) -> rsemu::Result<()> {
+    pub fn load(&mut self, r: &mut ChunkReader<'_>) -> rsemu_core::Result<()> {
         self.seed = r.read_u64()?;
         for a in &mut self.areas {
             let b = r.read_bytes()?;
@@ -571,12 +571,12 @@ impl App {
 }
 
 /// An optional byte string: a presence flag, then the bytes.
-fn put_opt(w: &mut ChunkWriter<'_>, v: Option<&[u8]>) -> rsemu::Result<()> {
+fn put_opt(w: &mut ChunkWriter<'_>, v: Option<&[u8]>) -> rsemu_core::Result<()> {
     w.write_u32(u32::from(v.is_some()))?;
     w.write_bytes(v.unwrap_or(&[]))
 }
 
-fn get_opt(r: &mut ChunkReader<'_>) -> rsemu::Result<Option<Vec<u8>>> {
+fn get_opt(r: &mut ChunkReader<'_>) -> rsemu_core::Result<Option<Vec<u8>>> {
     let some = r.read_u32()? != 0;
     let b = r.read_bytes()?.to_vec();
     Ok(some.then_some(b))

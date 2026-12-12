@@ -27,18 +27,19 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use rsemu::core::Captured;
-use rsemu::core::clock::GlobalTime;
-use rsemu::core::entropy::EntropyMeter;
-use rsemu::cpu::arm::v7m::ArmV7m;
-use rsemu::dev::camera::scene::{self, Scene};
-use rsemu::dev::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
-use rsemu::dev::medium::{self, MediaPort};
-use rsemu::dev::sd::slots::{self, Slot};
-use rsemu::host::chardev::{CharPort, ports};
-use rsemu::host::display::panel::{PanelScanout, capture};
-use rsemu::host::display::{PixelFormat, Scanout, Surface};
-use rsemu::machine::{BuildOptions, Machine, catalog};
+use crate::emu::capture;
+use rsemu_core::Captured;
+use rsemu_core::clock::GlobalTime;
+use rsemu_core::dev::medium::{self, MediaPort};
+use rsemu_core::entropy::EntropyMeter;
+use rsemu_core::host::chardev::{CharPort, ports};
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
+use rsemu_core::machine::{BuildOptions, Machine};
+use rsemu_cpu_arm::v7m::ArmV7m;
+use rsemu_dev_display::lcd::panel_display::PanelScanout;
+use rsemu_dev_periph::camera::scene::{self, Scene};
+use rsemu_dev_periph::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
+use rsemu_dev_storage::sd::slots::{self, Slot};
 
 use super::{CameraImage, Engine, EntropyCount, Frame, InputEvent, Wallet};
 use crate::board::Edit;
@@ -154,7 +155,7 @@ pub fn open_board(bytes: &[u8]) -> Result<Passport> {
 /// The save state's board section (`Wallet::save_board`).
 const STATE_TAG: &str = "passport-founders/1";
 
-fn rs(e: rsemu::Error) -> Error {
+fn rs(e: rsemu_core::Error) -> Error {
     Error::Emulator(alloc::format!("{e}"))
 }
 
@@ -301,7 +302,8 @@ impl Passport {
     ) -> Result<Passport> {
         let unit = Provision::mint(UNIT_SEED);
         let flash = flash_image(bytes, &unit)?;
-        let entry = catalog::machine(MCU).ok_or(Error::Unimplemented(
+        let cat = crate::emu::catalog().map_err(rs)?;
+        let entry = cat.machine(MCU).ok_or(Error::Unimplemented(
             "rsemu was built without the STM32H753",
         ))?;
         let fragment = FRAGMENT.replace(SERIAL_SLOT, &unit.serial_hex());
@@ -309,17 +311,17 @@ impl Passport {
 
         let cores: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let kept = Arc::clone(&cores);
-        let registry = catalog::registry().map_err(rs)?;
-        let mut bindings = catalog::bindings().map_err(rs)?;
+        let registry = cat.registry().clone();
+        let mut bindings = cat.bindings().clone();
         bindings.replace("cpu.arm.v7m", move |props| {
             let cpu = Arc::new(crate::board::cortex_m(props, engine)?);
             kept.push(&cpu);
             Ok(cpu)
         });
         let mut options = BuildOptions::new()
-            .with_classes(catalog::classes())
+            .with_classes(cat.classes().clone())
             .with_bindings(bindings)
-            .with_includes(rsemu::machine::catalog::includes());
+            .with_includes(cat.includes());
         options.realize.media.insert("firmware", flash);
         options.realize.media.insert("se-config", unit.config());
         options.realize.media.insert("se-data", unit.data());
@@ -338,10 +340,11 @@ impl Passport {
             ));
         }
 
-        let machine = rsemu::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
+        let machine =
+            rsemu_core::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
         if let Some(mem) = machine.space("mem") {
-            use rsemu::core::space::MemAttrs;
-            use rsemu::core::value::Width;
+            use rsemu_core::space::MemAttrs;
+            use rsemu_core::value::Width;
             for &(addr, clear, set) in BOOT_LEFTOVERS {
                 let a = u64::from(addr);
                 let v = mem.read(a, Width::U32, MemAttrs::DEBUG).unwrap_or(0);
@@ -444,8 +447,8 @@ impl Passport {
 
     /// A debugger's read of a word of the MCU's address space.
     pub fn peek32(&self, addr: u32) -> Option<u32> {
-        use rsemu::core::space::MemAttrs;
-        use rsemu::core::value::Width;
+        use rsemu_core::space::MemAttrs;
+        use rsemu_core::value::Width;
         let mem = self.machine.space("mem")?;
         mem.read(u64::from(addr), Width::U32, MemAttrs::DEBUG)
             .ok()

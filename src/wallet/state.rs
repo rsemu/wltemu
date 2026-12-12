@@ -2,7 +2,7 @@
 //! can stop and later continue exactly where it was (docs/automation.md,
 //! "Save states").
 //!
-//! A board's state is rsemu's machine snapshot ([`rsemu::machine::Machine::save`]:
+//! A board's state is rsemu's machine snapshot ([`rsemu_core::machine::Machine::save`]:
 //! every device chunk, the clock forest, the scheduler, the wires) plus what
 //! wltemu keeps beside the machine: the USB host model ([`super::usb`]), a
 //! secure-element tap, a board's own bookkeeping. A board writes both with
@@ -13,7 +13,7 @@
 //! # The file
 //!
 //! Little-endian, fixed-width integers, no padding (the same rules as
-//! rsemu's own snapshot format, `rsemu::core::state`):
+//! rsemu's own snapshot format, `rsemu_core::state`):
 //!
 //! ```text
 //! magic     8 bytes  "WLTSTATE"
@@ -72,8 +72,18 @@ pub const EXTENSION: &str = "wltstate";
 /// The wltemu version written into a state file.
 pub const WLTEMU_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The rsemu version written into a state file.
-pub const RSEMU_VERSION: &str = rsemu::core::build::VERSION;
+/// The rsemu version written into a state file: every rsemu crate in the
+/// build, with its version, since a board's state is spread over all of
+/// them.
+///
+/// STOP-GAP (rsemu#254): the 0.2 crates export no version of their own
+/// (0.0.33 had `rsemu::core::build::VERSION`), so this is written by hand,
+/// and a test holds it to `Cargo.lock`.
+pub const RSEMU_VERSION: &str = "rsemu-bus 0.2.1, rsemu-core 0.2.1, rsemu-cpu-arm 0.2.2, \
+     rsemu-cpu-riscv 0.2.0, rsemu-cpu-z80 0.2.1, rsemu-dev-display 0.2.1, rsemu-dev-k210 0.2.1, \
+     rsemu-dev-periph 0.2.1, rsemu-dev-platform 0.2.1, rsemu-dev-samd51 0.2.1, \
+     rsemu-dev-secure 0.2.1, rsemu-dev-stm32 0.2.1, rsemu-dev-storage 0.2.1, \
+     rsemu-dev-usb 0.2.1, rsemu-float 0.2.1, rsemu-ir 0.2.1, rsemu-jit 0.2.1";
 
 /// What a state belongs to: the model and the exact image it was built from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -533,7 +543,7 @@ impl<'a> Reader<'a> {
 )]
 pub(crate) fn board_section(
     tag: &str,
-    machine: &rsemu::machine::Machine,
+    machine: &rsemu_core::machine::Machine,
     extra: impl FnOnce(&mut Writer) -> Result<()>,
 ) -> Result<Vec<u8>> {
     let mut w = Writer::new();
@@ -562,7 +572,7 @@ pub(crate) fn board_section(
 pub(crate) fn load_board_section(
     tag: &str,
     bytes: &[u8],
-    machine: &mut rsemu::machine::Machine,
+    machine: &mut rsemu_core::machine::Machine,
     extra: impl FnOnce(&mut Reader<'_>) -> Result<()>,
 ) -> Result<()> {
     let mut r = Reader::new(bytes);
@@ -592,13 +602,34 @@ pub(crate) fn load_board_section(
     )),
     allow(dead_code)
 )]
-fn emulator(e: rsemu::Error) -> Error {
+fn emulator(e: rsemu_core::Error) -> Error {
     Error::Emulator(format!("{e}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`RSEMU_VERSION`] names exactly the rsemu crates `Cargo.lock` holds,
+    /// at their locked versions (a bump that forgets it fails here).
+    #[test]
+    fn the_rsemu_version_is_the_locked_one() {
+        let lock = include_str!("../../Cargo.lock");
+        let mut found = Vec::new();
+        let mut name = None;
+        for line in lock.lines() {
+            if let Some(n) = line.strip_prefix("name = \"") {
+                name = n.strip_suffix('"');
+            } else if let (Some(n), Some(v)) = (name, line.strip_prefix("version = \"")) {
+                if n.starts_with("rsemu-") {
+                    found.push(alloc::format!("{n} {}", v.trim_end_matches('"')));
+                }
+                name = None;
+            }
+        }
+        found.sort();
+        assert_eq!(RSEMU_VERSION, found.join(", "));
+    }
 
     #[test]
     fn a_file_round_trips() {

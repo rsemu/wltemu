@@ -102,7 +102,7 @@ controller, the Passport Batch 2 display, the Jade v1 PMIC and camera.
   Per-device secrets are minted by the emulator and written consistently into
   flash and the SE models (the approach `../coldcard/coldcard-emu` specifies).
 - **Determinism**: rsemu's virtual time; TRNG/SE randomness from a seeded
-  `rsemu::core::rand` stream; every external input stamped through
+  `rsemu_core::rand` stream; every external input stamped through
   record/replay. A run is a pure function of (model, image, seed, input log).
 
 ## 4. Front ends

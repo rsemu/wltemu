@@ -802,7 +802,8 @@ the end:
 
 - **Wired** (rsemu#184: two chips, one machine). The Q board instantiates
   rsemu's `stm32c011` chip template (`stm32c011-chip.machine`, shipped
-  and served by `catalog::ShippedIncludes` since 0.0.29, rsemu#186) as
+  since 0.0.29, rsemu#186; on the 0.2 crates `rsemu-dev-stm32` adds it to
+  the catalog as the template `stm32c011-chip`) as
   `gpu`, its flash blank (`gpu-firmware`
   slot, empty), so it boots ST's ROM bootloader (`st.sysboot`, AN4221, at
   0x64). An `i2c.bridge` joins the main MCU's bit-banged PB6/PB7 (shared

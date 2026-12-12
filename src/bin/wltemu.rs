@@ -396,7 +396,7 @@ fn faults(w: &mut dyn wltemu::wallet::Wallet, ms: u64, started: std::time::Insta
 /// virtual time cost. A bring-up aid, not a profiler of the host.
 fn profile(w: &mut dyn wltemu::wallet::Wallet, ms: u64, started: std::time::Instant) -> ExitCode {
     use std::collections::BTreeMap;
-    use wltemu::rsemu::core::trace;
+    use wltemu::rsemu_core::trace;
     // WLTEMU_PROFILE_FROM=<ms>: run that long unobserved first, so a late
     // stage of a boot is profiled on its own.
     let from: u64 = std::env::var("WLTEMU_PROFILE_FROM")

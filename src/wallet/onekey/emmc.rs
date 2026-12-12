@@ -43,10 +43,10 @@ use alloc::string::String;
 use alloc::sync::Arc;
 
 use fstool::fs::fat::{FatKind, FormatOpts, Timestamp, Volume};
-use rsemu::core::error::BusError;
-use rsemu::core::space::MemResult;
-use rsemu::core::sync::Mutex;
-use rsemu::dev::medium::{Medium, Snapshot};
+use rsemu_core::dev::medium::{Medium, Snapshot};
+use rsemu_core::error::BusError;
+use rsemu_core::space::MemResult;
+use rsemu_core::sync::Mutex;
 
 use crate::firmware::zip::Zip;
 use crate::wallet::state::{Reader, Writer};

@@ -706,7 +706,7 @@ pub fn open_driver(
 
 /// MMIO accesses by region since tracing was enabled, busiest first.
 fn print_mmio() {
-    use wltemu::rsemu::core::trace;
+    use wltemu::rsemu_core::trace;
     let (names, _) = trace::mmio_regions();
     let mut io: Vec<(u64, u64, &String)> = names
         .iter()
@@ -802,7 +802,7 @@ pub fn main(mut args: Vec<String>) -> Result<bool, String> {
     // black-box view of what the firmware waits on, as for `wltemu run`).
     let profile = std::env::var_os("WLTEMU_PROFILE").is_some();
     if profile {
-        wltemu::rsemu::core::trace::enable(wltemu::rsemu::core::trace::Channel::MMIO);
+        wltemu::rsemu_core::trace::enable(wltemu::rsemu_core::trace::Channel::MMIO);
     }
     let (o, d, _) = run_one(
         &l.scenario,

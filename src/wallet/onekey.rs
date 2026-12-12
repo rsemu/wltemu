@@ -58,14 +58,15 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use rsemu::core::Captured;
-use rsemu::core::clock::GlobalTime;
-use rsemu::core::entropy::EntropyMeter;
-use rsemu::cpu::arm::v7m::ArmV7m;
-use rsemu::dev::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
-use rsemu::host::display::panel::{PanelScanout, capture};
-use rsemu::host::display::{PixelFormat, Scanout, Surface};
-use rsemu::machine::{BuildOptions, Machine, catalog};
+use crate::emu::capture;
+use rsemu_core::Captured;
+use rsemu_core::clock::GlobalTime;
+use rsemu_core::entropy::EntropyMeter;
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
+use rsemu_core::machine::{BuildOptions, Machine};
+use rsemu_cpu_arm::v7m::ArmV7m;
+use rsemu_dev_display::lcd::panel_display::PanelScanout;
+use rsemu_dev_periph::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
 
 use super::{EntropyCount, Frame, InputEvent, Wallet};
 use crate::board::Edit;
@@ -158,8 +159,8 @@ enum TouchCtl {
 
 /// The host end of a board's touch controller.
 enum TouchPort {
-    Gt911(Arc<rsemu::dev::gt911::Panel>),
-    Cst3xx(Arc<rsemu::dev::cst3xx::Panel>),
+    Gt911(Arc<rsemu_dev_periph::gt911::Panel>),
+    Cst3xx(Arc<rsemu_dev_periph::cst3xx::Panel>),
 }
 
 /// What a board's eMMC holds as it leaves the factory.
@@ -646,7 +647,7 @@ pub struct OneKey {
     /// chip has no model).
     meters: Vec<Option<Arc<EntropyMeter>>>,
     /// The MCU's character ports by name (USARTs not wired to a part).
-    ports: Vec<(&'static str, Arc<rsemu::host::chardev::CharPort>)>,
+    ports: Vec<(&'static str, Arc<rsemu_core::host::chardev::CharPort>)>,
     /// The secure elements, in board order.
     ses: Vec<Arc<thd89::Thd89>>,
     /// The co-processor on USART2, where the board has one.
@@ -670,7 +671,7 @@ impl core::fmt::Debug for OneKey {
     }
 }
 
-fn rs(e: rsemu::Error) -> Error {
+fn rs(e: rsemu_core::Error) -> Error {
     Error::Emulator(alloc::format!("{e}"))
 }
 
@@ -701,7 +702,8 @@ impl OneKey {
             }
             None => board.edits,
         };
-        let entry = catalog::machine(board.mcu).ok_or(Error::Unimplemented(
+        let cat = crate::emu::catalog().map_err(rs)?;
+        let entry = cat.machine(board.mcu).ok_or(Error::Unimplemented(
             "the MCU machine is not compiled into rsemu",
         ))?;
         let source = crate::board::compose_with(entry.source, edits, model.id, board.wiring)?;
@@ -764,23 +766,23 @@ impl OneKey {
 
         let cores: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let kept = Arc::clone(&cores);
-        let mut bindings = catalog::bindings().map_err(rs)?;
+        let mut bindings = cat.bindings().clone();
         bindings.replace("cpu.arm.v7m", move |props| {
             let cpu = Arc::new(crate::board::cortex_m(props, engine)?);
             kept.push(&cpu);
             Ok(cpu)
         });
-        let mut registry = catalog::registry().map_err(rs)?;
-        let mut classes = catalog::classes();
-        let ses: Arc<rsemu::core::sync::Mutex<Vec<Arc<thd89::Thd89>>>> =
-            Arc::new(rsemu::core::sync::Mutex::new(Vec::new()));
+        let mut registry = cat.registry().clone();
+        let mut classes = cat.classes().clone();
+        let ses: Arc<rsemu_core::sync::Mutex<Vec<Arc<thd89::Thd89>>>> =
+            Arc::new(rsemu_core::sync::Mutex::new(Vec::new()));
         let kept_se = Arc::clone(&ses);
         thd89::install(&mut registry, &mut classes, &mut bindings, move |d| {
             kept_se.lock().push(Arc::clone(d));
         })
         .map_err(rs)?;
-        let bles: Arc<rsemu::core::sync::Mutex<Vec<Arc<ble::Ble>>>> =
-            Arc::new(rsemu::core::sync::Mutex::new(Vec::new()));
+        let bles: Arc<rsemu_core::sync::Mutex<Vec<Arc<ble::Ble>>>> =
+            Arc::new(rsemu_core::sync::Mutex::new(Vec::new()));
         let kept_ble = Arc::clone(&bles);
         ble::install(&mut registry, &mut classes, &mut bindings, move |d| {
             kept_ble.lock().push(Arc::clone(d));
@@ -789,7 +791,7 @@ impl OneKey {
         let mut options = BuildOptions::new()
             .with_classes(classes)
             .with_bindings(bindings)
-            .with_includes(rsemu::machine::catalog::includes());
+            .with_includes(cat.includes());
         options.realize.media.insert("firmware", flash);
         if let Tail::Qspi { .. } = board.tail
             && !external.is_empty()
@@ -819,7 +821,8 @@ impl OneKey {
                 emmc::build_with(resources, &files)?,
                 origin,
             ));
-            rsemu::dev::medium::install(&options.realize.hosts, "emmc", m.clone()).map_err(rs)?;
+            rsemu_core::dev::medium::install(&options.realize.hosts, "emmc", m.clone())
+                .map_err(rs)?;
             emmc_medium = Some(m);
         }
         // The machine seed (rsemu's `seed` parameter of the MCU file): the
@@ -835,25 +838,28 @@ impl OneKey {
         let hosts = &options.realize.hosts;
         let touch = match board.touch {
             Some(TouchCtl::Gt911) => Some(TouchPort::Gt911(
-                rsemu::dev::gt911::touch::open(hosts, "touch").map_err(rs)?,
+                rsemu_dev_periph::gt911::touch::open(hosts, "touch").map_err(rs)?,
             )),
             Some(TouchCtl::Cst3xx) => Some(TouchPort::Cst3xx(
-                rsemu::dev::cst3xx::touch::open(hosts, "touch").map_err(rs)?,
+                rsemu_dev_periph::cst3xx::touch::open(hosts, "touch").map_err(rs)?,
             )),
             None => None,
         };
         let ports = PORTS
             .iter()
-            .map(|&n| rsemu::host::chardev::ports::open(&options.realize.hosts, n).map(|p| (n, p)))
-            .collect::<rsemu::Result<Vec<_>>>()
+            .map(|&n| {
+                rsemu_core::host::chardev::ports::open(&options.realize.hosts, n).map(|p| (n, p))
+            })
+            .collect::<rsemu_core::Result<Vec<_>>>()
             .map_err(rs)?;
 
         // The host end of the OTG link: the bus the controller's `bus`
         // names, opened first so both ends meet on it.
         let bus =
-            rsemu::bus::usb::buses::open(&options.realize.hosts, board.usb_bus, 1).map_err(rs)?;
+            rsemu_bus::usb::buses::open(&options.realize.hosts, board.usb_bus, 1).map_err(rs)?;
 
-        let machine = rsemu::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
+        let machine =
+            rsemu_core::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
         let cpu = cores
             .last()
             .ok_or(Error::Unimplemented("the board has no Cortex-M core"))?;
@@ -880,8 +886,8 @@ impl OneKey {
             .map(|p| p.and_then(|path| machine.entropy_meter(path)))
             .collect();
         if let Some(mem) = machine.space("mem") {
-            use rsemu::core::space::MemAttrs;
-            use rsemu::core::value::Width;
+            use rsemu_core::space::MemAttrs;
+            use rsemu_core::value::Width;
             let first_stage_runs = bootloader.is_some() && board.boot_from_updater;
             let stand_in = if first_stage_runs {
                 &[][..]
@@ -1009,8 +1015,8 @@ impl OneKey {
     /// side effects on a peripheral that models them. `None` where nothing
     /// answers.
     pub fn peek32(&self, addr: u32) -> Option<u32> {
-        use rsemu::core::space::MemAttrs;
-        use rsemu::core::value::Width;
+        use rsemu_core::space::MemAttrs;
+        use rsemu_core::value::Width;
         let mem = self.machine.space("mem")?;
         mem.read(u64::from(addr), Width::U32, MemAttrs::DEBUG)
             .ok()
@@ -1021,8 +1027,8 @@ impl OneKey {
     /// address space, as a debugger's would be (side effects included).
     /// `false` where nothing takes it.
     pub fn poke32(&self, addr: u32, value: u32) -> bool {
-        use rsemu::core::space::MemAttrs;
-        use rsemu::core::value::Width;
+        use rsemu_core::space::MemAttrs;
+        use rsemu_core::value::Width;
         let Some(mem) = self.machine.space("mem") else {
             return false;
         };

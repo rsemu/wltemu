@@ -54,13 +54,13 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use rsemu::bus::i2c::{Ack, Address, Direction, I2cBus, I2cSlave, buses};
-use rsemu::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use rsemu::core::props::{Props, ValueKind};
-use rsemu::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use rsemu::core::sync::{LockRank, Mutex};
-use rsemu::machine::validate::{ClassSchema, PropSchema};
-use rsemu::machine::{Bindings, Instance};
+use rsemu_bus::i2c::{Ack, Address, Direction, I2cBus, I2cSlave, buses};
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::machine::validate::{ClassSchema, PropSchema};
+use rsemu_core::machine::{Bindings, Instance};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{LockRank, Mutex};
 
 /// The class name a board file writes.
 pub const CLASS_NAME: &str = "onekey.thd89";
@@ -310,7 +310,7 @@ pub struct Thd89 {
 }
 
 impl Thd89 {
-    fn new(props: &Props) -> rsemu::Result<Thd89> {
+    fn new(props: &Props) -> rsemu_core::Result<Thd89> {
         let mut r = props.reader();
         let bus = r.require_str("bus")?;
         let address = r.or("address", 0u64)?;
@@ -321,7 +321,7 @@ impl Thd89 {
             "1s" => None,
             "pro" => Some(address as u8),
             _ => {
-                return Err(rsemu::Error::Property(alloc::format!(
+                return Err(rsemu_core::Error::Property(alloc::format!(
                     "onekey.thd89: unknown variant {variant:?}"
                 )));
             }
@@ -414,7 +414,7 @@ impl Device for Thd89 {
         &CLASS
     }
 
-    fn realize(&self, _ctx: &mut RealizeCtx<'_>) -> rsemu::Result<()> {
+    fn realize(&self, _ctx: &mut RealizeCtx<'_>) -> rsemu_core::Result<()> {
         self.bus
             .attach(Arc::clone(&self.target) as Arc<dyn I2cSlave>)
     }
@@ -439,7 +439,7 @@ impl Device for Thd89 {
         }
     }
 
-    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu::Result<()> {
+    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu_core::Result<()> {
         let s = self.target.state.lock();
         w.write_u64(s.applet.rng)?;
         w.write_u32(s.applet.keys.len() as u32)?;
@@ -456,7 +456,7 @@ impl Device for Thd89 {
         }
     }
 
-    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu::Result<()> {
+    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu_core::Result<()> {
         let mut applet = Applet::with_variant(r.read_u64()?, self.pro);
         for _ in 0..r.read_u32()?.min(256) {
             let p1 = r.read_u32()? as u8;
@@ -482,11 +482,11 @@ impl Instance for Thd89 {}
 /// Add the class to a build: registry, validator and constructor. `keep`
 /// sees every instance constructed.
 pub fn install(
-    registry: &mut rsemu::core::Registry,
-    classes: &mut rsemu::machine::validate::ClassTable,
+    registry: &mut rsemu_core::Registry,
+    classes: &mut rsemu_core::machine::validate::ClassTable,
     bindings: &mut Bindings,
     keep: impl Fn(&Arc<Thd89>) + Send + Sync + 'static,
-) -> rsemu::Result<()> {
+) -> rsemu_core::Result<()> {
     registry.add(&CLASS)?;
     classes.insert(
         ClassSchema::new(CLASS_NAME)

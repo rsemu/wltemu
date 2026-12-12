@@ -10,17 +10,18 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use rsemu::bus::i2c::{I2cSlave, buses as i2c_buses};
-use rsemu::core::Captured;
-use rsemu::core::clock::GlobalTime;
-use rsemu::core::entropy::EntropyMeter;
-use rsemu::cpu::arm::v7m::ArmV7m;
-use rsemu::dev::ft6x06::{Panel, touch};
-use rsemu::dev::infineon::optiga::Optiga;
-use rsemu::dev::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
-use rsemu::host::display::panel::{PanelScanout, capture};
-use rsemu::host::display::{PixelFormat, Scanout, Surface};
-use rsemu::machine::{BuildOptions, Machine, catalog};
+use crate::emu::capture;
+use rsemu_bus::i2c::{I2cSlave, buses as i2c_buses};
+use rsemu_core::Captured;
+use rsemu_core::clock::GlobalTime;
+use rsemu_core::entropy::EntropyMeter;
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
+use rsemu_core::machine::{BuildOptions, Machine};
+use rsemu_cpu_arm::v7m::ArmV7m;
+use rsemu_dev_display::lcd::panel_display::PanelScanout;
+use rsemu_dev_periph::ft6x06::{Panel, touch};
+use rsemu_dev_periph::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
+use rsemu_dev_secure::infineon::optiga::Optiga;
 
 use super::tap;
 use crate::board::Edit;
@@ -78,7 +79,7 @@ pub(crate) struct Board {
     /// `WLTEMU_UART=<port>`: a character port whose output is printed as
     /// it comes (a bring-up trace of a link to a part not modelled).
     #[cfg(feature = "std")]
-    uart_log: Option<(String, Arc<rsemu::host::chardev::CharPort>)>,
+    uart_log: Option<(String, Arc<rsemu_core::host::chardev::CharPort>)>,
 }
 
 impl core::fmt::Debug for Board {
@@ -89,13 +90,14 @@ impl core::fmt::Debug for Board {
     }
 }
 
-pub(crate) fn rs(e: rsemu::Error) -> Error {
+pub(crate) fn rs(e: rsemu_core::Error) -> Error {
     Error::Emulator(alloc::format!("{e}"))
 }
 
 impl Board {
     pub fn build(spec: Spec<'_>) -> Result<Board> {
-        let entry = catalog::machine(spec.mcu).ok_or(Error::Unimplemented(
+        let cat = crate::emu::catalog().map_err(rs)?;
+        let entry = cat.machine(spec.mcu).ok_or(Error::Unimplemented(
             "the MCU machine is not compiled into rsemu",
         ))?;
         let tapped = spec.optiga;
@@ -133,9 +135,9 @@ impl Board {
         let engine = spec.engine;
         let cores: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let kept = Arc::clone(&cores);
-        let registry = rsemu::machine::catalog::registry().map_err(rs)?;
-        let mut bindings = rsemu::machine::catalog::bindings().map_err(rs)?;
-        let classes = rsemu::machine::catalog::classes();
+        let registry = cat.registry().clone();
+        let mut bindings = cat.bindings().clone();
+        let classes = cat.classes().clone();
         bindings.replace("cpu.arm.v7m", move |props| {
             let cpu = Arc::new(crate::board::cortex_m(props, engine)?);
             kept.push(&cpu);
@@ -156,7 +158,7 @@ impl Board {
         let mut options = BuildOptions::new()
             .with_classes(classes)
             .with_bindings(bindings)
-            .with_includes(rsemu::machine::catalog::includes());
+            .with_includes(cat.includes());
         if let Some(s) = spec.seed {
             options
                 .resolve
@@ -184,7 +186,7 @@ impl Board {
         }
         let usb = match spec.usb {
             Some(name) => Some(UsbHost::new(
-                rsemu::bus::usb::buses::open(&options.realize.hosts, name, 1).map_err(rs)?,
+                rsemu_bus::usb::buses::open(&options.realize.hosts, name, 1).map_err(rs)?,
             )),
             None => None,
         };
@@ -210,7 +212,8 @@ impl Board {
         let uart_log = match std::env::var("WLTEMU_UART") {
             Ok(name) => Some((
                 name.clone(),
-                rsemu::host::chardev::ports::open(&options.realize.hosts, &name).map_err(rs)?,
+                rsemu_core::host::chardev::ports::open(&options.realize.hosts, &name)
+                    .map_err(rs)?,
             )),
             Err(_) => None,
         };
@@ -230,11 +233,12 @@ impl Board {
             }
         }
 
-        let machine = rsemu::machine::build(spec.name, &source, &registry, &options).map_err(rs)?;
+        let machine =
+            rsemu_core::machine::build(spec.name, &source, &registry, &options).map_err(rs)?;
         // WLTEMU_SPI=<bus>: print the bursts on that bus's chip select 0.
         #[cfg(feature = "std")]
         if let Ok(name) = std::env::var("WLTEMU_SPI") {
-            use rsemu::bus::spi::{ChipSelect, buses};
+            use rsemu_bus::spi::{ChipSelect, buses};
             if let Ok(Some(bus)) = buses::get(&options.realize.hosts, &name)
                 && let Some(part) = bus.slave(ChipSelect(0))
             {
@@ -242,8 +246,8 @@ impl Board {
                 let tap = tap::SpiLog {
                     name,
                     part,
-                    burst: rsemu::core::sync::Mutex::with_rank(
-                        rsemu::core::sync::LockRank::LEAF,
+                    burst: rsemu_core::sync::Mutex::with_rank(
+                        rsemu_core::sync::LockRank::LEAF,
                         Vec::new(),
                     ),
                 };
@@ -297,7 +301,7 @@ impl Board {
     /// data objects). The boot chain in flash runs again from the
     /// boardloader stand-in.
     pub fn power_cycle(&mut self) {
-        self.machine.reset(rsemu::core::device::ResetKind::Cold);
+        self.machine.reset(rsemu_core::device::ResetKind::Cold);
         self.refresh();
     }
 
@@ -504,8 +508,8 @@ impl Board {
     /// side effects on a peripheral that models them. `None` where nothing
     /// answers.
     pub fn peek32(&self, addr: u32) -> Option<u32> {
-        use rsemu::core::space::MemAttrs;
-        use rsemu::core::value::Width;
+        use rsemu_core::space::MemAttrs;
+        use rsemu_core::value::Width;
         let mem = self.machine.space("mem")?;
         mem.read(u64::from(addr), Width::U32, MemAttrs::DEBUG)
             .ok()
@@ -530,8 +534,8 @@ impl Board {
     /// tests: driving a pin as firmware would).
     #[cfg(test)]
     pub fn poke32(&self, addr: u32, value: u32) {
-        use rsemu::core::space::MemAttrs;
-        use rsemu::core::value::Width;
+        use rsemu_core::space::MemAttrs;
+        use rsemu_core::value::Width;
         let mem = self.machine.space("mem").expect("the MCU's space");
         mem.write(
             u64::from(addr),
@@ -595,8 +599,8 @@ impl Board {
         // the Coldcard.
         #[cfg(feature = "std")]
         if std::env::var_os("WLTEMU_EXC").is_some() {
-            use rsemu::core::device::Device as _;
-            rsemu::core::trace::enable(rsemu::core::trace::Channel::EXC);
+            use rsemu_core::device::Device as _;
+            rsemu_core::trace::enable(rsemu_core::trace::Channel::EXC);
             // SysTick's CSR and reload, and PRIMASK (the SCS is not on the
             // debug read path), and r0-r7.
             let (csr, rvr) = self.cpu.with_sys(|sys| (sys.syst_csr, sys.syst_rvr));

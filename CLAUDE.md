@@ -46,8 +46,13 @@ Per-device secrets (pairing secrets, attestation keys, SE contents) are
 
 - **Generic chips go upstream into rsemu**: an MCU family, a display
   controller, a secure element anyone can buy (ATECC608, DS28C36B, OPTIGA
-  Trust M, TROPIC01), a NFC tag. wltemu depends on a released rsemu, so land
-  it there, release, then bump the version here.
+  Trust M, TROPIC01), a NFC tag. wltemu depends on released rsemu crates
+  (`rsemu-core` 0.2 and the family crates, never the umbrella or an
+  unreleased master), so land it in the crate that owns it, release, then
+  bump the version here (and `RSEMU_VERSION`, src/wallet/state.rs). A wallet
+  feature names each component on the crate that owns it
+  (`rsemu-dev-secure/dev-optiga`), and `src/emu.rs` registers every family
+  the build links into one `rsemu_core::machine::Catalog`.
 - **Board glue lives here**: the `.machine` description of a wallet in
   `machines/`, its pin straps and wiring, keypad matrices, the device face,
   and any part that only a wallet uses (a vendor-specific co-processor

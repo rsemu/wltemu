@@ -159,12 +159,194 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
-name = "rsemu"
-version = "0.0.33"
+name = "rsemu-bus"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f41972ac7f97aa186be4b61b06109bd6873e5a411299fb9d7b62f1fdc30ae37"
+checksum = "596d0c72d1395c4805e7f64129729255733d204cf7327fdc978e705fd25713fd"
+dependencies = [
+ "rsemu-core",
+]
+
+[[package]]
+name = "rsemu-core"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "064db4b21c551a1c21d7fb847cfd1ecb52a8f84559601a8eefcc79e71dc4ce86"
+
+[[package]]
+name = "rsemu-cpu-arm"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d80d51756f755df3cff600f16e3f9bc8e2054ca578ee24c6980496e18d70293d"
+dependencies = [
+ "rsemu-core",
+ "rsemu-float",
+ "rsemu-ir",
+ "rsemu-jit",
+]
+
+[[package]]
+name = "rsemu-cpu-riscv"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "faeadc39ccdc3fb8189cdef1d1fa7910e9115ff2862901aa6b00b93668e7b60d"
+dependencies = [
+ "rsemu-core",
+ "rsemu-float",
+ "rsemu-ir",
+ "rsemu-jit",
+]
+
+[[package]]
+name = "rsemu-cpu-z80"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "797a4c38ed02abf7f5bbd193f0cd738ea7d4c044964dd0b2778d90d8e2dbd1a2"
+dependencies = [
+ "rsemu-core",
+]
+
+[[package]]
+name = "rsemu-dev-display"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "45ef8cf1974f9d79747ba4108de334b552b2e41538e2add1f31e2a84378c8812"
+dependencies = [
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-riscv",
+]
+
+[[package]]
+name = "rsemu-dev-k210"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f61bd517b87436c608f9b431aa900fb10837e2aa5fe7343f2c9646e3300b215"
+dependencies = [
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-riscv",
+ "rsemu-dev-display",
+ "rsemu-dev-periph",
+ "rsemu-dev-platform",
+ "rsemu-dev-storage",
+]
+
+[[package]]
+name = "rsemu-dev-periph"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64078f9af0803cc6671fb2487a46ec6330b4bb42c7813fa0b345aa53193bbc82"
+dependencies = [
+ "rsemu-bus",
+ "rsemu-core",
+]
+
+[[package]]
+name = "rsemu-dev-platform"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a16591641bc5c8a7155f3d1905b6b7164877e07512f746257536fbcd5e83768"
+dependencies = [
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-arm",
+ "rsemu-cpu-riscv",
+ "rsemu-cpu-z80",
+ "rsemu-dev-storage",
+]
+
+[[package]]
+name = "rsemu-dev-samd51"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3aec2b30ebcaf080c6cee760464a2e7b35b0f9caf8538529177af78eb17a42a4"
 dependencies = [
  "purecrypto",
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-arm",
+ "rsemu-dev-display",
+ "rsemu-dev-secure",
+ "rsemu-dev-storage",
+]
+
+[[package]]
+name = "rsemu-dev-secure"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2d3e8b16fa3495a1b8cdb41e343b2ab1aa9968df96d1d1ee1ff50b8622cc4b8"
+dependencies = [
+ "purecrypto",
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-arm",
+]
+
+[[package]]
+name = "rsemu-dev-stm32"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b471d54dfee347fa173c0d11adaa4a7a4b5d05854d90f8fb2e6061ea42ce7bfc"
+dependencies = [
+ "purecrypto",
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-arm",
+ "rsemu-cpu-riscv",
+ "rsemu-dev-display",
+ "rsemu-dev-periph",
+ "rsemu-dev-secure",
+ "rsemu-dev-storage",
+ "rsemu-dev-usb",
+]
+
+[[package]]
+name = "rsemu-dev-storage"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1e5109759059c80a1f541adc420d58bb07323eeafa5c6d312e3978ad938b6fb"
+dependencies = [
+ "rsemu-bus",
+ "rsemu-core",
+]
+
+[[package]]
+name = "rsemu-dev-usb"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ca95ba25e083383271c35a79c82ca260f4c0b92ca7fcf10aaeabd41026d5ab2"
+dependencies = [
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-riscv",
+ "rsemu-dev-platform",
+ "rsemu-dev-storage",
+]
+
+[[package]]
+name = "rsemu-float"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7c8bb51dd4b8f4bb3603b0696fa601329286d04df704bdbbeae95fe142ed742"
+
+[[package]]
+name = "rsemu-ir"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e10a2686c8f72983f0956c27d7e96b7b4a7c2f65e59b59fb5e237c8714c6bd2a"
+dependencies = [
+ "rsemu-core",
+]
+
+[[package]]
+name = "rsemu-jit"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "602171c4ad706808b5db4ba853b8a09e9e3f12d2cc0d799a2581a41fdfb5fc7a"
+dependencies = [
+ "rsemu-core",
+ "rsemu-ir",
 ]
 
 [[package]]
@@ -307,7 +489,18 @@ dependencies = [
  "fstool",
  "outscript",
  "purecrypto",
- "rsemu",
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-arm",
+ "rsemu-cpu-riscv",
+ "rsemu-dev-display",
+ "rsemu-dev-k210",
+ "rsemu-dev-periph",
+ "rsemu-dev-samd51",
+ "rsemu-dev-secure",
+ "rsemu-dev-stm32",
+ "rsemu-dev-storage",
+ "rsemu-dev-usb",
  "rsurl",
 ]
 

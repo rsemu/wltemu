@@ -128,10 +128,10 @@ fn find_machine(src: &str) -> Option<usize> {
     feature = "keepkey"
 ))]
 pub(crate) fn cortex_m(
-    props: &rsemu::core::props::Props,
+    props: &rsemu_core::props::Props,
     engine: crate::wallet::Engine,
-) -> rsemu::Result<rsemu::cpu::arm::v7m::ArmV7m> {
-    use rsemu::cpu::arm::v7m::ArmV7m;
+) -> rsemu_core::Result<rsemu_cpu_arm::v7m::ArmV7m> {
+    use rsemu_cpu_arm::v7m::ArmV7m;
     // `cpu.arm.v7m`'s default part is the Cortex-M4.
     let part = props.get("part").and_then(|v| v.as_str());
     let armv7m = matches!(
@@ -169,7 +169,7 @@ pub(crate) fn cortex_m(
         feature = "keepkey"
     )
 ))]
-pub(crate) fn jit_diag(cpu: &rsemu::cpu::arm::v7m::ArmV7m) -> String {
+pub(crate) fn jit_diag(cpu: &rsemu_cpu_arm::v7m::ArmV7m) -> String {
     match cpu.jit_stats() {
         Some(s) => format!(
             " jit=lifted:{} compiled:{} retired:{} interpreted:{}",
@@ -192,7 +192,7 @@ pub(crate) fn jit_diag(cpu: &rsemu::cpu::arm::v7m::ArmV7m) -> String {
         feature = "keepkey"
     )
 ))]
-pub(crate) fn jit_diag(_cpu: &rsemu::cpu::arm::v7m::ArmV7m) -> String {
+pub(crate) fn jit_diag(_cpu: &rsemu_cpu_arm::v7m::ArmV7m) -> String {
     String::new()
 }
 

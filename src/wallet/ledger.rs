@@ -28,16 +28,16 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use rsemu::core::Captured;
-use rsemu::core::clock::GlobalTime;
-use rsemu::core::entropy::EntropyMeter;
-use rsemu::cpu::arm::v7m::ArmV7m;
-use rsemu::dev::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
-use rsemu::dev::st31::core::Core as St31Core;
-use rsemu::host::display::panel::{PanelScanout, capture};
-use rsemu::host::display::{PixelFormat, Scanout, Surface};
-use rsemu::machine::catalog::{self, ShippedIncludes};
-use rsemu::machine::{BuildOptions, Machine};
+use crate::emu::capture;
+use rsemu_core::Captured;
+use rsemu_core::clock::GlobalTime;
+use rsemu_core::entropy::EntropyMeter;
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
+use rsemu_core::machine::{BuildOptions, Machine};
+use rsemu_cpu_arm::v7m::ArmV7m;
+use rsemu_dev_display::lcd::panel_display::PanelScanout;
+use rsemu_dev_periph::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
+use rsemu_dev_secure::st31::core::Core as St31Core;
 
 use crate::catalog::{Input, Model};
 use crate::wallet::usb::{FRAME_NS, UsbHost};
@@ -238,7 +238,7 @@ impl core::fmt::Debug for NanoS {
     }
 }
 
-fn rs(e: rsemu::Error) -> Error {
+fn rs(e: rsemu_core::Error) -> Error {
     Error::Emulator(alloc::format!("{e}"))
 }
 
@@ -254,7 +254,8 @@ impl NanoS {
         let mcus: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let ses: Arc<Captured<St31Core>> = Arc::new(Captured::new());
         let (kept_mcu, kept_se) = (Arc::clone(&mcus), Arc::clone(&ses));
-        let mut bindings = catalog::bindings().map_err(rs)?;
+        let cat = crate::emu::catalog().map_err(rs)?;
+        let mut bindings = cat.bindings().clone();
         bindings.replace("cpu.arm.v7m", move |props| {
             let cpu = Arc::new(ArmV7m::from_props(props)?);
             kept_mcu.push(&cpu);
@@ -266,7 +267,7 @@ impl NanoS {
             Ok(core)
         });
         let mut options = BuildOptions::new()
-            .with_classes(catalog::classes())
+            .with_classes(cat.classes().clone())
             .with_bindings(bindings);
         let media = &mut options.realize.media;
         media.insert("mcu-flash", mcu_flash.to_vec());
@@ -282,13 +283,12 @@ impl NanoS {
         }
         capture::install(&mut options).map_err(rs)?;
         let keys = keys::open(&options.realize.hosts, DEFAULT_KEYPAD_PORT).map_err(rs)?;
-        let bus = rsemu::bus::usb::buses::open(&options.realize.hosts, "usb", 1).map_err(rs)?;
-        let registry = catalog::registry().map_err(rs)?;
-        let machine = rsemu::machine::build_with_includes(
+        let bus = rsemu_bus::usb::buses::open(&options.realize.hosts, "usb", 1).map_err(rs)?;
+        let machine = rsemu_core::machine::build_with_includes(
             "ledger-nanos.machine",
             BOARD,
-            &mut ShippedIncludes,
-            &registry,
+            &mut cat.includes(),
+            cat.registry(),
             &options,
         )
         .map_err(rs)?;

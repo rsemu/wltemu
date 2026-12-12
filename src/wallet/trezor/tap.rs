@@ -15,9 +15,9 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use rsemu::bus::i2c::{Ack, Address, Direction, I2cSlave};
-use rsemu::core::Captured;
-use rsemu::core::sync::{LockRank, Mutex};
+use rsemu_bus::i2c::{Ack, Address, Direction, I2cSlave};
+use rsemu_core::Captured;
+use rsemu_core::sync::{LockRank, Mutex};
 
 /// The bus the part is moved to.
 pub const INNER_BUS: &str = "wltemu-optiga-tap";
@@ -157,14 +157,14 @@ impl I2cSlave for OptigaTap {
 #[derive(Debug)]
 pub struct SpiLog {
     pub name: alloc::string::String,
-    pub part: Arc<dyn rsemu::bus::spi::SpiSlave>,
+    pub part: Arc<dyn rsemu_bus::spi::SpiSlave>,
     /// The burst so far: each word out and the part's answer.
     pub burst: Mutex<Vec<(u8, u8)>>,
 }
 
 #[cfg(feature = "std")]
-impl rsemu::bus::spi::SpiSlave for SpiLog {
-    fn format(&self) -> rsemu::bus::spi::Format {
+impl rsemu_bus::spi::SpiSlave for SpiLog {
+    fn format(&self) -> rsemu_bus::spi::Format {
         self.part.format()
     }
 
@@ -289,8 +289,8 @@ impl I2cSlave for I2cProbes {
 /// ID registers it reads). Native builds only; it adds no time.
 #[cfg(feature = "std")]
 pub struct DsiLog {
-    panel: rsemu::dev::dsipanel::DsiPanel,
-    inner: Arc<dyn rsemu::bus::dsi::DsiPeripheral>,
+    panel: rsemu_dev_display::dsipanel::DsiPanel,
+    inner: Arc<dyn rsemu_bus::dsi::DsiPeripheral>,
     me: Mutex<alloc::sync::Weak<DsiLog>>,
 }
 
@@ -303,9 +303,11 @@ impl core::fmt::Debug for DsiLog {
 
 #[cfg(feature = "std")]
 impl DsiLog {
-    pub fn new(props: &rsemu::core::props::Props) -> rsemu::core::error::Result<Arc<DsiLog>> {
-        let panel =
-            rsemu::dev::dsipanel::DsiPanel::new(rsemu::dev::dsipanel::Variant::Otm8009a, props)?;
+    pub fn new(props: &rsemu_core::props::Props) -> rsemu_core::error::Result<Arc<DsiLog>> {
+        let panel = rsemu_dev_display::dsipanel::DsiPanel::new(
+            rsemu_dev_display::dsipanel::Variant::Otm8009a,
+            props,
+        )?;
         let inner = panel.peripheral();
         let log = Arc::new(DsiLog {
             panel,
@@ -319,11 +321,11 @@ impl DsiLog {
     /// The panel class's constructor: the wrapper, and the picture of the
     /// panel inside it.
     pub fn built(
-        props: &rsemu::core::props::Props,
-    ) -> rsemu::core::error::Result<rsemu::dev::lcd::panel::Built> {
+        props: &rsemu_core::props::Props,
+    ) -> rsemu_core::error::Result<rsemu_dev_display::lcd::panel::Built> {
         let log = DsiLog::new(props)?;
         let panel = log.panel.panel();
-        Ok(rsemu::dev::lcd::panel::Built {
+        Ok(rsemu_dev_display::lcd::panel::Built {
             instance: log,
             panel,
         })
@@ -331,8 +333,8 @@ impl DsiLog {
 }
 
 #[cfg(feature = "std")]
-impl rsemu::bus::dsi::DsiPeripheral for DsiLog {
-    fn packet(&self, packet: &rsemu::bus::dsi::Packet) -> rsemu::bus::dsi::Response {
+impl rsemu_bus::dsi::DsiPeripheral for DsiLog {
+    fn packet(&self, packet: &rsemu_bus::dsi::Packet) -> rsemu_bus::dsi::Response {
         let answer = self.inner.packet(packet);
         let hex: alloc::string::String = packet
             .data
@@ -343,7 +345,7 @@ impl rsemu::bus::dsi::DsiPeripheral for DsiLog {
         answer
     }
 
-    fn video(&self, feed: Option<rsemu::bus::dsi::VideoFeed>) {
+    fn video(&self, feed: Option<rsemu_bus::dsi::VideoFeed>) {
         std::eprintln!("dsi video {}", feed.is_some());
         self.inner.video(feed);
     }
@@ -354,40 +356,40 @@ impl rsemu::bus::dsi::DsiPeripheral for DsiLog {
 }
 
 #[cfg(feature = "std")]
-impl rsemu::core::device::Device for DsiLog {
-    fn class(&self) -> &'static rsemu::core::device::DeviceClass {
+impl rsemu_core::device::Device for DsiLog {
+    fn class(&self) -> &'static rsemu_core::device::DeviceClass {
         self.panel.class()
     }
 
     fn realize(
         &self,
-        ctx: &mut rsemu::core::device::RealizeCtx<'_>,
-    ) -> rsemu::core::error::Result<()> {
+        ctx: &mut rsemu_core::device::RealizeCtx<'_>,
+    ) -> rsemu_core::error::Result<()> {
         self.panel.realize(ctx)
     }
 
-    fn reset(&self, kind: rsemu::core::device::ResetKind) {
+    fn reset(&self, kind: rsemu_core::device::ResetKind) {
         self.panel.reset(kind);
     }
 
-    fn save(&self, w: &mut rsemu::core::state::ChunkWriter<'_>) -> rsemu::core::error::Result<()> {
+    fn save(&self, w: &mut rsemu_core::state::ChunkWriter<'_>) -> rsemu_core::error::Result<()> {
         self.panel.save(w)
     }
 
-    fn load(&self, r: &mut rsemu::core::state::ChunkReader<'_>) -> rsemu::core::error::Result<()> {
+    fn load(&self, r: &mut rsemu_core::state::ChunkReader<'_>) -> rsemu_core::error::Result<()> {
         self.panel.load(r)
     }
 
-    fn export(&self, which: rsemu::core::device::ExportId) -> Option<rsemu::core::device::Export> {
-        if which != rsemu::core::device::ExportId::DSI_PERIPHERAL {
+    fn export(&self, which: rsemu_core::device::ExportId) -> Option<rsemu_core::device::Export> {
+        if which != rsemu_core::device::ExportId::DSI_PERIPHERAL {
             return self.panel.export(which);
         }
-        let me: Arc<dyn rsemu::bus::dsi::DsiPeripheral> = self.me.lock().upgrade()?;
-        Some(rsemu::core::device::Export::Opaque(
-            Arc::new(rsemu::bus::dsi::DsiPort(me)) as Arc<dyn core::any::Any + Send + Sync>,
+        let me: Arc<dyn rsemu_bus::dsi::DsiPeripheral> = self.me.lock().upgrade()?;
+        Some(rsemu_core::device::Export::Opaque(
+            Arc::new(rsemu_bus::dsi::DsiPort(me)) as Arc<dyn core::any::Any + Send + Sync>,
         ))
     }
 }
 
 #[cfg(feature = "std")]
-impl rsemu::machine::realize::Instance for DsiLog {}
+impl rsemu_core::machine::realize::Instance for DsiLog {}

@@ -71,19 +71,19 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
-use rsemu::bus::uart::{LinkEnd, Side, links};
-use rsemu::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind, SinkPin};
-use rsemu::core::props::{Props, ValueKind};
-use rsemu::core::sched::{Budget, Consumed};
-use rsemu::core::space::{AddressSpace, MemAttrs};
-use rsemu::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use rsemu::core::sync::{LockRank, Mutex};
-use rsemu::core::value::Width;
-use rsemu::core::wire::{Level, WireId, WireSink};
-use rsemu::host::chardev::CharDevice;
-use rsemu::machine::Bindings;
-use rsemu::machine::realize::{BindCtx, Instance};
-use rsemu::machine::validate::{ClassSchema, ClassTable, PortDir, PropSchema};
+use rsemu_bus::uart::{LinkEnd, Side, links};
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind, SinkPin};
+use rsemu_core::host::chardev::CharDevice;
+use rsemu_core::machine::Bindings;
+use rsemu_core::machine::realize::{BindCtx, Instance};
+use rsemu_core::machine::validate::{ClassSchema, ClassTable, PortDir, PropSchema};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::{Budget, Consumed};
+use rsemu_core::space::{AddressSpace, MemAttrs};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{LockRank, Mutex};
+use rsemu_core::value::Width;
+use rsemu_core::wire::{Level, WireId, WireSink};
 
 /// The class name a machine description writes.
 pub const CLASS_NAME: &str = "wltemu.coldcard-q-scanner";
@@ -514,7 +514,7 @@ impl fmt::Debug for Scanner {
 }
 
 impl Scanner {
-    fn new(props: &Props, camera: Arc<Camera>) -> rsemu::Result<Scanner> {
+    fn new(props: &Props, camera: Arc<Camera>) -> rsemu_core::Result<Scanner> {
         let mut r = props.reader();
         let link = r.require_str("link")?.to_string();
         let usart = r.require::<u64>("usart")?;
@@ -676,7 +676,7 @@ impl Device for Scanner {
         &CLASS
     }
 
-    fn realize(&self, _ctx: &mut RealizeCtx<'_>) -> rsemu::Result<()> {
+    fn realize(&self, _ctx: &mut RealizeCtx<'_>) -> rsemu_core::Result<()> {
         Ok(())
     }
 
@@ -704,7 +704,7 @@ impl Device for Scanner {
         Consumed::new(budget.ticks)
     }
 
-    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu::Result<()> {
+    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu_core::Result<()> {
         {
             let s = self.camera.state.lock();
             w.write_bytes(&s.rx)?;
@@ -733,9 +733,10 @@ impl Device for Scanner {
         self.line.save_in_flight(w)
     }
 
-    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu::Result<()> {
-        let bad =
-            |what: &str| rsemu::Error::State(alloc::format!("a Q scanner snapshot with {what}"));
+    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu_core::Result<()> {
+        let bad = |what: &str| {
+            rsemu_core::Error::State(alloc::format!("a Q scanner snapshot with {what}"))
+        };
         let mut s = State::new();
         s.rx = r.read_bytes()?.to_vec();
         if s.rx.len() > 4 * MAX_BODY {
@@ -767,7 +768,7 @@ impl Device for Scanner {
 }
 
 impl Instance for Scanner {
-    fn bind(&self, ctx: &BindCtx<'_>) -> rsemu::Result<()> {
+    fn bind(&self, ctx: &BindCtx<'_>) -> rsemu_core::Result<()> {
         *self.space.lock() = ctx.space().cloned();
         Ok(())
     }
@@ -775,11 +776,11 @@ impl Instance for Scanner {
 
 /// Add the class to a build, with `camera` as the module's host side.
 pub(crate) fn install(
-    registry: &mut rsemu::core::Registry,
+    registry: &mut rsemu_core::Registry,
     classes: &mut ClassTable,
     bindings: &mut Bindings,
     camera: Arc<Camera>,
-) -> rsemu::Result<()> {
+) -> rsemu_core::Result<()> {
     registry.add(&CLASS)?;
     classes.insert(
         ClassSchema::new(CLASS_NAME)

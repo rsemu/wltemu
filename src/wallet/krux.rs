@@ -22,18 +22,19 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use rsemu::core::Captured;
-use rsemu::core::clock::GlobalTime;
-use rsemu::core::entropy::EntropyMeter;
-use rsemu::cpu::riscv::Hart;
-use rsemu::dev::axp192::{Pmic, pek};
-use rsemu::dev::camera::scene::{self, Scene};
-use rsemu::dev::ft6x06::{Panel, touch};
-use rsemu::dev::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
-use rsemu::host::chardev::{CharPort, ports};
-use rsemu::host::display::panel::{PanelScanout, capture};
-use rsemu::host::display::{PixelFormat, Scanout, Surface};
-use rsemu::machine::{BuildOptions, Machine, catalog};
+use crate::emu::capture;
+use rsemu_core::Captured;
+use rsemu_core::clock::GlobalTime;
+use rsemu_core::entropy::EntropyMeter;
+use rsemu_core::host::chardev::{CharPort, ports};
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
+use rsemu_core::machine::{BuildOptions, Machine};
+use rsemu_cpu_riscv::Hart;
+use rsemu_dev_display::lcd::panel_display::PanelScanout;
+use rsemu_dev_periph::axp192::{Pmic, pek};
+use rsemu_dev_periph::camera::scene::{self, Scene};
+use rsemu_dev_periph::ft6x06::{Panel, touch};
+use rsemu_dev_periph::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
 
 use super::{CameraImage, EntropyCount, Frame, InputEvent, Wallet};
 use crate::catalog::{Input, Model};
@@ -82,7 +83,7 @@ const AMIGO: BoardSpec = BoardSpec {
     dir: "amigo",
     machine: "maix-amigo",
     keys: &[("a", "A"), ("b", "B"), ("c", "C")],
-    touch: Some(rsemu::dev::ft6x06::DEFAULT_TOUCH_PORT),
+    touch: Some(rsemu_dev_periph::ft6x06::DEFAULT_TOUCH_PORT),
 };
 
 fn spec(model: &Model) -> Result<&'static BoardSpec> {
@@ -113,7 +114,7 @@ pub fn open_board(id: &str, bytes: &[u8]) -> Result<Krux> {
 /// The save state's board section (`Wallet::save_board`).
 const STATE_TAG: &str = "krux/1";
 
-fn rs(e: rsemu::Error) -> Error {
+fn rs(e: rsemu_core::Error) -> Error {
     Error::Emulator(alloc::format!("{e}"))
 }
 
@@ -151,23 +152,24 @@ impl Krux {
         let pkg = fw::kfpkg(img, bytes, board.dir)?;
         let flash = fw::flash(&pkg, FLASH_SIZE)?;
 
-        let entry = catalog::machine(board.machine).ok_or(Error::Unimplemented(
+        let cat = crate::emu::catalog().map_err(rs)?;
+        let entry = cat.machine(board.machine).ok_or(Error::Unimplemented(
             "rsemu was built without the K210 boards",
         ))?;
 
         let cores: Arc<Captured<Hart>> = Arc::new(Captured::new());
         let kept = Arc::clone(&cores);
-        let registry = catalog::registry().map_err(rs)?;
-        let mut bindings = catalog::bindings().map_err(rs)?;
+        let registry = cat.registry().clone();
+        let mut bindings = cat.bindings().clone();
         bindings.replace("cpu.riscv", move |props| {
             let hart = Arc::new(Hart::from_props(props)?);
             kept.push(&hart);
             Ok(hart)
         });
         let mut options = BuildOptions::new()
-            .with_classes(catalog::classes())
+            .with_classes(cat.classes().clone())
             .with_bindings(bindings)
-            .with_includes(rsemu::machine::catalog::includes());
+            .with_includes(cat.includes());
         // The description includes the `k210-soc` base it extends, so the
         // text declares two machines: build the board.
         options.resolve.machine = Some(String::from(board.machine));
@@ -189,7 +191,7 @@ impl Krux {
         let console = ports::open(&options.realize.hosts, "console").map_err(rs)?;
 
         let machine =
-            rsemu::machine::build(model.id, entry.source, &registry, &options).map_err(rs)?;
+            rsemu_core::machine::build(model.id, entry.source, &registry, &options).map_err(rs)?;
         let harts = cores.all();
         let panel = capture::take(&options.realize.hosts)
             .ok_or(Error::Unimplemented("the board has no panel"))?;
@@ -240,8 +242,8 @@ impl Krux {
     /// side effects on a peripheral that models them). `None` where nothing
     /// answers.
     pub fn peek32(&self, addr: u64) -> Option<u32> {
-        use rsemu::core::space::MemAttrs;
-        use rsemu::core::value::Width;
+        use rsemu_core::space::MemAttrs;
+        use rsemu_core::value::Width;
         let mem = self.machine.space("mem")?;
         mem.read(addr, Width::U32, MemAttrs::DEBUG)
             .ok()

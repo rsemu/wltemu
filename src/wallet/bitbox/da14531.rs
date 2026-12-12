@@ -46,15 +46,15 @@ use alloc::string::ToString;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use rsemu::bus::uart::{LinkEnd, Side, UartLink, links};
-use rsemu::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use rsemu::core::props::{Props, ValueKind};
-use rsemu::core::sched::{Budget, Consumed};
-use rsemu::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use rsemu::core::sync::{LockRank, Mutex};
-use rsemu::host::chardev::CharDevice;
-use rsemu::machine::validate::{ClassSchema, PropSchema};
-use rsemu::machine::{Bindings, Instance};
+use rsemu_bus::uart::{LinkEnd, Side, UartLink, links};
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::host::chardev::CharDevice;
+use rsemu_core::machine::validate::{ClassSchema, PropSchema};
+use rsemu_core::machine::{Bindings, Instance};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::{Budget, Consumed};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{LockRank, Mutex};
 
 /// The class name a board file writes.
 pub const CLASS_NAME: &str = "bitbox.da14531";
@@ -133,14 +133,14 @@ impl Phase {
         }
     }
 
-    fn from_code(c: u8, v: u64) -> rsemu::Result<Phase> {
+    fn from_code(c: u8, v: u64) -> rsemu_core::Result<Phase> {
         Ok(match c {
             0 => Phase::Rom,
             1 => Phase::Image(v as usize),
             2 => Phase::Checksum,
             3 => Phase::App(v),
             4 => Phase::Down,
-            _ => return Err(rsemu::Error::State("bitbox.da14531: a phase".into())),
+            _ => return Err(rsemu_core::Error::State("bitbox.da14531: a phase".into())),
         })
     }
 }
@@ -428,7 +428,7 @@ impl core::fmt::Debug for Da14531 {
 }
 
 impl Da14531 {
-    fn new(props: &Props) -> rsemu::Result<Da14531> {
+    fn new(props: &Props) -> rsemu_core::Result<Da14531> {
         let mut r = props.reader();
         let name = r.require_str("link")?.to_string();
         r.finish()?;
@@ -502,7 +502,7 @@ impl Device for Da14531 {
         &CLASS
     }
 
-    fn realize(&self, _ctx: &mut RealizeCtx<'_>) -> rsemu::Result<()> {
+    fn realize(&self, _ctx: &mut RealizeCtx<'_>) -> rsemu_core::Result<()> {
         Ok(())
     }
 
@@ -525,7 +525,7 @@ impl Device for Da14531 {
         Consumed::new(budget.ticks)
     }
 
-    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu::Result<()> {
+    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu_core::Result<()> {
         let mut s = self.state.lock();
         // What the MCU sent and the model has not taken yet: taken now, as
         // the next run would.
@@ -556,7 +556,7 @@ impl Device for Da14531 {
         Ok(())
     }
 
-    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu::Result<()> {
+    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu_core::Result<()> {
         let mut s = State::fresh();
         let c = r.read_u8()?;
         s.phase = Phase::from_code(c, r.read_u64()?)?;
@@ -585,10 +585,10 @@ impl Instance for Da14531 {}
 
 /// Add the class to a build (`specter_board::Spec::install`).
 pub fn install(
-    registry: &mut rsemu::core::Registry,
-    classes: &mut rsemu::machine::validate::ClassTable,
+    registry: &mut rsemu_core::Registry,
+    classes: &mut rsemu_core::machine::validate::ClassTable,
     bindings: &mut Bindings,
-) -> rsemu::Result<()> {
+) -> rsemu_core::Result<()> {
     registry.add(&CLASS)?;
     classes.insert(
         ClassSchema::new(CLASS_NAME).prop(PropSchema::new("link", ValueKind::Str).required()),

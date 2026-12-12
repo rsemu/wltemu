@@ -51,18 +51,19 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use rsemu::bus::swi::{SwiSlave, links};
-use rsemu::core::Captured;
-use rsemu::core::clock::GlobalTime;
-use rsemu::core::entropy::EntropyMeter;
-use rsemu::cpu::arm::v7m::ArmV7m;
-use rsemu::dev::atmel::atecc::Atecc;
-use rsemu::dev::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
-use rsemu::dev::medium::{self, MediaPort};
-use rsemu::dev::sd::slots::Slot;
-use rsemu::host::display::panel::{PanelScanout, capture};
-use rsemu::host::display::{PixelFormat, Scanout, Surface};
-use rsemu::machine::{BuildOptions, Machine, catalog};
+use crate::emu::capture;
+use rsemu_bus::swi::{SwiSlave, links};
+use rsemu_core::Captured;
+use rsemu_core::clock::GlobalTime;
+use rsemu_core::dev::medium::{self, MediaPort};
+use rsemu_core::entropy::EntropyMeter;
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
+use rsemu_core::machine::{BuildOptions, Machine};
+use rsemu_cpu_arm::v7m::ArmV7m;
+use rsemu_dev_display::lcd::panel_display::PanelScanout;
+use rsemu_dev_periph::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
+use rsemu_dev_secure::atmel::atecc::Atecc;
+use rsemu_dev_storage::sd::slots::Slot;
 
 mod qr;
 mod sdmux;
@@ -208,10 +209,10 @@ const Q1_EDITS: &[crate::board::Edit] = &[
 ];
 /// How a board instantiates the Q's GPU co-processor (machines/coldcard-q1.board).
 const GPU_INSTANCE: &str = "instance gpu = stm32c011(";
-/// The file the board includes for the C011: rsemu's `stm32c011` chip
-/// template, which it ships behind `machine-stm32c011` (rsemu#186) and
-/// serves through `catalog::ShippedIncludes`.
-const GPU_CHIP_FILE: &str = "stm32c011-chip.machine";
+/// The C011 the board includes: rsemu's `stm32c011` chip template, which
+/// `rsemu-dev-stm32` ships behind `machine-stm32c011` (rsemu#186) and adds
+/// to the catalog under its file stem.
+const GPU_CHIP: &str = "stm32c011-chip";
 /// rsemu's C011 chip template. Its APB peripherals are behind its own
 /// AHB-to-APB bridge (`amba.apb-bridge`, writes held as on a Cortex-M0+,
 /// which has no write buffer) since rsemu 0.0.30 (rsemu#217), which retired
@@ -220,7 +221,8 @@ const GPU_CHIP_FILE: &str = "stm32c011-chip.machine";
 /// the last byte is still shifting out (docs/wallets/coldcard.md, "The Q's
 /// GPU").
 fn gpu_template() -> Result<String> {
-    let text = catalog::template(GPU_CHIP_FILE).ok_or(Error::Unimplemented(
+    let catalog = crate::emu::catalog().map_err(rs)?;
+    let text = catalog.template(GPU_CHIP).ok_or(Error::Unimplemented(
         "rsemu's stm32c011 chip template is not compiled in",
     ))?;
     Ok(String::from(text))
@@ -500,7 +502,7 @@ pub struct Coldcard {
     sd_mux: Option<Arc<sdmux::Switch>>,
     /// The RF side of the ST25DV (rsemu's `st25dv-rf` door), on the boards
     /// with NFC.
-    nfc: Option<Arc<rsemu::dev::st25dv::rf::Reader>>,
+    nfc: Option<Arc<rsemu_dev_secure::st25dv::rf::Reader>>,
     /// The Q's QR scanner, the side of it the camera is (qr.rs).
     camera: Option<Arc<qr::Camera>>,
     /// Virtual time run since the secrets page was last looked at.
@@ -516,7 +518,7 @@ impl core::fmt::Debug for Coldcard {
     }
 }
 
-fn rs(e: rsemu::Error) -> Error {
+fn rs(e: rsemu_core::Error) -> Error {
     Error::Emulator(alloc::format!("{e}"))
 }
 
@@ -537,7 +539,8 @@ impl Coldcard {
             params,
             entropy,
         } = board;
-        let entry = catalog::machine(mcu).ok_or(Error::Unimplemented(
+        let cat = crate::emu::catalog().map_err(rs)?;
+        let entry = cat.machine(mcu).ok_or(Error::Unimplemented(
             "the MCU machine is not compiled into rsemu",
         ))?;
         let mut source = crate::board::compose_with(entry.source, edits, model.id, wiring)?;
@@ -552,9 +555,9 @@ impl Coldcard {
         let kept = Arc::clone(&cores);
         let gpus: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let kept_gpu = Arc::clone(&gpus);
-        let mut bindings = catalog::bindings().map_err(rs)?;
-        let mut registry = catalog::registry().map_err(rs)?;
-        let mut classes = catalog::classes();
+        let mut bindings = cat.bindings().clone();
+        let mut registry = cat.registry().clone();
+        let mut classes = cat.classes().clone();
         // The Q's scanner module, a wltemu part (qr.rs); the class is
         // there on every board, and only the Q's wiring has one.
         #[cfg(feature = "std")]
@@ -607,7 +610,7 @@ impl Coldcard {
         let mut options = BuildOptions::new()
             .with_classes(classes)
             .with_bindings(bindings)
-            .with_includes(rsemu::machine::catalog::includes());
+            .with_includes(cat.includes());
         for (name, value) in params {
             options = options.with_param(*name, *value);
         }
@@ -631,23 +634,26 @@ impl Coldcard {
         // Both ends of the USB cable and of the card slot meet on these
         // names; open them first so they are ours too.
         let usb = UsbHost::with_class(
-            rsemu::bus::usb::buses::open(&options.realize.hosts, USB_BUS, 1).map_err(rs)?,
+            rsemu_bus::usb::buses::open(&options.realize.hosts, USB_BUS, 1).map_err(rs)?,
             USB_CLASS_HID,
         );
         let q1_slots = wiring.contains(sdmux::CLASS_NAME);
-        let sd_slot = rsemu::dev::sd::slots::open(
+        let sd_slot = rsemu_dev_storage::sd::slots::open(
             &options.realize.hosts,
             if q1_slots { Q1_SD_SLOTS[0] } else { SD_SLOT },
         )
         .map_err(rs)?;
         let sd_slot_b = if q1_slots {
-            Some(rsemu::dev::sd::slots::open(&options.realize.hosts, Q1_SD_SLOTS[1]).map_err(rs)?)
+            Some(
+                rsemu_dev_storage::sd::slots::open(&options.realize.hosts, Q1_SD_SLOTS[1])
+                    .map_err(rs)?,
+            )
         } else {
             None
         };
-        let nfc = rsemu::dev::st25dv::rf::open(
+        let nfc = rsemu_dev_secure::st25dv::rf::open(
             &options.realize.hosts,
-            rsemu::dev::st25dv::rf::DEFAULT_READER,
+            rsemu_dev_secure::st25dv::rf::DEFAULT_READER,
         )
         .map_err(rs)?;
 
@@ -657,12 +663,13 @@ impl Coldcard {
         if wiring.contains(GPU_INSTANCE) && std::env::var_os("WLTEMU_GPU_I2C").is_some() {
             source = source.replacen("i2c1-bus = \"gpu-i2c\"", "i2c1-bus = \"gpu-i2c-chip\"", 1);
             let chip =
-                rsemu::bus::i2c::buses::open(&options.realize.hosts, "gpu-i2c-chip").map_err(rs)?;
-            rsemu::bus::i2c::buses::open(&options.realize.hosts, "gpu-i2c")
+                rsemu_bus::i2c::buses::open(&options.realize.hosts, "gpu-i2c-chip").map_err(rs)?;
+            rsemu_bus::i2c::buses::open(&options.realize.hosts, "gpu-i2c")
                 .and_then(|bus| bus.attach(Arc::new(GpuI2cWatch(chip, Arc::clone(&gpus)))))
                 .map_err(rs)?;
         }
-        let machine = rsemu::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
+        let machine =
+            rsemu_core::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
         // The board's socket is built holding a blank card of the board's
         // capacity (`size` in machines/coldcard-*.board), so that later
         // insertions have a card of that size to load into (rsemu's
@@ -776,7 +783,7 @@ impl Coldcard {
     /// green), `off` while the pin is still an input (before the part's
     /// first wake reads its configuration, DS20005927A §7).
     fn genuine_light(&self) -> Option<&'static str> {
-        use rsemu::core::wire::Drive;
+        use rsemu_core::wire::Drive;
         let se1 = self.machine.device_index("se1")?;
         self.machine.nets().iter().find_map(|net| {
             let pin = net
@@ -804,7 +811,7 @@ impl Coldcard {
         mem.read_bytes(
             u64::from(base),
             &mut b,
-            rsemu::core::space::MemAttrs::default(),
+            rsemu_core::space::MemAttrs::default(),
         )
         .ok()?;
         let (secret, check) = (&b[..32], &b[32..64]);
@@ -862,7 +869,7 @@ impl Coldcard {
 /// core's: that one is mid-instruction, holding its own lock, when it
 /// drives the bus).
 #[cfg(feature = "std")]
-struct GpuI2cWatch(Arc<rsemu::bus::i2c::I2cBus>, Arc<Captured<ArmV7m>>);
+struct GpuI2cWatch(Arc<rsemu_bus::i2c::I2cBus>, Arc<Captured<ArmV7m>>);
 
 #[cfg(feature = "std")]
 impl core::fmt::Debug for GpuI2cWatch {
@@ -872,18 +879,18 @@ impl core::fmt::Debug for GpuI2cWatch {
 }
 
 #[cfg(feature = "std")]
-impl rsemu::bus::i2c::I2cSlave for GpuI2cWatch {
+impl rsemu_bus::i2c::I2cSlave for GpuI2cWatch {
     fn address(
         &self,
-        address: rsemu::bus::i2c::Address,
-        dir: rsemu::bus::i2c::Direction,
-    ) -> rsemu::bus::i2c::Ack {
+        address: rsemu_bus::i2c::Address,
+        dir: rsemu_bus::i2c::Direction,
+    ) -> rsemu_bus::i2c::Ack {
         let a = self.0.start(address, dir);
         let cycles = self.1.last().map_or(0, |c| c.cycles());
         std::eprintln!("gpu-i2c: {address:?} {dir:?} {a:?} @{cycles}");
         a
     }
-    fn write(&self, byte: u8) -> rsemu::bus::i2c::Ack {
+    fn write(&self, byte: u8) -> rsemu_bus::i2c::Ack {
         let a = self.0.write(byte);
         std::eprintln!("gpu-i2c:   w {byte:02x} {a:?}");
         a
@@ -893,7 +900,7 @@ impl rsemu::bus::i2c::I2cSlave for GpuI2cWatch {
         std::eprintln!("gpu-i2c:   r {b:02x}");
         b
     }
-    fn read_ack(&self, ack: rsemu::bus::i2c::Ack) {
+    fn read_ack(&self, ack: rsemu_bus::i2c::Ack) {
         self.0.read_ack(ack);
     }
     fn stop(&self) {
@@ -1023,8 +1030,8 @@ impl Wallet for Coldcard {
         }
         #[cfg(feature = "std")]
         if std::env::var_os("WLTEMU_EXC").is_some() {
-            use rsemu::core::device::Device as _;
-            rsemu::core::trace::enable(rsemu::core::trace::Channel::EXC);
+            use rsemu_core::device::Device as _;
+            rsemu_core::trace::enable(rsemu_core::trace::Channel::EXC);
             let (cfsr, hfsr, bfar, mmfar) = self
                 .cpu
                 .with_sys(|sys| (sys.cfsr, sys.hfsr, sys.bfar, sys.mmfar));
@@ -1052,7 +1059,7 @@ impl Wallet for Coldcard {
                     continue;
                 };
                 let mut b = [0u8; 4];
-                let attrs = rsemu::core::space::MemAttrs::DEFAULT.with_debug(true);
+                let attrs = rsemu_core::space::MemAttrs::DEFAULT.with_debug(true);
                 let _ = mem.read_bytes(addr, &mut b, attrs);
                 s += &alloc::format!(" [{addr:x}]={:08x}", u32::from_le_bytes(b));
             }
@@ -1062,7 +1069,7 @@ impl Wallet for Coldcard {
             // bootloader over installed flash, or the GPU firmware.
             let mut first = [0u8; 4];
             if let Some(mem) = self.machine.space("gpu.mem") {
-                let attrs = rsemu::core::space::MemAttrs::DEFAULT.with_debug(true);
+                let attrs = rsemu_core::space::MemAttrs::DEFAULT.with_debug(true);
                 let _ = mem.read_bytes(0x0800_0000, &mut first, attrs);
             }
             let pc = gpu.pc();
@@ -1080,7 +1087,7 @@ impl Wallet for Coldcard {
                 std::env::var("WLTEMU_GPU_PEEK"),
                 self.machine.space("gpu.mem"),
             ) {
-                let attrs = rsemu::core::space::MemAttrs::DEFAULT.with_debug(true);
+                let attrs = rsemu_core::space::MemAttrs::DEFAULT.with_debug(true);
                 for a in list.split(',') {
                     let Ok(addr) = u64::from_str_radix(a.trim_start_matches("0x"), 16) else {
                         continue;
@@ -1215,7 +1222,7 @@ impl Wallet for Coldcard {
     }
 
     fn nfc_tap(&mut self) -> Result<Vec<u8>> {
-        use rsemu::dev::st25dv::rf::{self, Command};
+        use rsemu_dev_secure::st25dv::rf::{self, Command};
         let reader = self
             .nfc
             .as_ref()
@@ -1272,7 +1279,7 @@ impl Wallet for Coldcard {
         // rsemu's cold reset is a power-on: every register to its reset
         // value, RAM lost, and the non-volatile state of each part (the flash
         // array, the ATECC's zones, the DS28C36's pages) kept.
-        self.machine.reset(rsemu::core::device::ResetKind::Cold);
+        self.machine.reset(rsemu_core::device::ResetKind::Cold);
         self.refresh();
         Ok(())
     }

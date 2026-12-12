@@ -47,7 +47,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use rsemu::core::rand::{Stream, derive_seed};
+use rsemu_core::rand::{Stream, derive_seed};
 
 /// Where the secrets page is.
 pub const PAGE: u32 = 0x0801_FF00;

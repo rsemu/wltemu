@@ -34,6 +34,7 @@ pub mod board;
 pub mod bridge;
 pub mod catalog;
 pub mod drive;
+pub mod emu;
 pub mod error;
 #[cfg(feature = "fat")]
 pub mod fat;
@@ -52,4 +53,4 @@ pub use error::{Error, Result};
 
 /// The rsemu framework this build is linked against, re-exported so a
 /// downstream crate names exactly the same version.
-pub use rsemu;
+pub use rsemu_core;

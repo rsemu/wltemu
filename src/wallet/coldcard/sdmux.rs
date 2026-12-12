@@ -11,7 +11,7 @@
 //! the level the firmware can see: the SD bus (CMD, CLK, DAT0-3) of the
 //! selected socket reaches SDMMC1, and the other socket's card hears nothing.
 //! In rsemu terms a controller looks for its card in a named slot
-//! (`rsemu::dev::sd::slots`); each socket (`sd.card`) has a slot of its own,
+//! (`rsemu_dev_storage::sd::slots`); each socket (`sd.card`) has a slot of its own,
 //! and this part keeps the controller's slot holding the selected socket's
 //! card, or nothing when that socket is empty.
 //!
@@ -32,15 +32,15 @@ use alloc::sync::Arc;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use rsemu::core::Captured;
-use rsemu::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind, SinkPin};
-use rsemu::core::props::{Props, ValueKind};
-use rsemu::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use rsemu::core::wire::{Level, WireId, WireSink};
-use rsemu::dev::sd::slots::{self, Slot};
-use rsemu::machine::Bindings;
-use rsemu::machine::realize::Instance;
-use rsemu::machine::validate::{ClassSchema, ClassTable, PortDir, PropSchema};
+use rsemu_core::Captured;
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind, SinkPin};
+use rsemu_core::machine::Bindings;
+use rsemu_core::machine::realize::Instance;
+use rsemu_core::machine::validate::{ClassSchema, ClassTable, PortDir, PropSchema};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::wire::{Level, WireId, WireSink};
+use rsemu_dev_storage::sd::slots::{self, Slot};
 
 /// The class name a machine description writes.
 pub const CLASS_NAME: &str = "wltemu.coldcard-q-sd-mux";
@@ -136,7 +136,7 @@ impl fmt::Debug for Mux {
 }
 
 impl Mux {
-    fn new(props: &Props) -> rsemu::Result<Mux> {
+    fn new(props: &Props) -> rsemu_core::Result<Mux> {
         let mut r = props.reader();
         let host = r.require_str("host")?.to_string();
         let a = r.require_str("a")?.to_string();
@@ -187,7 +187,7 @@ impl Device for Mux {
         &CLASS
     }
 
-    fn realize(&self, _ctx: &mut RealizeCtx<'_>) -> rsemu::Result<()> {
+    fn realize(&self, _ctx: &mut RealizeCtx<'_>) -> rsemu_core::Result<()> {
         self.switch.sync();
         Ok(())
     }
@@ -203,11 +203,11 @@ impl Device for Mux {
         })
     }
 
-    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu::Result<()> {
+    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu_core::Result<()> {
         w.write_bool(self.switch.b_selected.load(Ordering::Relaxed))
     }
 
-    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu::Result<()> {
+    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu_core::Result<()> {
         // The sockets may load after this part; the wallet syncs again once
         // the whole machine is in.
         self.switch.select(r.read_bool()?);
@@ -219,11 +219,11 @@ impl Instance for Mux {}
 
 /// Add the class to a build; every switch built is pushed to `seen`.
 pub(crate) fn install(
-    registry: &mut rsemu::core::Registry,
+    registry: &mut rsemu_core::Registry,
     classes: &mut ClassTable,
     bindings: &mut Bindings,
     seen: Arc<Captured<Switch>>,
-) -> rsemu::Result<()> {
+) -> rsemu_core::Result<()> {
     registry.add(&CLASS)?;
     classes.insert(
         ClassSchema::new(CLASS_NAME)
@@ -247,12 +247,12 @@ mod tests {
     fn the_selected_sockets_card_is_the_one_the_controller_sees() {
         let card = || {
             Arc::new(
-                rsemu::dev::sd::SdCard::with_identity(
-                    rsemu::dev::sd::Identity::new(
+                rsemu_dev_storage::sd::SdCard::with_identity(
+                    rsemu_dev_storage::sd::Identity::new(
                         1 << 20,
                         false,
                         false,
-                        rsemu::dev::sd::IdentityText {
+                        rsemu_dev_storage::sd::IdentityText {
                             manufacturer: 1,
                             oem: "WL",
                             product: "TEST",
@@ -263,7 +263,7 @@ mod tests {
                         },
                     )
                     .unwrap(),
-                    rsemu::dev::sd::BusMode::Sd,
+                    rsemu_dev_storage::sd::BusMode::Sd,
                     1,
                 )
                 .unwrap(),

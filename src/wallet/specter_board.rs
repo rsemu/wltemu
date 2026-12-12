@@ -8,24 +8,25 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use rsemu::core::Captured;
-use rsemu::core::clock::GlobalTime;
-use rsemu::core::entropy::EntropyMeter;
-use rsemu::cpu::arm::v7m::ArmV7m;
-use rsemu::dev::ft6x06::{Panel, touch};
-use rsemu::dev::gm65::{Scanner, codes};
+use crate::emu::capture;
+use rsemu_core::Captured;
+use rsemu_core::clock::GlobalTime;
 #[cfg(any(feature = "specter", feature = "bitbox"))]
-use rsemu::dev::medium::{self, MediaPort};
+use rsemu_core::dev::medium::{self, MediaPort};
+use rsemu_core::entropy::EntropyMeter;
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
+use rsemu_core::machine::{BuildOptions, Machine};
+use rsemu_cpu_arm::v7m::ArmV7m;
+use rsemu_dev_display::lcd::panel_display::PanelScanout;
+use rsemu_dev_periph::ft6x06::{Panel, touch};
+use rsemu_dev_periph::gm65::{Scanner, codes};
 #[cfg(feature = "bitbox")]
-use rsemu::dev::samd51::adc::{Electrodes, ptc};
+use rsemu_dev_samd51::adc::{Electrodes, ptc};
 #[cfg(any(feature = "specter", feature = "bitbox"))]
-use rsemu::dev::sd::slots::{self, Slot};
-use rsemu::host::display::panel::{PanelScanout, capture};
-use rsemu::host::display::{PixelFormat, Scanout, Surface};
-use rsemu::machine::{BuildOptions, Machine, catalog};
+use rsemu_dev_storage::sd::slots::{self, Slot};
 
-use rsemu::bus::usb::host::{ControlTransfer, Progress, get_descriptor};
-use rsemu::bus::usb::{DeviceAddress, SetupPacket, UsbBus};
+use rsemu_bus::usb::host::{ControlTransfer, Progress, get_descriptor};
+use rsemu_bus::usb::{DeviceAddress, SetupPacket, UsbBus};
 
 use crate::board::Edit;
 use crate::wallet::usb::{FRAME_NS, UsbHost};
@@ -163,10 +164,10 @@ pub(crate) struct Spec<'a> {
 
 /// Adds device classes to a build.
 pub(crate) type Install = fn(
-    &mut rsemu::core::Registry,
-    &mut rsemu::machine::validate::ClassTable,
-    &mut rsemu::machine::Bindings,
-) -> rsemu::Result<()>;
+    &mut rsemu_core::Registry,
+    &mut rsemu_core::machine::validate::ClassTable,
+    &mut rsemu_core::machine::Bindings,
+) -> rsemu_core::Result<()>;
 
 /// A built board.
 pub(crate) struct Board {
@@ -198,13 +199,14 @@ impl core::fmt::Debug for Board {
     }
 }
 
-pub(crate) fn rs(e: rsemu::Error) -> Error {
+pub(crate) fn rs(e: rsemu_core::Error) -> Error {
     Error::Emulator(alloc::format!("{e}"))
 }
 
 impl Board {
     pub fn build(spec: Spec<'_>) -> Result<Board> {
-        let entry = catalog::machine(spec.mcu).ok_or(Error::Unimplemented(
+        let cat = crate::emu::catalog().map_err(rs)?;
+        let entry = cat.machine(spec.mcu).ok_or(Error::Unimplemented(
             "the MCU machine is not compiled into rsemu",
         ))?;
         let source =
@@ -213,9 +215,9 @@ impl Board {
         let engine = spec.engine;
         let cores: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let kept = Arc::clone(&cores);
-        let mut registry = catalog::registry().map_err(rs)?;
-        let mut bindings = catalog::bindings().map_err(rs)?;
-        let mut classes = catalog::classes();
+        let mut registry = cat.registry().clone();
+        let mut bindings = cat.bindings().clone();
+        let mut classes = cat.classes().clone();
         if let Some(install) = spec.install {
             install(&mut registry, &mut classes, &mut bindings).map_err(rs)?;
         }
@@ -227,7 +229,7 @@ impl Board {
         let mut options = BuildOptions::new()
             .with_classes(classes)
             .with_bindings(bindings)
-            .with_includes(rsemu::machine::catalog::includes());
+            .with_includes(cat.includes());
         for (name, bytes) in spec.media {
             options.realize.media.insert(name, bytes);
         }
@@ -236,7 +238,7 @@ impl Board {
         let usb = match spec.usb {
             Some((name, class)) => {
                 let bus =
-                    rsemu::bus::usb::buses::open(&options.realize.hosts, name, 1).map_err(rs)?;
+                    rsemu_bus::usb::buses::open(&options.realize.hosts, name, 1).map_err(rs)?;
                 if class == Some(CDC_DATA) {
                     cdc = Some((Arc::clone(&bus), LineState::default()));
                 }
@@ -276,7 +278,8 @@ impl Board {
             None => None,
         };
 
-        let machine = rsemu::machine::build(spec.name, &source, &registry, &options).map_err(rs)?;
+        let machine =
+            rsemu_core::machine::build(spec.name, &source, &registry, &options).map_err(rs)?;
         let cpu = cores
             .last()
             .ok_or(Error::Unimplemented("the board has no Cortex-M core"))?;
@@ -496,7 +499,7 @@ impl Board {
     /// non-volatile state (the flash array and its option bytes, the QSPI
     /// NOR, a card) kept.
     pub fn power_cycle(&mut self) {
-        self.machine.reset(rsemu::core::device::ResetKind::Cold);
+        self.machine.reset(rsemu_core::device::ResetKind::Cold);
         self.refresh();
     }
 }

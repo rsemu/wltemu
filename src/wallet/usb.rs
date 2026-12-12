@@ -16,9 +16,9 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use rsemu::bus::usb::host::{self as usbhost, ControlTransfer, Progress};
-use rsemu::bus::usb::{DeviceAddress, Status, UsbBus};
-use rsemu::core::state::SliceSource;
+use rsemu_bus::usb::host::{self as usbhost, ControlTransfer, Progress};
+use rsemu_bus::usb::{DeviceAddress, Status, UsbBus};
+use rsemu_core::state::SliceSource;
 
 use crate::wallet::state::{Reader, Writer};
 use crate::{Error, Result};
@@ -183,7 +183,7 @@ impl UsbHost {
         }
     }
 
-    fn start(&mut self, phase: Phase, setup: rsemu::bus::usb::SetupPacket, out: Option<&[u8]>) {
+    fn start(&mut self, phase: Phase, setup: rsemu_bus::usb::SetupPacket, out: Option<&[u8]>) {
         self.phase = phase;
         self.xfer = Some(match out {
             Some(d) => ControlTransfer::host_to_device(setup, d),
@@ -546,9 +546,9 @@ pub(crate) fn interface_endpoints(cfg: &[u8], n: u8) -> (Option<u8>, Option<u8>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsemu::bus::usb::Speed;
-    use rsemu::bus::usb::descriptor::{ConfigurationDescriptor, Descriptors, DeviceDescriptor};
-    use rsemu::bus::usb::function::{Function, Peripheral};
+    use rsemu_bus::usb::Speed;
+    use rsemu_bus::usb::descriptor::{ConfigurationDescriptor, Descriptors, DeviceDescriptor};
+    use rsemu_bus::usb::function::{Function, Peripheral};
 
     /// A vendor device with an 8-byte control endpoint (so the descriptors
     /// take several data packets) and one interrupt pair; stateless beyond

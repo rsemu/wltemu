@@ -33,8 +33,22 @@ required-features = ["cli"]
 default = ["cli", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger"]
 
 # The standard library. Everything under `src/` except the CLI and the host
-# glue is meant to stay `no_std + alloc`, like rsemu's emulation core.
-std = ["rsemu/std"]
+# glue is meant to stay `no_std + alloc`, like rsemu's emulation core. Each
+# rsemu crate's own `std`, for the ones the wallet features pulled in.
+std = [
+    "rsemu-core/std",
+    "rsemu-bus?/std",
+    "rsemu-cpu-arm?/std",
+    "rsemu-cpu-riscv?/std",
+    "rsemu-dev-display?/std",
+    "rsemu-dev-k210?/std",
+    "rsemu-dev-periph?/std",
+    "rsemu-dev-samd51?/std",
+    "rsemu-dev-secure?/std",
+    "rsemu-dev-stm32?/std",
+    "rsemu-dev-storage?/std",
+    "rsemu-dev-usb?/std",
+]
 
 # The `wltemu` command-line tool: list models, inspect firmware images, run
 # them, fetch firmware (`fw`), and the automation front ends (`script`,
@@ -43,7 +57,9 @@ std = ["rsemu/std"]
 # RSA), so both are pulled in here and nowhere else.
 cli = [
     "std",
-    "rsemu/trace",
+    "rsemu-core/trace",
+    "rsemu-cpu-arm?/trace",
+    "rsemu-cpu-riscv?/trace",
     "fat",
     "btc",
     "dep:rsurl",
@@ -71,25 +87,31 @@ btc = ["dep:outscript", "dep:purecrypto", "purecrypto/cipher", "purecrypto/hash"
 # tag of the Mk4 and later. docs/wallets/coldcard.md lists what is still
 # missing from rsemu.
 coldcard = [
-    "rsemu/machine-stm32l496",
-    "rsemu/machine-stm32l4s5",
-    "rsemu/dev-ds28c36",
-    "rsemu/cpu-arm-v7m-fp",
-    "rsemu/bus-swi",
-    "rsemu/dev-atecc",
-    "rsemu/dev-ssd1306",
-    "rsemu/dev-st77xx",
-    "rsemu/dev-st25dv",
-    "rsemu/dev-keypad-matrix",
-    "rsemu/dev-flash-spinor",
-    "rsemu/dev-stm32-sdio",
-    "rsemu/dev-usb-dwc2",
+    "rsemu-dev-stm32/machine-stm32l496",
+    "rsemu-dev-stm32/machine-stm32l4s5",
+    "rsemu-dev-secure/dev-ds28c36",
+    "rsemu-cpu-arm/cpu-arm-v7m-fp",
+    "rsemu-bus/bus-swi",
+    "rsemu-dev-secure/dev-atecc",
+    "rsemu-dev-display/dev-ssd1306",
+    "rsemu-dev-display/dev-st77xx",
+    "rsemu-dev-secure/dev-st25dv",
+    "rsemu-dev-periph/dev-keypad-matrix",
+    "rsemu-dev-storage/dev-flash-spinor",
+    "rsemu-dev-stm32/dev-stm32-sdio",
+    "rsemu-dev-usb/dev-usb-dwc2",
     # The Q's GPU co-processor: the C011, and the bridge from the main chip's
     # bit-banged I2C to the C011's I2C bus (rsemu#184).
-    "rsemu/machine-stm32c011",
-    "rsemu/dev-i2c-bridge",
+    "rsemu-dev-stm32/machine-stm32c011",
+    "rsemu-dev-periph/dev-i2c-bridge",
     # The C011's AHB-to-APB bridge (src/wallet/coldcard.rs, gpu_template).
-    "rsemu/dev-apb-bridge",
+    "rsemu-bus/dev-apb-bridge",
+    # The crates the board code names directly.
+    "rsemu-bus/bus-i2c",
+    "rsemu-bus/bus-spi",
+    "rsemu-bus/bus-uart",
+    "rsemu-bus/bus-usb",
+    "rsemu-dev-storage/dev-sd-card",
 ]
 
 # SatoshiLabs Trezor: Model One (STM32F205), Model T (STM32F427), Safe 3/5/7
@@ -99,32 +121,41 @@ coldcard = [
 trezor = [
     # Model One: the STM32F205 (Cortex-M3) with its OTG FS, the two buttons
     # (a keypad.matrix, machines/trezor-t1b1.board).
-    "rsemu/machine-stm32f205",
-    "rsemu/dev-keypad-matrix",
-    "rsemu/dev-usb-dwc2",
+    "rsemu-dev-stm32/machine-stm32f205",
+    "rsemu-dev-periph/dev-keypad-matrix",
+    "rsemu-dev-usb/dev-usb-dwc2",
     # Model T: the STM32F427 with the ST7789V on its FMC, the FT6x06 touch
     # controller and the microSD slot (machines/trezor-t2t1.board).
-    "rsemu/machine-stm32f427",
-    "rsemu/dev-ft6x06",
-    "rsemu/dev-stm32-sdio",
-    "rsemu/cpu-arm-v7m-fp",
-    "rsemu/cpu-arm-v8m",
-    "rsemu/dev-ssd1306",
-    "rsemu/dev-st77xx",
+    "rsemu-dev-stm32/machine-stm32f427",
+    "rsemu-dev-periph/dev-ft6x06",
+    "rsemu-dev-stm32/dev-stm32-sdio",
+    "rsemu-cpu-arm/cpu-arm-v7m-fp",
+    "rsemu-cpu-arm/cpu-arm-v8m",
+    "rsemu-dev-display/dev-ssd1306",
+    "rsemu-dev-display/dev-st77xx",
     # Safe 3 rev. B and Safe 5: the STM32U585 with TrustZone enabled
     # (machines/trezor-t3b1.board, trezor-t3t1.board).
-    "rsemu/machine-stm32u585-tz",
-    "rsemu/dev-stm32-i2c-v2",
-    "rsemu/dev-optiga",
+    "rsemu-dev-stm32/machine-stm32u585-tz",
+    "rsemu-dev-stm32/dev-stm32-i2c-v2",
+    "rsemu-dev-secure/dev-optiga",
     # Safe 7: the STM32U5G9 with TrustZone enabled (machines/trezor-t3w1.board).
-    "rsemu/machine-stm32u5g9-tz",
-    "rsemu/dev-tropic01",
-    "rsemu/dev-npm1300",
+    "rsemu-dev-stm32/machine-stm32u5g9-tz",
+    "rsemu-dev-secure/dev-tropic01",
+    "rsemu-dev-periph/dev-npm1300",
     # A Safe 5 release keeps the bootloader it carries DEFLATE-compressed;
     # `bootloader auto` inflates the 2.1.6 that 2.7.2 - 2.8.1 carry, which
     # Trezor does not publish (src/wallet/trezor/t3.rs `carried_bootloader`).
     # compcol is first-party and already in the tree (onekey, krux, rsurl).
     "dep:compcol",
+    # The crates the board code names directly.
+    "rsemu-bus/bus-i2c",
+    "rsemu-bus/bus-spi",
+    "rsemu-bus/bus-uart",
+    "rsemu-bus/bus-usb",
+    "rsemu-bus/bus-dsi",
+    "rsemu-dev-storage/dev-sd-card",
+    # The `WLTEMU_DSI` trace wraps the OTM8009A (src/wallet/trezor/tap.rs).
+    "rsemu-dev-display/dev-dsi-panel",
 ]
 
 # OneKey: Classic / Classic 1S (STM32F2-class), Touch / Pro (STM32H7-class,
@@ -132,30 +163,30 @@ trezor = [
 # has no M7 cache/TCM model yet) and the OLED controller. The THD89 secure
 # element is modelled here at its protocol. docs/wallets/onekey.md.
 onekey = [
-    "rsemu/machine-stm32f205",
+    "rsemu-dev-stm32/machine-stm32f205",
     # Model T: the STM32F427 with the ST7789V on its FMC, the FT6x06 touch
     # controller and the microSD slot (machines/trezor-t2t1.board).
-    "rsemu/machine-stm32f427",
+    "rsemu-dev-stm32/machine-stm32f427",
     # Touch / Pro: the H747's M7 side, with its DSI host, the Pro's GT911,
     # eMMC and THD89 stand-ins; the Touch's CST3xx and its ATECC on a single
     # wire.
-    "rsemu/machine-stm32h747",
-    "rsemu/dev-cst3xx",
+    "rsemu-dev-stm32/machine-stm32h747",
+    "rsemu-dev-periph/dev-cst3xx",
     # The Pro's eMMC is FAT-formatted from the factory; the Touch's carries
     # two FAT volumes and the resource package (a zip) on the first.
     "fat",
     "dep:compcol",
-    "rsemu/bus-swi",
-    "rsemu/dev-atecc",
-    "rsemu/cpu-arm-v7m-fp",
-    "rsemu/dev-ssd1306",
-    "rsemu/dev-stm32-spi",
-    "rsemu/dev-usb-dwc2",
-    "rsemu/dev-keypad-matrix",
+    "rsemu-bus/bus-swi",
+    "rsemu-dev-secure/dev-atecc",
+    "rsemu-cpu-arm/cpu-arm-v7m-fp",
+    "rsemu-dev-display/dev-ssd1306",
+    "rsemu-dev-stm32/dev-stm32-spi",
+    "rsemu-dev-usb/dev-usb-dwc2",
+    "rsemu-dev-periph/dev-keypad-matrix",
     # Touch / Pro: the QUADSPI NOR that holds the image's tail.
-    "rsemu/dev-flash-spinor",
+    "rsemu-dev-storage/dev-flash-spinor",
     # Pro: its GC2145 camera on I2C4 and the DCMI (its factory camera test).
-    "rsemu/dev-camera",
+    "rsemu-dev-periph/dev-camera",
     # The 1S's BLE co-processor signs the application's challenge with a
     # secp256k1 key the emulator mints (src/wallet/onekey/ble.rs); the 1S's
     # SE session is secp256k1 ECDH, SHA-256 and AES-128, its wallet BIP-39 and
@@ -165,6 +196,14 @@ onekey = [
     "purecrypto/hazmat-secp256k1",
     "purecrypto/cipher",
     "purecrypto/kdf",
+    # The crates the board code names directly.
+    "rsemu-bus/bus-i2c",
+    "rsemu-bus/bus-spi",
+    "rsemu-bus/bus-uart",
+    "rsemu-bus/bus-usb",
+    "rsemu-bus/bus-dsi",
+    "rsemu-dev-storage/dev-sd-card",
+    "rsemu-dev-storage/dev-emmc",
 ]
 
 # Foundation Passport, Founder's Edition: the STM32H753VIT6 (Cortex-M7) with
@@ -172,15 +211,22 @@ onekey = [
 # keypad controller, the OVM7690 camera on the DCMI and the SPI NOR.
 # docs/wallets/passport.md.
 passport = [
-    "rsemu/machine-stm32h753",
-    "rsemu/cpu-arm-v7m-fp",
-    "rsemu/bus-swi",
-    "rsemu/dev-atecc",
-    "rsemu/dev-sharp-memlcd",
-    "rsemu/dev-adp5587",
-    "rsemu/dev-camera",
-    "rsemu/dev-flash-spinor",
-    "rsemu/dev-keypad-matrix",
+    "rsemu-dev-stm32/machine-stm32h753",
+    "rsemu-cpu-arm/cpu-arm-v7m-fp",
+    "rsemu-bus/bus-swi",
+    "rsemu-dev-secure/dev-atecc",
+    "rsemu-dev-display/dev-sharp-memlcd",
+    "rsemu-dev-periph/dev-adp5587",
+    "rsemu-dev-periph/dev-camera",
+    "rsemu-dev-storage/dev-flash-spinor",
+    "rsemu-dev-periph/dev-keypad-matrix",
+    # The crates the board code names directly.
+    "rsemu-bus/bus-i2c",
+    "rsemu-bus/bus-spi",
+    "rsemu-bus/bus-uart",
+    "rsemu-bus/bus-usb",
+    "rsemu-dev-storage/dev-sd-card",
+    "rsemu-dev-usb/dev-usb-dwc2",
 ]
 
 # Krux on Kendryte K210 boards (M5StickV, Maix Amigo): the dual RV64 K210
@@ -192,54 +238,82 @@ passport = [
 # purecrypto's SHA-256 (kflash's image digest).
 # docs/wallets/krux.md.
 krux = [
-    "rsemu/machine-m5stickv",
-    "rsemu/machine-maix-amigo",
-    "rsemu/dev-axp192",
-    "rsemu/dev-camera",
-    "rsemu/dev-sd-card",
-    "rsemu/dev-keypad-matrix",
+    "rsemu-cpu-riscv/cpu-riscv",
+    "rsemu-dev-k210/machine-m5stickv",
+    "rsemu-dev-k210/machine-maix-amigo",
+    "rsemu-dev-periph/dev-axp192",
+    "rsemu-dev-periph/dev-camera",
+    "rsemu-dev-storage/dev-sd-card",
+    "rsemu-dev-periph/dev-keypad-matrix",
     "dep:compcol",
     "dep:purecrypto",
     "purecrypto/hash",
+    # The crates the board code names directly.
+    "rsemu-bus/bus-i2c",
+    "rsemu-bus/bus-spi",
+    "rsemu-dev-display/dev-st77xx",
+    "rsemu-dev-display/dev-ili9488",
 ]
 
 # BitBox02 and BitBox02 Nova: rsemu's `bitbox02` board (the ATSAMD51J20A,
 # the ATECC608A, the SH1107 OLED and the touch sliders on the PTC); the
 # Nova's OPTIGA Trust M. docs/wallets/bitbox02.md.
 bitbox = [
-    "rsemu/machine-bitbox02",
-    "rsemu/dev-atecc",
-    "rsemu/dev-optiga",
-    "rsemu/dev-ssd1306",
+    "rsemu-dev-samd51/machine-bitbox02",
+    "rsemu-dev-secure/dev-atecc",
+    "rsemu-dev-secure/dev-optiga",
+    "rsemu-dev-display/dev-ssd1306",
     # The Nova's SPI NOR.
-    "rsemu/dev-flash-spinor",
+    "rsemu-dev-storage/dev-flash-spinor",
     # The board builder it shares with Specter (src/wallet/specter_board.rs)
     # names the touch and scanner host ports.
-    "rsemu/dev-ft6x06",
-    "rsemu/dev-gm65",
+    "rsemu-dev-periph/dev-ft6x06",
+    "rsemu-dev-periph/dev-gm65",
     # The Nova's factory BLE metadata: the hash of the image in its slot.
     "dep:purecrypto",
     "purecrypto/hash",
+    # The crates the board code names directly.
+    "rsemu-bus/bus-i2c",
+    "rsemu-bus/bus-spi",
+    "rsemu-bus/bus-uart",
+    "rsemu-bus/bus-usb",
+    "rsemu-cpu-arm/cpu-arm-v7m-fp",
+    "rsemu-dev-storage/dev-sd-card",
 ]
 
 # Specter DIY: the STM32F469I-DISCO (DSI panel, FT6x06 touch, QSPI NOR,
 # SDRAM, microSD, USB OTG FS) and the GM65-class QR scanner on a USART.
 # docs/wallets/specter.md.
 specter = [
-    "rsemu/machine-stm32f469",
-    "rsemu/dev-gm65",
-    "rsemu/dev-stm32-sdio",
-    "rsemu/dev-usb-dwc2",
+    "rsemu-dev-stm32/machine-stm32f469",
+    "rsemu-dev-periph/dev-gm65",
+    "rsemu-dev-stm32/dev-stm32-sdio",
+    "rsemu-dev-usb/dev-usb-dwc2",
+    # The crates the board code names directly.
+    "rsemu-bus/bus-i2c",
+    "rsemu-bus/bus-spi",
+    "rsemu-bus/bus-uart",
+    "rsemu-bus/bus-usb",
+    "rsemu-bus/bus-dsi",
+    "rsemu-cpu-arm/cpu-arm-v7m-fp",
+    "rsemu-dev-display/dev-dsi-panel",
+    "rsemu-dev-periph/dev-ft6x06",
+    "rsemu-dev-storage/dev-sd-card",
+    "rsemu-dev-storage/dev-flash-spinor",
 ]
 
 # KeepKey: the STM32F205RG (Cortex-M3) with its OTG FS, the SSD1322 256x64
 # greyscale OLED on an 8080 bus bit-banged from GPIO, and one button (a
 # keypad.matrix). machines/keepkey-k1-14.board, docs/wallets/keepkey.md.
 keepkey = [
-    "rsemu/machine-stm32f205",
-    "rsemu/dev-ssd1322",
-    "rsemu/dev-usb-dwc2",
-    "rsemu/dev-keypad-matrix",
+    "rsemu-dev-stm32/machine-stm32f205",
+    "rsemu-dev-display/dev-ssd1322",
+    "rsemu-dev-usb/dev-usb-dwc2",
+    "rsemu-dev-periph/dev-keypad-matrix",
+    # The crates the board code names directly.
+    "rsemu-bus/bus-usb",
+    "rsemu-cpu-arm/cpu-arm-v7m",
+    "rsemu-dev-storage/dev-sd-card",
 ]
 
 # Ledger Nano S: the STM32F042K6 (Cortex-M0) with its USB FS device, the
@@ -249,10 +323,13 @@ keepkey = [
 # unreadable ROM and system area are rsemu's stand-ins.
 # docs/wallets/ledger.md.
 ledger = [
-    "rsemu/machine-stm32f042",
-    "rsemu/machine-st31h320",
-    "rsemu/dev-ssd1306",
-    "rsemu/dev-keypad-matrix",
+    "rsemu-dev-stm32/machine-stm32f042",
+    "rsemu-dev-secure/machine-st31h320",
+    "rsemu-dev-display/dev-ssd1306",
+    "rsemu-dev-periph/dev-keypad-matrix",
+    # The crates the board code names directly.
+    "rsemu-bus/bus-usb",
+    "rsemu-cpu-arm/cpu-arm-v6m",
 ]
 
 # FAT card images (`wltemu::fat`): put files on an SD card image and take
@@ -266,7 +343,13 @@ fat = ["dep:fstool"]
 # CLI's `--engine jit`); a speed knob, never a semantic one: rsemu holds the
 # engines to the same state hash. Native only: the browser build leaves it
 # out. docs/automation.md ("Engines").
-jit = ["std", "rsemu/cpu-arm-v7m-lift", "rsemu/jit", "rsemu/jit-arm64", "rsemu/jit-x86"]
+jit = [
+    "std",
+    "rsemu-cpu-arm/cpu-arm-v7m-lift",
+    "rsemu-cpu-arm/jit",
+    "rsemu-cpu-arm/jit-arm64",
+    "rsemu-cpu-arm/jit-x86",
+]
 
 # The browser boundary (src/wasm.rs): plain C-ABI exports, no wasm-bindgen, so
 # the page's whole JavaScript side is one small class (web/src/wltemu.js).
@@ -276,11 +359,43 @@ wasm = ["std"]
 web = ["wasm", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "btc"]
 
 [dependencies]
-# The emulation framework: CPU cores, buses, the machine-description language,
-# the scheduler, snapshots, record/replay. wltemu builds wallet boards on top of
-# it; generic chips (an MCU family, a display controller, a secure element sold
-# to anyone) belong upstream in rsemu, board glue belongs here (CLAUDE.md).
-rsemu = { version = "0.0.33", default-features = false }
+# rsemu, the emulation framework, as its 0.2 crates (github.com/rsemu): the
+# core (address spaces, clocks, the scheduler, wires, devices, snapshots,
+# record/replay, the machine-description language and its `Catalog`) and the
+# families wltemu's boards are made of. wltemu builds wallet boards on top of
+# them; generic chips (an MCU family, a display controller, a secure element
+# sold to anyone) belong upstream in rsemu, board glue belongs here
+# (CLAUDE.md). Every family is optional: a wallet feature names the components
+# it needs on the crate that owns them, which turns that crate on, and
+# `src/emu.rs` registers the ones this build has into one catalog.
+rsemu-core = { version = "0.2.1", default-features = false }
+# Bus models: I2C, SPI, UART, USB, DSI, the single-wire bus, the APB bridge.
+rsemu-bus = { version = "0.2.1", default-features = false, optional = true }
+# The Cortex-M cores (ARMv6-M, v7-M with its FPU, v8-M Mainline) and their
+# translated engine.
+rsemu-cpu-arm = { version = "0.2.2", default-features = false, optional = true }
+# The K210's RV64 harts (Krux).
+rsemu-cpu-riscv = { version = "0.2.0", default-features = false, optional = true }
+# Display controllers and panels: SSD1306/SSD1322, ST77xx, the Sharp memory
+# LCD, DSI panels, and the panel scanout the boards' screens are read from.
+rsemu-dev-display = { version = "0.2.1", default-features = false, optional = true }
+# Kendryte K210 and its boards (M5StickV, Maix Amigo): Krux.
+rsemu-dev-k210 = { version = "0.2.1", default-features = false, optional = true }
+# Small board parts: the keypad matrix, touch controllers, cameras, PMICs,
+# the ADP5587, the GM65 scanner, the I2C bridge.
+rsemu-dev-periph = { version = "0.2.1", default-features = false, optional = true }
+# The ATSAMD51 and the BitBox02 board.
+rsemu-dev-samd51 = { version = "0.2.1", default-features = false, optional = true }
+# Secure elements and NFC: ATECC608, DS28C36, OPTIGA Trust M, TROPIC01,
+# ST25DV, and the ST31H320 of the Ledger Nano S.
+rsemu-dev-secure = { version = "0.2.1", default-features = false, optional = true }
+# The STM32 families and their chip descriptions (every wallet MCU but the
+# SAMD51 and the K210).
+rsemu-dev-stm32 = { version = "0.2.1", default-features = false, optional = true }
+# Storage: SPI NOR flash, SD cards, eMMC.
+rsemu-dev-storage = { version = "0.2.1", default-features = false, optional = true }
+# USB controllers: the Synopsys DWC2 OTG core.
+rsemu-dev-usb = { version = "0.2.1", default-features = false, optional = true }
 
 # `cli` names the part it needs itself: the check of Coinkite's PGP-signed
 # release list (RSA PKCS#1 v1.5 over SHA-2; src/bin/wltemu/pgp.rs). (The

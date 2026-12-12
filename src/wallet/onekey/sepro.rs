@@ -71,7 +71,7 @@ use purecrypto::ec::secp256k1::{AffinePoint, ProjectivePoint, Scalar};
 use purecrypto::ec::secp256k1_ecdsa::Secp256k1EcdsaPrivateKey;
 use purecrypto::hash::{Sha256, sha256};
 
-use rsemu::core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
 
 /// ISO 7816-4 status words.
 const SW_OK: u16 = 0x9000;
@@ -258,14 +258,14 @@ impl Pro {
         }
     }
 
-    pub fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu::Result<()> {
+    pub fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu_core::Result<()> {
         w.write_u32(u32::from(self.address))?;
         w.write_u64(self.rng)?;
         w.write_bytes(self.cert.as_deref().unwrap_or(&[]))?;
         self.secure.save(w)
     }
 
-    pub fn load(&mut self, r: &mut ChunkReader<'_>) -> rsemu::Result<()> {
+    pub fn load(&mut self, r: &mut ChunkReader<'_>) -> rsemu_core::Result<()> {
         let _address = r.read_u32()?;
         self.rng = r.read_u64()?;
         let cert = r.read_bytes()?;

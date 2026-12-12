@@ -1,7 +1,9 @@
 # wltemu
 
 A hardware-level emulator for cryptocurrency hardware wallets, built on
-[rsemu](https://github.com/rsemu/rsemu).
+[rsemu](https://github.com/rsemu/rsemu) (its 0.2 crates: `rsemu-core` and the
+families the boards are made of, `rsemu-dev-stm32`, `rsemu-dev-secure` and
+the rest; `src/emu.rs` composes them into one catalog).
 
 Each wallet is emulated as its circuit board: the MCU core and peripherals, the
 secure element(s), the display controller, buttons, keypad or touch panel, USB
