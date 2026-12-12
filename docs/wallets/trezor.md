@@ -174,6 +174,10 @@ prefix cache on, 2501 s of wall time): **174 of 195 pass**, the same 21
 failures (1.3.6 – 1.5.2's restore, passphrase and sign-btc, for the
 reasons in the table above). No glyph was missing.
 
+**Re-run on rsemu 0.0.33** (2026-12-13, its clock-tree change, `--versions
+all --jobs 3`, the prefix cache on, 2835 s of wall time on a loaded host):
+**174 of 195 pass**, the same 21 failures. No glyph was missing.
+
 Every failure is the release's own lack of native segwit (BIP-84
 addresses, P2WPKH spends), a device behaviour, not the emulator's. On
 0.0.28 1.3.6 – 1.4.2 connect with no help from wltemu (rsemu#157, below).
