@@ -19,6 +19,9 @@ pub enum Error {
     /// A save state was refused (another model, image or version) or is
     /// malformed; the string says which (`wallet::state`).
     State(alloc::string::String),
+    /// Text to show as a QR code does not fit one (more than a version 40
+    /// code holds); the number is its length in bytes.
+    QrTooLong(usize),
 }
 
 impl fmt::Display for Error {
@@ -30,6 +33,7 @@ impl fmt::Display for Error {
             Error::Unimplemented(what) => write!(f, "not implemented yet: {what}"),
             Error::Emulator(msg) => write!(f, "emulator: {msg}"),
             Error::State(msg) => write!(f, "save state: {msg}"),
+            Error::QrTooLong(n) => write!(f, "{n} bytes of text: too long for a QR code"),
         }
     }
 }

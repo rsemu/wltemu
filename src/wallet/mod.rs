@@ -443,8 +443,7 @@ pub trait Wallet: Send + core::fmt::Debug {
     /// ([`CameraImage::qr_at`], then [`Wallet::camera`]): the one way every
     /// front end shows a code of text (scenario, web UI, server, wasm).
     fn camera_qr(&mut self, text: &[u8], distance: QrDistance) -> Result<()> {
-        let image =
-            CameraImage::qr_at(text, distance).ok_or(Error::BadImage("too long for a QR code"))?;
+        let image = CameraImage::qr_at(text, distance).ok_or(Error::QrTooLong(text.len()))?;
         self.camera(Some(image))
     }
     /// Unplug and replug: a power-on reset that keeps what is non-volatile
@@ -1117,7 +1116,7 @@ mod tests {
         assert_eq!(size(&w), Some((154, 116)));
         assert_eq!(
             w.camera_qr(&[b'A'; 5000], QrDistance::Close),
-            Err(Error::BadImage("too long for a QR code"))
+            Err(Error::QrTooLong(5000))
         );
         for d in [QrDistance::Normal, QrDistance::Close] {
             assert_eq!(QrDistance::from_name(d.name()), Some(d));
