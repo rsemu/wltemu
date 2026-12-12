@@ -673,9 +673,9 @@ pub static MODELS: &[Model] = &[
         // The board builds and bootloader 2.1.16 runs through to the
         // firmware (rsemu 0.0.33's nPM1300), whose secure monitor and
         // Non-secure side start and exchange their first messages with the
-        // BLE co-processor's application; the screen stays black: the
-        // firmware restarts that exchange every ~0.9 s and, after a few,
-        // the part through its bootloader (docs/wallets/trezor.md).
+        // BLE co-processor's application; then the firmware asks for a
+        // reboot, every start: the screen stays black (docs/wallets/
+        // trezor.md, *Safe 7: the BLE co-processor*).
         status: Status::Boots,
     },
     // ---- OneKey ------------------------------------------------------------

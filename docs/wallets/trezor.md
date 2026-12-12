@@ -2363,19 +2363,33 @@ stores the byte in a flag) and `A1 02 0F 64`; the application acknowledges
 each channel-1 command with `A1 01 02` (from its code: every case of its
 command switch ends there).
 
-**Where it stops now.** With the application up from power-on, the
-firmware no longer goes to the bootloader at 1.7 s: it pulses PE13, reads
-the application's state, info and version, sends `0A 01` (repeated every
-20 ms until the state's byte 5 reads 1, about 110 ms) and `0F 64`, then is
-silent; ~0.9 s after it started it begins the same exchange again, and
-after a few rounds resets the part into its bootloader (SMP image state,
-answered) and back, for good. The radio is never started (`RADIO` stays
-disabled). Nothing is drawn (the LTDC frame buffer stays zero) and USB
-stays off, through 12 s. Why the firmware starts over is not established:
-the next thing to read is what it waits for after `0F 64` (its BLE driver
-is around `0x080A0B00`-`0x080A1A00` in 2.13.1, from the image's code).
-Run 2026-12-13 on 2.13.1, with bootloader 2.1.16 and by direct boot: the
-same.
+**Where it stops now: the firmware reboots.** With the application up from
+power-on, the firmware no longer goes to the bootloader at 1.7 s: it
+pulses PE13, reads the application's state, info and version, sends `0A
+01` (repeated every 20 ms until the state's byte 5 reads 1, about 110 ms)
+and `0F 64`. About 0.4 s later **the whole MCU restarts**, and the same
+again after each start (LTDC off, every GPIO back to reset, the boot
+sequence from the top: the "exchange every ~0.9 s" is the reboot loop):
+
+- on bootloader 2.1.16, the Non-secure firmware asks its secure monitor to
+  reboot (the monitor's SVC dispatcher, call 4, `0x0C05F0CC`, to its
+  reboot routine `0x0C073098`), which leaves boot command `0xA5C3D4E2`
+  with no argument at `0x30000000` (from the image's code: the third of the
+  monitor's and bootloader 2.1.16's reboot routines, beside `0x2_4EEE8828`
+  and the error record `0x7CD945A0`); the bootloader takes it and starts
+  the firmware again 0.7 s later. What the Non-secure side (its Rust and
+  Python layers) failed on before asking is not established;
+- by direct boot the firmware stops on its own fatal error, "Invalid
+  current bootloader header" (`boot_image.c`, the record `0x7CD945A0`):
+  it checks the bootloader it would install, and there is none.
+
+The radio is never started (`RADIO` stays disabled). Nothing is drawn (the
+LTDC frame buffer stays zero) and USB stays off, through 12 s. Run
+2026-12-13 on 2.13.1 (bootloader 2.1.16, and direct boot). Next: what the
+Non-secure firmware requests the reboot for (single-stepping from the
+monitor's SVC back into the Non-secure caller; its BLE driver is around
+`0x080A0B00`-`0x080A1A00`, its "BLE command failed" errors around
+`0x080F76AC`-`0x080F7DC0`, from the image's code).
 
 Bring-up knobs: `WLTEMU_BLE=1` adds to the diagnostics line what the part
 was told and said (SMP, pin changes, each SPI frame both ways: `[ble spi

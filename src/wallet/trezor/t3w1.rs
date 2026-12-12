@@ -35,9 +35,10 @@
 //! firmware carries, run beside it on its own machine ([`super::ble`]),
 //! over SPI1 (a slave, [`super::spi_slave`], a stop-gap) and five GPIOs,
 //! its bootloader a protocol-level stand-in on USART3. They exchange
-//! version, hash and state, but the firmware starts that exchange over
-//! every ~0.9 s and draws nothing: the screen stays black (the frame buffer
-//! stays zero) and USB stays off. It no longer restarts:
+//! version, hash and state; 0.4 s later the Non-secure firmware asks its
+//! monitor for a reboot (boot command `0xA5C3D4E2`), every start, and draws
+//! nothing: the screen stays black (the frame buffer stays zero) and USB
+//! stays off. The earlier loops are gone:
 //! the ~150 ms restart loop was the monitor giving up on the OPTIGA (not on
 //! I2C4 then), and the ~280 ms one after it a `NOCP` fault, the Non-secure
 //! FPU left off (see [`HANDOFF`]).
