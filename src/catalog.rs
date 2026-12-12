@@ -652,19 +652,25 @@ pub static MODELS: &[Model] = &[
             },
         ],
         display: Display {
-            controller: "TFT [?]",
+            // From the DSI init sequence firmware 2.13.1 sends (its
+            // Command2 bank selects, LNESET = 520 lines).
+            controller: "ST7701S-class TFT on MIPI DSI [?]",
             width: 380,
             height: 520,
             format: PixelFormat::Rgb565,
         },
-        // The power button on PE5 (from the bootloader's code).
-        input: &[Input::Touch("capacitive [?]"), Input::Buttons(&["power"])],
+        // The power button on PE5 (from the bootloader's code); the touch
+        // controller answers FocalTech's registers at 0x38 on I2C5.
+        input: &[
+            Input::Touch("FocalTech-class capacitive [?]"),
+            Input::Buttons(&["power"]),
+        ],
         firmware: &[FirmwareSource::TrezorData { slug: "t3w1" }],
-        // A bring-up board on rsemu's stm32u5g9-tz: bootloader 2.1.16 runs
-        // its start-up and stops on the nPM1300 PMIC rsemu lacks
-        // (rsemu#239), restarting into its off path; no screen yet, so
-        // still planned.
-        status: Status::Planned,
+        // The board builds and bootloader 2.1.16 runs through to the
+        // firmware (rsemu 0.0.33's nPM1300), whose secure monitor and
+        // Non-secure side start; the screen stays black while the firmware
+        // waits on its BLE co-processor, which is not modelled.
+        status: Status::Boots,
     },
     // ---- OneKey ------------------------------------------------------------
     // Open-source firmware under Trezor's licences: the repos' LICENSE.md is

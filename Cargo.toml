@@ -119,6 +119,7 @@ trezor = [
     # Safe 7: the STM32U5G9 with TrustZone enabled (machines/trezor-t3w1.board).
     "rsemu/machine-stm32u5g9-tz",
     "rsemu/dev-tropic01",
+    "rsemu/dev-npm1300",
     # A Safe 5 release keeps the bootloader it carries DEFLATE-compressed;
     # `bootloader auto` inflates the 2.1.6 that 2.7.2 - 2.8.1 carry, which
     # Trezor does not publish (src/wallet/trezor/t3.rs `carried_bootloader`).

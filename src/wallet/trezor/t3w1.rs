@@ -21,33 +21,39 @@
 //!   (Non-secure alias, `0x0805E000`) of 2.11.1 land on string starts with
 //!   that base.
 //!
-//! # How far it gets (rsemu 0.0.32)
+//! # How far it gets (rsemu 0.0.33)
 //!
-//! rsemu 0.0.32 has the U5's LPTIMs, the 4 MiB part's flash registers and
-//! RAMCFG (rsemu#236), so bootloader 2.1.16 runs on: it clears its SRAM,
-//! starts its drivers (the RTC, which needs the clock [`HANDOFF`] leaves,
-//! and its power manager, whose PMIC, an nPM1300 at 0x6B on I2C1, is not
-//! modelled: rsemu#239), and with the power manager down takes a cold
-//! start for "no power": it blinks, and 3 s later restarts with a boot
-//! command into its off path, which waits 5 s for the BLE part's status
-//! and restarts again, for good. No screen, no USB. The power button
-//! (PE5) is wired; holding it changes the path but not the outcome.
+//! With rsemu's nPM1300 on I2C1 (rsemu#239) bootloader 2.1.16 passes its
+//! power check and hands over to the firmware after about 1 s, and direct
+//! boot enters the firmware's secure monitor (its vectors past the `TSEC`
+//! header). The monitor opens the OPTIGA (I2C4) and the TROPIC01 (SPI2,
+//! chip select PI0), then starts the Non-secure firmware, which talks to
+//! the PMIC, a wireless-charging receiver at 0x61 on I2C2, the haptic
+//! driver at 0x5A on I2C3 and the touch controller at 0x38 on I2C5, sets up
+//! the LTDC and sends its DSI panel an ST7701S-class init sequence, and
+//! then waits on its BLE co-processor (USART3 at 1 Mbaud with RTS/CTS, and
+//! SPI1 as a slave), which is not there: the screen stays black (nothing is
+//! drawn into the frame buffer) and USB stays off. It no longer restarts:
+//! the ~150 ms restart loop was the monitor giving up on the OPTIGA (not on
+//! I2C4 then), and the ~280 ms one after it a `NOCP` fault, the Non-secure
+//! FPU left off (see [`HANDOFF`]).
 //!
-//! Direct boot enters the firmware's secure monitor (its vectors past the
-//! `TSEC` header); with SYSCFG and GPIOJ stood in for (rsemu#240, board
-//! file) 2.11.1's monitor runs, talks on I2C4 and restarts every ~150 ms.
-//!
-//! Bring-up knob (native builds): `WLTEMU_T3W1_BOARD=<file>` reads the
+//! Bring-up knobs (native builds): `WLTEMU_T3W1_BOARD=<file>` reads the
 //! board file from there instead of the built-in one, so wiring can be
-//! tried without a rebuild.
+//! tried without a rebuild; `WLTEMU_I2C=<bus>[:<hex>]` prints the addresses
+//! offered on a bus (and answers one, printing what it is told);
+//! `WLTEMU_DSI=1` prints the packets an `orise.otm8009a` named as the DSI
+//! panel is sent (`super::tap`).
 //!
 //! # What is not modelled
 //!
 //! The boardloader (not published: the stand-in leaves only what is listed
-//! in [`HANDOFF`]), the nPM1300 PMIC (rsemu#239), the display path past
-//! the LTDC, the touch controller, the OPTIGA and TROPIC01 (their buses are
-//! not known), the BLE co-processor, haptics, NFC and the STWLC32 wireless
-//! charging receiver: see docs/wallets/trezor.md, *Safe 7*.
+//! in [`HANDOFF`]), the DSI panel (an ST7701S-class controller: rsemu#248;
+//! the picture is the LTDC's scan-out), the touch controller's interrupt
+//! line, the haptic driver (rsemu#249), the STWLC32 wireless-charging
+//! receiver (rsemu#250), the BLE co-processor, NFC, and I2C5/I2C6 as
+//! rsemu's own (stop-gap in the board file, rsemu#247): see
+//! docs/wallets/trezor.md, *Safe 7*.
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -101,10 +107,22 @@ const CAPABILITIES: u32 = 0x0c00_bf00;
 /// bit 2). The RTC's register clock, `RCC_APB3ENR.RTCAPBEN` (§11.8.30),
 /// is left on too: the bootloader sets only its Sleep-mode twin
 /// (`APB3SMENR`) before using the RTC, and with it off the RTC reads zero.
+///
+/// The FPU for the Non-secure state: `NSACR.CP10`/`CP11` (Armv8-M ARM
+/// DDI 0553, `NSACR`) [?]. From the image's code: the firmware's secure
+/// monitor (2.13.1) writes the Non-secure `CPACR` (through its alias at
+/// `0xE002ED88`) first thing at reset (`0x0C073574`), and sets `NSACR` only
+/// later, in its main (`0x0C06D73A`); the Non-secure firmware never writes
+/// its `CPACR`. A Non-secure `CPACR.CP10` is RAZ/WI while `NSACR.CP10` is
+/// clear, so with `NSACR` at its reset value the write is lost and the
+/// Non-secure firmware's first FP instruction takes a `NOCP` UsageFault
+/// (seen here: the monitor wipes RAM and restarts every ~280 ms). On the
+/// device it runs, so a stage before it leaves `NSACR` set.
 const HANDOFF: &[direct::Step] = &[
     direct::Step::Word(0x4602_0c8c, 1 << 18),
     direct::Step::Word(0x420c_0800, 1 << 2),
     direct::Step::Word(0xe000_ed88, 0x00f0_0000),
+    direct::Step::Word(0xe000_ed8c, 0xc00),
     direct::Step::Word(0x4602_0c94, 1 << 2),
     direct::Step::Word(0x4602_0828, 1),
     direct::Step::Word(0x4602_0cf0, 1),
@@ -122,68 +140,33 @@ const HANDOFF: &[direct::Step] = &[
 /// SysTick tick and delays: it expects 160 MHz, the part's maximum, so a
 /// 32 MHz crystal [?] (read from the image's code). On the machine's
 /// 16 MHz Discovery crystal the core ran at 80 MHz and every timeout took
-/// twice as long. rsemu's RCC rates the clock tree against its `hse`
-/// parameter, which must be the `osc hse` the tree hangs off, so both
-/// move, and each fixed domain the machine derives from the crystal is
-/// re-divided to keep its rate. **STOP-GAP** (rsemu#238): the machine has
-/// no parameter for its crystal.
+/// twice as long. Since rsemu 0.0.33 the crystal is the one parameter
+/// `hse-hz` (rsemu#238): RCC reads it from the `osc`, and the fixed domains
+/// (MSIS, the LTDC and DSI clocks, the flash, PWR, the RNG, USB, SDMMC)
+/// stay at their rates when it moves.
 const EDITS: &[crate::board::Edit] = &[
     crate::board::Edit {
         find: "  param boot         = 0x0C000000",
         replace: "  param boot         = 0x0C004000",
         why: "SECBOOTADD0 at the boardloader, past the secret area",
     },
-    // The 32 MHz crystal, and every fixed domain the machine derives
-    // from it kept at its rate (rsemu#238).
     crate::board::Edit {
-        find: "  osc hse = 16000000 Hz",
-        replace: "  osc hse = 32000000 Hz",
+        find: "  param hse-hz = 16000000",
+        replace: "  param hse-hz = 32000000",
         why: "the board's 32 MHz HSE [?]",
     },
+    // The glass: 380 x 520 (Trezor's published specification), and what
+    // firmware 2.13.1 programs the LTDC for: layer 1 380 pixels of 32 bits
+    // a line (`L1CFBLR` = 0x0C0005F3), 520 lines (`L1CFBLNR` = 0x208).
     crate::board::Edit {
-        find: "    clock   = hse\n    variant = \"u5\"\n    hse     = 16000000",
-        replace: "    clock   = hse / 2\n    variant = \"u5\"\n    hse     = 32000000",
-        why: "RCC runs PLL1 over the 32 MHz HSE",
+        find: "  param lcd-width  = 480",
+        replace: "  param lcd-width  = 380",
+        why: "the Safe 7's 380-pixel-wide glass",
     },
     crate::board::Edit {
-        find: "  object sysclk  \"clock\" { clock = hse / 4 }",
-        replace: "  object sysclk  \"clock\" { clock = hse / 8 }",
-        why: "MSIS's 4 MHz",
-    },
-    crate::board::Edit {
-        find: "  object pixclk  \"clock\" { clock = hse * 25 / 16 }",
-        replace: "  object pixclk  \"clock\" { clock = hse * 25 / 32 }",
-        why: "the LTDC's 25 MHz",
-    },
-    crate::board::Edit {
-        find: "  object laneclk \"clock\" { clock = hse * 125 / 32 }",
-        replace: "  object laneclk \"clock\" { clock = hse * 125 / 64 }",
-        why: "the DSI's 62.5 MHz",
-    },
-    crate::board::Edit {
-        find: "  object eflash \"st.flash\" {\n    clock   = hse\n",
-        replace: "  object eflash \"st.flash\" {\n    clock   = hse / 2\n",
-        why: "the flash's 16 MHz timing clock",
-    },
-    crate::board::Edit {
-        find: "  object pwr \"st.pwr\" { clock = hse,",
-        replace: "  object pwr \"st.pwr\" { clock = hse / 2,",
-        why: "PWR's 16 MHz",
-    },
-    crate::board::Edit {
-        find: "  object rng  \"st.rng\"  { clock = hse * 3,",
-        replace: "  object rng  \"st.rng\"  { clock = hse * 3 / 2,",
-        why: "the RNG's 48 MHz",
-    },
-    crate::board::Edit {
-        find: "  object otgfs \"usb.dwc2\" { clock = hse * 3,",
-        replace: "  object otgfs \"usb.dwc2\" { clock = hse * 3 / 2,",
-        why: "USB's 48 MHz",
-    },
-    crate::board::Edit {
-        find: "  object sdmmc1 \"stm32.sdmmc\" { clock = hse * 3,",
-        replace: "  object sdmmc1 \"stm32.sdmmc\" { clock = hse * 3 / 2,",
-        why: "SDMMC's 48 MHz",
+        find: "  param lcd-height = 800",
+        replace: "  param lcd-height = 520",
+        why: "the Safe 7's 520-line glass",
     },
 ];
 
@@ -287,11 +270,11 @@ pub(crate) fn open(
         fragment,
         media: vec![("firmware", flash)],
         entropy: ENTROPY,
-        touch: None,
+        touch: Some("touch"),
         usb: Some("usb"),
         seed,
         engine,
-        optiga: None,
+        optiga: Some("i2c4"),
         buttons: true,
     })?;
     Ok(Box::new(Safe7 { model, board, how }))

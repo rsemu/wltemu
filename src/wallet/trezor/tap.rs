@@ -158,7 +158,8 @@ impl I2cSlave for OptigaTap {
 pub struct SpiLog {
     pub name: alloc::string::String,
     pub part: Arc<dyn rsemu::bus::spi::SpiSlave>,
-    pub burst: Mutex<Vec<u8>>,
+    /// The burst so far: each word out and the part's answer.
+    pub burst: Mutex<Vec<(u8, u8)>>,
 }
 
 #[cfg(feature = "std")]
@@ -172,19 +173,221 @@ impl rsemu::bus::spi::SpiSlave for SpiLog {
             let b = core::mem::take(&mut *self.burst.lock());
             if !b.is_empty() {
                 let hex: alloc::string::String =
-                    b.iter().map(|x| alloc::format!("{x:02x}")).collect();
-                std::eprintln!("spi {} [{}] {hex}", self.name, b.len());
+                    b.iter().map(|x| alloc::format!("{:02x}", x.0)).collect();
+                let mut line = alloc::format!("spi {} [{}] {hex}", self.name, b.len());
+                if b.iter().any(|x| x.1 != 0) {
+                    let back: alloc::string::String =
+                        b.iter().map(|x| alloc::format!("{:02x}", x.1)).collect();
+                    line += &alloc::format!(" [{back}]");
+                }
+                std::eprintln!("{line}");
             }
         }
         self.part.select(selected);
     }
 
     fn transfer(&self, mosi: u32) -> u32 {
-        self.burst.lock().push(mosi as u8);
-        self.part.transfer(mosi)
+        let miso = self.part.transfer(mosi);
+        self.burst.lock().push((mosi as u8, miso as u8));
+        miso
     }
 
     fn peek(&self) -> u32 {
         self.part.peek()
     }
 }
+
+/// A bring-up probe on an I²C bus (`WLTEMU_I2C=<bus>[:<hex>],...`):
+/// attached beside the parts, it prints every address the controller
+/// offers, with its direction, as `i2c <bus> Seven(107) W`. Probes no part
+/// acknowledges are what the firmware looks for and does not find. With
+/// `:<hex>` it also answers that address itself, as a part that takes every
+/// byte and reads zero, and prints each transfer's bytes: what the firmware
+/// says to a part that is not modelled. Native builds only; it adds no time.
+#[cfg(feature = "std")]
+#[derive(Debug)]
+pub struct I2cProbes {
+    name: alloc::string::String,
+    answer: Option<u8>,
+    /// The transfer it answers: its direction and bytes so far.
+    open: Mutex<Option<(Direction, Vec<u8>)>>,
+}
+
+#[cfg(feature = "std")]
+impl I2cProbes {
+    pub fn new(name: &str, answer: Option<u8>) -> I2cProbes {
+        I2cProbes {
+            name: alloc::string::String::from(name),
+            answer,
+            open: Mutex::with_rank(LockRank::LEAF, None),
+        }
+    }
+
+    fn finish(&self) {
+        let open = self.open.lock().take();
+        if let Some((dir, bytes)) = open {
+            print(&self.name, dir, &bytes);
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+impl I2cSlave for I2cProbes {
+    fn address(&self, address: Address, dir: Direction) -> Ack {
+        self.finish();
+        let d = match dir {
+            Direction::Write => 'W',
+            Direction::Read => 'R',
+        };
+        std::eprintln!("i2c {} {address:?} {d}", self.name);
+        if self.answer.is_some_and(|a| address == Address::Seven(a)) {
+            *self.open.lock() = Some((dir, Vec::new()));
+            Ack::Ack
+        } else {
+            Ack::Nack
+        }
+    }
+
+    fn write(&self, byte: u8) -> Ack {
+        match &mut *self.open.lock() {
+            Some((_, bytes)) => {
+                bytes.push(byte);
+                Ack::Ack
+            }
+            None => Ack::Nack,
+        }
+    }
+
+    fn read(&self) -> u8 {
+        0
+    }
+
+    fn read_ack(&self, _ack: Ack) {
+        if let Some((_, bytes)) = &mut *self.open.lock() {
+            bytes.push(0);
+        }
+    }
+
+    fn stop(&self) {
+        self.finish();
+    }
+
+    fn stretching(&self) -> bool {
+        false
+    }
+
+    fn peek(&self) -> u8 {
+        0
+    }
+}
+
+/// A bring-up trace on a DSI link (`WLTEMU_DSI=1`): rsemu's
+/// `orise.otm8009a`, when a board file names one as its DSI panel, built
+/// inside a wrapper that prints every packet the host sends it and the
+/// answer, as `dsi dt=39 <bytes> -> <answer>`. The init sequence a firmware
+/// sends tells its panel's controller apart (the manufacturer commands, the
+/// ID registers it reads). Native builds only; it adds no time.
+#[cfg(feature = "std")]
+pub struct DsiLog {
+    panel: rsemu::dev::dsipanel::DsiPanel,
+    inner: Arc<dyn rsemu::bus::dsi::DsiPeripheral>,
+    me: Mutex<alloc::sync::Weak<DsiLog>>,
+}
+
+#[cfg(feature = "std")]
+impl core::fmt::Debug for DsiLog {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("DsiLog")
+    }
+}
+
+#[cfg(feature = "std")]
+impl DsiLog {
+    pub fn new(props: &rsemu::core::props::Props) -> rsemu::core::error::Result<Arc<DsiLog>> {
+        let panel =
+            rsemu::dev::dsipanel::DsiPanel::new(rsemu::dev::dsipanel::Variant::Otm8009a, props)?;
+        let inner = panel.peripheral();
+        let log = Arc::new(DsiLog {
+            panel,
+            inner,
+            me: Mutex::with_rank(LockRank::LEAF, alloc::sync::Weak::new()),
+        });
+        *log.me.lock() = Arc::downgrade(&log);
+        Ok(log)
+    }
+
+    /// The panel class's constructor: the wrapper, and the picture of the
+    /// panel inside it.
+    pub fn built(
+        props: &rsemu::core::props::Props,
+    ) -> rsemu::core::error::Result<rsemu::dev::lcd::panel::Built> {
+        let log = DsiLog::new(props)?;
+        let panel = log.panel.panel();
+        Ok(rsemu::dev::lcd::panel::Built {
+            instance: log,
+            panel,
+        })
+    }
+}
+
+#[cfg(feature = "std")]
+impl rsemu::bus::dsi::DsiPeripheral for DsiLog {
+    fn packet(&self, packet: &rsemu::bus::dsi::Packet) -> rsemu::bus::dsi::Response {
+        let answer = self.inner.packet(packet);
+        let hex: alloc::string::String = packet
+            .data
+            .iter()
+            .map(|b| alloc::format!("{b:02x}"))
+            .collect();
+        std::eprintln!("dsi dt={:02x} {hex} -> {answer:?}", packet.dt.0);
+        answer
+    }
+
+    fn video(&self, feed: Option<rsemu::bus::dsi::VideoFeed>) {
+        std::eprintln!("dsi video {}", feed.is_some());
+        self.inner.video(feed);
+    }
+
+    fn tearing_effect(&self) -> bool {
+        self.inner.tearing_effect()
+    }
+}
+
+#[cfg(feature = "std")]
+impl rsemu::core::device::Device for DsiLog {
+    fn class(&self) -> &'static rsemu::core::device::DeviceClass {
+        self.panel.class()
+    }
+
+    fn realize(
+        &self,
+        ctx: &mut rsemu::core::device::RealizeCtx<'_>,
+    ) -> rsemu::core::error::Result<()> {
+        self.panel.realize(ctx)
+    }
+
+    fn reset(&self, kind: rsemu::core::device::ResetKind) {
+        self.panel.reset(kind);
+    }
+
+    fn save(&self, w: &mut rsemu::core::state::ChunkWriter<'_>) -> rsemu::core::error::Result<()> {
+        self.panel.save(w)
+    }
+
+    fn load(&self, r: &mut rsemu::core::state::ChunkReader<'_>) -> rsemu::core::error::Result<()> {
+        self.panel.load(r)
+    }
+
+    fn export(&self, which: rsemu::core::device::ExportId) -> Option<rsemu::core::device::Export> {
+        if which != rsemu::core::device::ExportId::DSI_PERIPHERAL {
+            return self.panel.export(which);
+        }
+        let me: Arc<dyn rsemu::bus::dsi::DsiPeripheral> = self.me.lock().upgrade()?;
+        Some(rsemu::core::device::Export::Opaque(
+            Arc::new(rsemu::bus::dsi::DsiPort(me)) as Arc<dyn core::any::Any + Send + Sync>,
+        ))
+    }
+}
+
+#[cfg(feature = "std")]
+impl rsemu::machine::realize::Instance for DsiLog {}

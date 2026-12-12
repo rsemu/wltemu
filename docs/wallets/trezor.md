@@ -1852,21 +1852,26 @@ everything, above.
   channel's 256th beat, a panic in a build with overflow checks (a debug
   `wltemu`, `cargo test`): firmware 2.8.9 hits it within its first second
   ([rsemu#242](https://github.com/rsemu/rsemu/issues/242), filed
-  2026-12-10). Release builds only wrap a counter nothing reads there.
+  2026-12-10), fixed in 0.0.33: a debug build's
+  `a_safe_5_release_installs_its_bootloader` (2.8.9 over 2.1.16) passes
+  (2026-12-13), and the test no longer asks for `--release`.
 - Safe 7: [rsemu#229](https://github.com/rsemu/rsemu/issues/229), an
   STM32U5G9-class machine, in 0.0.31 (`stm32u5g9-tz`);
   [rsemu#236](https://github.com/rsemu/rsemu/issues/236): the U5's
   LPTIM1/3/4, the 4 MiB part's flash registers past `+0xFC` and RAMCFG,
   in 0.0.32 (the board's RAM stop-gaps are gone);
-  [rsemu#238](https://github.com/rsemu/rsemu/issues/238) (filed
-  2026-12-10): the HSE crystal is not a machine parameter, and `st.rcc`
-  rates the tree against its `hse` parameter, so the board's 32 MHz
-  crystal takes ten edits of the MCU file (stop-gap in `t3w1.rs`);
-  [rsemu#239](https://github.com/rsemu/rsemu/issues/239) (filed
-  2026-12-10): the nPM1300 PMIC, where the bootloader now stops;
-  [rsemu#240](https://github.com/rsemu/rsemu/issues/240) (filed
-  2026-12-10): SYSCFG and GPIOJ are not mapped (stop-gaps in the board
-  file).
+  [rsemu#238](https://github.com/rsemu/rsemu/issues/238) (the crystal as
+  `param hse-hz`), [rsemu#239](https://github.com/rsemu/rsemu/issues/239)
+  (the nPM1300) and [rsemu#240](https://github.com/rsemu/rsemu/issues/240)
+  (SYSCFG and GPIOJ), in 0.0.33: the ten crystal edits are one `hse-hz`
+  edit, the SYSCFG/GPIOJ stand-ins are gone, the PMIC is rsemu's;
+  open (filed 2026-12-13): [rsemu#247](https://github.com/rsemu/rsemu/issues/247)
+  (I2C5 and I2C6 not mapped; stop-gap in the board file),
+  [rsemu#248](https://github.com/rsemu/rsemu/issues/248) (the ST7701S DSI
+  panel), [rsemu#249](https://github.com/rsemu/rsemu/issues/249) (the
+  DRV2624/2625 haptic driver),
+  [rsemu#250](https://github.com/rsemu/rsemu/issues/250) (the STWLC32
+  wireless-power receiver).
 - Safe 5 and Safe 3 rev. B: rsemu#147 (ST7789 `COLMOD`), #148 (HASH under
   DMA) and #149's U5 I2C, SPI, OTG_FS, GPDMA requests, TAMP and SAES are in
   0.0.27; #151 (ST7789 glass polarity), #155 (OPTIGA HMAC authorization)
@@ -1944,16 +1949,20 @@ everything, above.
   whether the boardloader leaves SysTick running (bootloader 2.1.4 needs
   it, *Safe 3 rev. A, Boot*) and sends the panel the same 25 bytes as the
   firmware.
-- Safe 7 MCU part (STM32U5G9-class [?]), display resolution and panel,
-  BLE part (an nRF52-class part running a Zephyr image [?]) and its link,
-  the TROPIC01's and OPTIGA's buses and pins; what the boardloader leaves;
-  the board-capabilities block's place (`0x0C00BF00` [?]); the `TRZQ`
-  header's fields at +0x20 and +0x28. The HSE (32 MHz, inferred from the
-  PLL set-up and the 160 MHz SysTick [?]); whether the boardloader sets
-  up the RTC clock or the backup domain keeps it from the factory; which
-  parts sit on I2C2-I2C5 and which buses carry the display, touch, BLE,
-  OPTIGA and TROPIC01; whether PE5 is the side button. Everything past
-  the PMIC (rsemu#239).
+- Safe 7 MCU part (STM32U5G9-class [?]); the panel's controller
+  (ST7701S-class from its init sequence [?]) and the touch controller's
+  part and interrupt pin; the haptic driver (DRV2624/2625-class [?]) and
+  the part at 0x61 on I2C2 (the STWLC32 [?]); the BLE part (an nRF52-class
+  part running a Zephyr image [?]) and its link (USART3 with RTS/CTS and
+  SPI1 as a slave, seen; which pins, and which is which, not); the OPTIGA's
+  reset pin and the TROPIC01's GPO; what the boardloader leaves (the RTC
+  clock, and `NSACR` = 0xC00, which the firmware needs, *On rsemu
+  0.0.33*); the board-capabilities block's place (`0x0C00BF00` [?]); the
+  `TRZQ` header's fields at +0x20 and +0x28; the HSE (32 MHz, inferred
+  from the PLL set-up and the 160 MHz SysTick [?]); the battery state a
+  real device reports; whether PE5 is the side button; how a factory
+  pairs the TROPIC01 (its pairing keys) and what it writes into the
+  secret area.
 - Safe 5 and Safe 3 rev. B: that the boardloader leaves SysTick running
   at 1 ms (the Safe 5's bootloader 2.1.9 and the rev. B's 2.1.8 wait on
   it; 2.1.6, 2.1.8 and 2.1.9 hold no SysTick
@@ -2132,6 +2141,106 @@ whatever the bootloader asks for on its way to a screen: the haptic
 driver and the STWLC32 wireless-charging receiver (both named in its
 error strings), the BLE part (an nRF52-class part [?] answering a status
 query), the display (LTDC + DSI, panel not identified [?]) and touch.
+
+### On rsemu 0.0.33 (2026-12-13)
+
+rsemu 0.0.33 releases #238 (the crystal is `param hse-hz`), #239 (the
+nPM1300), #240 (SYSCFG and GPIOJ) and #242. The board takes them all: the
+ten crystal edits are one `hse-hz` = 32 MHz edit, the SYSCFG/GPIOJ
+stand-ins are gone, and the PMIC is rsemu's `nordic.npm1300` on I2C1 at
+0x6B (a charged cell, 3.9 V [?], and VBUS present: the emulator is a device
+on a USB cable). Catalog status **Boots**. What runs now (bootloader
+2.1.16 with 2.13.1, and direct boot of 2.13.1 and 2.11.1, the same past the
+bootloader):
+
+1. **The bootloader passes its power check** and hands over to the
+   firmware after about 1 s (`VTOR` 0x0C022000, then the secure monitor's
+   0x0C05EC00); it draws nothing on the way, as the other models'
+   bootloaders don't on a normal boot.
+2. **The ~150 ms restart loop was the OPTIGA.** The secure monitor offers
+   0x30 on I2C4, about twenty times in 40 ms, and with no answer wipes its
+   RAM and restarts. 0x30 is the OPTIGA Trust M's address; rsemu's
+   `infineon.optiga` on I2C4 answers, and the monitor opens its
+   application (`OpenApplication` with the `GenAuthAppl` AID, answered
+   `00 00 00 00`).
+3. **The TROPIC01 on SPI2.** Next the monitor sends `AA` and `01 02 02 00
+   2B 98` on SPI2: a Get_Response and a Get_Info_Req for the CHIP_ID, the
+   TROPIC01's L1/L2 framing (datasheet Rev. A.11 §7.3). Its chip select is
+   **PI0** driven as a GPIO output (`GPIOI_MODER` pin 0 = 01, idle high;
+   `SPI2_CFG2` = 0x20400000, `SSOE` set but NSS not routed), held low
+   across a Get_Response's status byte and the frame it reads in a second
+   transfer, so SPI2 is `link = "wired"` and PI0 the part's `cs` (on the
+   transactional link the part saw each transfer as a frame and answered
+   `FF`s). rsemu's `tropic.tropic01` answers; its pairing keys are its
+   defaults (blank) [?], which the firmware has not got to yet.
+4. **The Non-secure FPU: the ~280 ms loop after it.** The monitor then
+   starts the Non-secure firmware (`VTOR` 0x08096000), whose first FP
+   instruction took a `NOCP` UsageFault (UFSR bit 19 in the Non-secure
+   `CFSR`), and the monitor wiped its RAM and restarted. From the image's
+   code: the monitor writes the Non-secure `CPACR` through its alias
+   (0xE002ED88, `|= 0xF00000`) first thing at reset (0x0C073574) and sets
+   `NSACR.CP10/CP11` only later, in its main (0x0C06D73A); the Non-secure
+   reset handler (0x080B4AA8) never writes `CPACR`. While `NSACR.CP10` is
+   clear the Non-secure `CPACR.CP10` is RAZ/WI (Armv8-M ARM, `CPACR`), so
+   the early write is lost. On the device the firmware runs, so a stage
+   before it must leave `NSACR` set: the boardloader stand-in now does
+   (`t3w1::HANDOFF`, [?]).
+5. **I2C5.** 1.4 s in, the Non-secure side touched 0x40009800 and
+   bus-faulted: I2C5, which the U5G9 has and rsemu's machine does not map.
+   Filed as [rsemu#247](https://github.com/rsemu/rsemu/issues/247) (I2C5
+   and I2C6: base, IRQs 127-130, RCC `APB1ENR2` bits 6/7, from ST's CMSIS
+   `stm32u5g9xx.h`); the board maps two `st.i2c-v2` there (stop-gap).
+6. **What the Non-secure side looks for**, by bus (`WLTEMU_I2C`, with the
+   address answered by a stand-in that prints what it is told):
+
+   | bus | address | traffic | part |
+   |---|---|---|---|
+   | I2C1 | 0x6B | the PMIC driver's reads and writes, under interrupts | nPM1300 (rsemu) |
+   | I2C2 | 0x61 | 16-bit register addresses: reads of 0x0092-0x009C (2 bytes each) and 0x008C, a write of 0x0090 = 01, polled | the STWLC32 wireless-charging receiver [?] (the bootloader names it); not modelled, [rsemu#250](https://github.com/rsemu/rsemu/issues/250) |
+   | I2C3 | 0x5A | reads 0x00, writes 0x08, 0x1F, 0x20, 0x23, 0x27-0x29, then a waveform through 0xFD/0xFE/0xFF | a TI DRV2624/DRV2625-class haptic driver [?] (its RAM interface); not modelled, [rsemu#249](https://github.com/rsemu/rsemu/issues/249) |
+   | I2C5 | 0x38 | reads 0x00, writes 0xA4 = 01, 0x80 = 40, 0x86 = 01, 0x87 = 0A | a FocalTech-class touch controller [?]; rsemu's `focaltech.ft6x06` stands in on the 380 × 520 glass, its interrupt line not found [?] |
+
+   The firmware takes the NACKs from 0x61 and 0x5A and goes on.
+7. **The display.** The firmware programs the LTDC for 380 × 520 (layer 1
+   at the GFXMMU's first virtual buffer, 0x24000000, 32-bit pixels,
+   `L1CFBLR` = 0x0C0005F3, `L1CFBLNR` = 0x208; Trezor's published 380 ×
+   520), so the machine's `lcd-width`/`lcd-height` are edited to that, and
+   sends its DSI panel this init sequence (logged with `WLTEMU_DSI=1` and a
+   bring-up board naming an `orise.otm8009a` as the panel):
+   `FF 77 01 00 00 13`, `EF 08`, `FF 77 01 00 00 10`, `C0 40 00`, `C1 0D
+   02`, `C2 37 06`, `CC 18`, gamma `B0`/`B1`, `FF 77 01 00 00 11`, the BK1
+   registers `B0`-`D0`, the GIP block `E0`-`EF`, `35 00`, `11`, `29`, then
+   video mode. The Command2 bank selects (`FF 77 01 00 00 1x`) are Sitronix
+   **ST7701S**'s, and `LNESET` (`C0 40`) gives (0x40 + 1) × 8 = 520 lines:
+   an ST7701S-class controller [?] (black-box: no teardown photo or FCC
+   internal photo of the Safe 7 was found, 2026-12-13). It reads no ID.
+   rsemu has no ST7701S
+   ([rsemu#248](https://github.com/rsemu/rsemu/issues/248)); the board names
+   no panel and the picture is the LTDC's own scan-out, which is what a
+   video-mode panel shows.
+8. **Where it stops: the BLE co-processor.** From about 1.7 s on, the
+   Non-secure side sits in a kernel call waiting for a reply (a state
+   machine with a 0x203-byte buffer and a timeout, 0x080967BC), with
+   USART3 at 1 Mbaud (`BRR` = 0xA0 at 160 MHz) with RTS/CTS (`CR3` =
+   0x301) and SPI1 enabled as a **slave** (`SPI1_CFG2.MASTER` clear): the
+   nRF52-class BLE part's link [?], not modelled. The frame buffer stays
+   zero (the screen black) through 40 s and USB stays off. Running the
+   radio's own image (the firmware carries a Zephyr build) on rsemu's
+   `nrf52840` machine beside the U5, or a protocol-level stand-in named as
+   such, is the next step.
+
+So the restart loops are gone and the firmware gets as far as its display
+set-up; no screen, no scenario yet.
+
+The bring-up aids added on the way (native builds; `super::tap` and
+`board.rs`): `WLTEMU_I2C=<bus>[:<hex>],...` prints every address offered on
+a bus and answers `<hex>` as a part that takes every byte and reads zero,
+printing each transfer; `WLTEMU_SPI` now prints the part's answers too;
+`WLTEMU_DSI=1` prints the packets an `orise.otm8009a` panel is sent;
+`WLTEMU_STEP` also stops when a fault handler is entered (a fault taken in
+the other Security state sets the other bank's `CFSR`) and prints both
+banks' `CFSR`, `SFSR` and the stacked frame; `WLTEMU_EXC` adds `CPACR`
+(both banks), `NSACR` and both banks' `CFSR`.
 
 ## Wire protocol
 

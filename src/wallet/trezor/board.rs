@@ -162,7 +162,30 @@ impl Board {
         for (name, bytes) in spec.media {
             options.realize.media.insert(name, bytes);
         }
-        capture::install(&mut options).map_err(rs)?;
+        // WLTEMU_DSI=1: an `orise.otm8009a` a board file names as its DSI
+        // panel prints every packet it is sent (a bring-up trace).
+        #[cfg(feature = "std")]
+        let dsi_log = std::env::var_os("WLTEMU_DSI").is_some();
+        #[cfg(not(feature = "std"))]
+        let dsi_log = false;
+        if dsi_log {
+            #[cfg(feature = "std")]
+            {
+                let classes: Vec<_> = capture::classes()
+                    .into_iter()
+                    .map(|c| match c.name {
+                        "orise.otm8009a" => rsemu::dev::lcd::panel::PanelClass {
+                            name: c.name,
+                            construct: tap::DsiLog::built,
+                        },
+                        _ => c,
+                    })
+                    .collect();
+                capture::install_classes(&mut options, &classes).map_err(rs)?;
+            }
+        } else {
+            capture::install(&mut options).map_err(rs)?;
+        }
         if let Some(bus) = tapped {
             i2c_buses::open(&options.realize.hosts, bus)
                 .and_then(|b| b.attach(Arc::new(tap::OptigaTap::new(Arc::clone(&optiga), print))))
@@ -190,6 +213,22 @@ impl Board {
             i2c_buses::open(&options.realize.hosts, bus)
                 .and_then(|b| b.attach(Arc::new(tap::OptigaTap::labelled(part, true, "touch"))))
                 .map_err(rs)?;
+        }
+
+        // WLTEMU_I2C=<bus>[:<hex>],...: print every address offered on
+        // those buses, and answer <hex> as a stand-in that prints what it is
+        // told (a bring-up trace of what the firmware looks for).
+        #[cfg(feature = "std")]
+        if let Ok(list) = std::env::var("WLTEMU_I2C") {
+            for item in list.split(',').filter(|n| !n.is_empty()) {
+                let (name, answer) = match item.split_once(':') {
+                    Some((n, a)) => (n, u8::from_str_radix(a, 16).ok()),
+                    None => (item, None),
+                };
+                i2c_buses::open(&options.realize.hosts, name)
+                    .and_then(|b| b.attach(Arc::new(tap::I2cProbes::new(name, answer))))
+                    .map_err(rs)?;
+            }
         }
 
         let machine = rsemu::machine::build(spec.name, &source, &registry, &options).map_err(rs)?;
@@ -327,7 +366,10 @@ impl Board {
                 if let Err(e) = self.machine.run_for(GlobalTime::from_nanos(1)) {
                     return Some(Err(rs(e)));
                 }
-                continue;
+                // The core may have woken and faulted in that nanosecond.
+                if !(3..=7).contains(&(self.cpu.xpsr() & 0x1ff)) {
+                    continue;
+                }
             }
             let c = &self.cpu;
             let sp = c.reg(13);
@@ -343,7 +385,10 @@ impl Board {
             c.step();
             let (cfsr, hfsr) = c.with_sys(|sys| (sys.cfsr, sys.hfsr));
             let reached = stop_pc.is_some_and(|a| c.pc() & !1 == a & !1);
-            if cfsr | hfsr != 0 || reached {
+            // Or a fault handler entered (IPSR 3-7): a fault taken in the
+            // other Security state sets the other bank's CFSR, or SFSR.
+            let entered = (3..=7).contains(&(c.xpsr() & 0x1ff));
+            if cfsr | hfsr != 0 || entered || reached {
                 std::eprintln!(
                     "WLTEMU_STEP: the last instructions before the {}:",
                     if reached { "stop address" } else { "fault" }
@@ -351,6 +396,18 @@ impl Board {
                 for l in &ring {
                     std::eprintln!("  {l}");
                 }
+                // Both banks' fault status, SFSR, and the frame the
+                // exception stacked (its PC at +24, xPSR at +28).
+                let (cfsr, other, hfsr, sfsr, sfar) =
+                    c.with_sys(|sys| (sys.cfsr, sys.bank.cfsr, sys.hfsr, sys.sfsr, sys.sfar));
+                let sp = c.reg(13);
+                let frame: alloc::vec::Vec<u32> = (0..8)
+                    .map(|i| self.peek32(sp + 4 * i).unwrap_or(0))
+                    .collect();
+                std::eprintln!(
+                    "cfsr={cfsr:#x} (other bank {other:#x}) hfsr={hfsr:#x} sfsr={sfsr:#x} sfar={sfar:#x} lr={:#x} frame={frame:08x?}",
+                    c.reg(14)
+                );
                 std::eprintln!("then {}", self.diag());
                 std::process::exit(3);
             }
@@ -535,6 +592,20 @@ impl Board {
             // debug read path), and r0-r7.
             let (csr, rvr) = self.cpu.with_sys(|sys| (sys.syst_csr, sys.syst_rvr));
             s += &alloc::format!(" syst={csr:#x}/{rvr} primask={}", self.cpu.regs().primask);
+            // The coprocessor access of both states: CPACR (live bank, then
+            // the other), NSACR, and both banks' CFSR.
+            let (cpacr, cpacr_other, nsacr, cfsr, cfsr_other) = self.cpu.with_sys(|sys| {
+                (
+                    sys.cpacr,
+                    sys.bank.cpacr,
+                    sys.nsacr,
+                    sys.cfsr,
+                    sys.bank.cfsr,
+                )
+            });
+            s += &alloc::format!(
+                " cpacr={cpacr:#x}/{cpacr_other:#x} nsacr={nsacr:#x} cfsr={cfsr:#x}/{cfsr_other:#x}"
+            );
             s += &alloc::format!(
                 " r0-r7={:08x} {:08x} {:08x} {:08x} {:08x} {:08x} {:08x} {:08x}",
                 self.cpu.reg(0),

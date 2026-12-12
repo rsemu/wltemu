@@ -2,27 +2,33 @@
   #
   # Spliced into rsemu's `stm32u5g9-tz` machine (the STM32U5G9 with
   # TrustZone enabled, rsemu#229) by src/board, with the edits in
-  # src/wallet/trezor/t3w1.rs (SECBOOTADD0, the 32 MHz HSE). Every name not
+  # src/wallet/trezor/t3w1.rs (SECBOOTADD0, `hse-hz` = 32 MHz). Every name not
   # declared here is the MCU file's.
   #
-  # Sources: black-box observation of the published bootloader 2.1.16
-  # running here (the registers it leaves programmed, read with
-  # WLTEMU_PEEK), and its machine code read as data (the I2C bus table, the
-  # pins it reads; docs/wallets/trezor.md, *Safe 7*); ST RM0456 Rev 7 for
-  # the memory map. The Trezor source is GPL-3.0 and is not read.
+  # Sources: black-box observation of the published bootloader 2.1.16 and
+  # firmware 2.13.1 running here (the registers they leave programmed, read
+  # with WLTEMU_PEEK; the addresses they offer on each bus, WLTEMU_I2C; the
+  # packets on SPI2 and DSI, WLTEMU_SPI / WLTEMU_DSI), and their machine
+  # code read as data (the I2C bus table, the pins they read;
+  # docs/wallets/trezor.md, *Safe 7*); ST RM0456 Rev 7 for the memory map.
+  # The Trezor source is GPL-3.0 and is not read.
   #
-  # What the bootloader's I2C bus table holds (from the image's code; which
-  # part sits on which bus is known only for the PMIC):
+  # The bootloader's I2C bus table (from the image's code), and what the
+  # firmware was seen to look for on each bus:
   #
   #   bus 0: I2C1, SCL PG14 / SDA PG13 [?], AF4: the nPM1300 PMIC at 0x6B
-  #          (its interrupt on PH13 [?]); not modelled (rsemu#239)
-  #   bus 1: I2C2 on PF0/PF1 [?]   bus 2: I2C3 on PC0/PC1 [?]
-  #   bus 3: I2C4 on PD12/PD13 [?] bus 4: I2C5 on PD0/PD1 [?]
+  #          (its interrupt on PH13 [?]), below
+  #   bus 1: I2C2 on PF0/PF1 [?]: 0x61, the STWLC32 wireless-charging
+  #          receiver [?] (not modelled, rsemu#250)
+  #   bus 2: I2C3 on PC0/PC1 [?]: 0x5A, a DRV2624/2625-class haptic driver
+  #          [?] (not modelled, rsemu#249)
+  #   bus 3: I2C4 on PD12/PD13 [?]: 0x30, the OPTIGA Trust M, below
+  #   bus 4: I2C5 on PD0/PD1 [?]: 0x38, the touch controller, below
   #
-  # Not wired yet: the PMIC (above), the display (LTDC + DSI, a panel not
-  # identified [?]), the touch controller, the OPTIGA and TROPIC01 buses,
-  # the BLE co-processor, the STWLC32 wireless-charging receiver and the
-  # haptic driver (the bootloader names all three in its error strings).
+  # Not wired yet: the DSI panel (an ST7701S-class controller from its init
+  # sequence, rsemu#248; the picture is the LTDC's scan-out), the BLE
+  # co-processor (USART3 at 1 Mbaud with RTS/CTS and SPI1 as a slave [?]),
+  # the haptic driver and the STWLC32 (above), NFC.
 
   # -- the power button: a switch to ground [?] on PE5 ------------------------
   #
@@ -41,19 +47,83 @@
   wire gnd          -> buttons.row0
   wire buttons.col0 -> gpioe.in5 { pull = "up" }
 
-  # -- STOP-GAPS (rsemu#240): MCU blocks the U5G9 machine does not map ------
+  # -- STOP-GAP (rsemu#247): I2C5 and I2C6, which the U5G9 machine lacks ----
   #
-  # Firmware 2.11.1's secure monitor (direct boot) writes SYSCFG_SECCFGR
-  # (RM0456 Rev 7 §15) and GPIOJ_SECCFGR first thing, and bus-faults on
-  # both. GPIOJ is the same `st.gpio` as ports A-I, clocked by
-  # RCC_AHB2ENR1.GPIOJEN (bit 9). SYSCFG is plain RAM: its latches hold
-  # what is written, and the compensation cell's ready flags (CCCSR) never
-  # rise.
-  object gpioj "st.gpio" { variant = "u5", moder-reset = 0xffffffff }
-  map mem 0x42022400 size 0x34 = gpioj
-  map mem 0x52022400 size 0x34 = gpioj
-  wire rcc.ahb2en9  -> gpioj.enable
-  wire rcc.ahb2rst9 -> gpioj.reset
-  object syscfgx "ram" { size = 1K }
-  map mem 0x46000400 size 1K = syscfgx
-  map mem 0x56000400 size 1K = syscfgx
+  # The firmware's Non-secure side (2.13.1) touches I2C5 (0x40009800) 1.4 s
+  # in and bus-faults without it. The same I2C v2 block as I2C1-I2C4 (RM0456
+  # Rev 7 §65); base, IRQs and RCC bits from ST's CMSIS stm32u5g9xx.h
+  # (v1.4.3): I2C5 at APB1 + 0x9800, ER/EV IRQ 127/128, APB1ENR2/APB1RSTR2
+  # bit 6; I2C6 at + 0x9C00, IRQ 129/130, bit 7. Mapped straight, not behind
+  # GTZC1 (TZSC1_SECCFGR1 bits 22/23); no DMA requests.
+  object i2c5 "st.i2c-v2" { clock = pclk1, variant = "u5", link = "transactional", bus = "i2c5" }
+  object i2c6 "st.i2c-v2" { clock = pclk1, variant = "u5", link = "transactional", bus = "i2c6" }
+  map mem 0x40009800 size 0x30 = i2c5
+  map mem 0x50009800 size 0x30 = i2c5
+  map mem 0x40009c00 size 0x30 = i2c6
+  map mem 0x50009c00 size 0x30 = i2c6
+  wire i2c5.er        -> cpu.irq127
+  wire i2c5.ev        -> cpu.irq128
+  wire i2c6.er        -> cpu.irq129
+  wire i2c6.ev        -> cpu.irq130
+  wire rcc.apb1enb6   -> i2c5.enable
+  wire rcc.apb1rstb6  -> i2c5.reset
+  wire rcc.apb1enb7   -> i2c6.enable
+  wire rcc.apb1rstb7  -> i2c6.reset
+
+  # -- the nPM1300 PMIC on I2C1 at 0x6B ---------------------------------------
+  #
+  # From the image's code: the bootloader's power manager talks to 0x6B on
+  # bus 0 (I2C1) first thing, and its error strings name the "npm1300". A
+  # single-cell PMIC (Nordic nPM1300 PS v1.3): rsemu's model (rsemu#239).
+  # The battery is given, not simulated: a charged cell [?] and VBUS present,
+  # the emulator being a device on a USB cable.
+  object pmic "nordic.npm1300" {
+    bus        = "i2c1"
+    battery-mv = 3900
+    vbus       = true
+    clock      = hse * 1000000 / hse-hz
+    clock-hz   = 1000000
+  }
+
+  # -- the OPTIGA Trust M on I2C4 at 0x30 -------------------------------------
+  #
+  # Black-box: the firmware's secure monitor (2.13.1, direct boot) offers
+  # 0x30, the OPTIGA Trust M's default address (Infineon OPTIGA Trust M
+  # datasheet, I2C interface), on I2C4 and nothing else, about twenty times
+  # in 40 ms before it gives up and restarts. rsemu's model, its secrets
+  # from the machine seed, as on the Safe 5.
+  object optiga "infineon.optiga" { bus = "i2c4", seed = seed }
+
+  # -- the touch controller on I2C5 at 0x38 ----------------------------------
+  #
+  # Black-box: the firmware's Non-secure side (2.13.1) reads register 0x00
+  # at 0x38 on I2C5, then writes 0xA4 = 01, 0x80 = 40, 0x86 = 01 and
+  # 0x87 = 0A: FocalTech's register set (G_MODE, TH_GROUP, CTRL,
+  # TIME_ENTER_MONITOR), at FocalTech's address. The part itself is not
+  # identified [?]; rsemu's FT6x06-class model stands in, on the glass's
+  # 380 x 520. Its interrupt line is not found yet [?] (not wired).
+  object tp "focaltech.ft6x06" {
+    clock    = hse * 1000000 / hse-hz
+    clock-hz = 1000000
+    bus      = "i2c5"
+    touch    = "touch"
+    width    = 380
+    height   = 520
+  }
+
+  # -- the TROPIC01 on SPI2 ---------------------------------------------------
+  #
+  # Black-box: the firmware's secure monitor (2.13.1, direct boot), once the
+  # OPTIGA is open, sends `AA` and then `01 02 02 00 2B 98` on SPI2: a
+  # Get_Response and a Get_Info_Req for the CHIP_ID (TROPIC01 datasheet
+  # Rev. A.11 §7.3, ODU_TR01 User API Table 1), the TROPIC01's L1/L2 framing.
+  # It drives the chip select from PI0 as a GPIO output (`GPIOI_MODER` pin 0
+  # = 01, idle high), not the SPI's NSS, and keeps it low across a
+  # Get_Response's status byte and the rest of the frame, which it reads in
+  # a second transfer: so the link is `wired` and PI0 is the part's `cs`.
+  replace object spi2 "stm32.spi-h7" { clock = pclk1, variant = "u5", fifo = 16, link = "wired" }
+  object tropic01 "tropic.tropic01" { seed = seed }
+  wire spi2.sck      -> tropic01.sck
+  wire spi2.mosi     -> tropic01.mosi
+  wire tropic01.miso -> spi2.miso
+  wire gpioi.p0      -> tropic01.cs { pull = "up" }
