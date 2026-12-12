@@ -131,7 +131,8 @@ lost); the Model One's templates (`trezor-t1b1.glyphs`) read most of the
 Classic's 5 x 7 face unchanged, and the PIN wheel's check mark, which
 3.12.0 never needed read (its wheel lands on it), is in it now.
 **Re-run on rsemu 0.0.31** (2026-12-10, the same command, the prefix
-cache filled as it went): **60 of 60** in 1274 s.
+cache filled as it went): **60 of 60** in 1274 s. **Re-run on rsemu
+0.0.33** (2026-12-13, the same command): **60 of 60** in 1322 s.
 
 | release | onboarding | restore | passphrase | sign-btc | sign-message |
 |---|---|---|---|---|---|
@@ -244,7 +245,9 @@ N = 240, P = 2 from HSE (`RCC_PLLCFGR` = 0x05403C19) for 120 MHz, and
 RM0090 §7.3.2 wants 1-2 MHz at the VCO input, which M = 25 gives only from
 a 25 MHz HSE. rsemu's `stm32f427` has the Discovery board's 8 MHz, which ran
 the 1S at 38.4 MHz once rsemu 0.0.28's clock tree followed RCC (its 500 ms
-waits took 3 s); the board sets the crystal to 25 MHz. The Classic programs
+waits took 3 s); the board sets the crystal to 25 MHz, since rsemu 0.0.33 as
+the MCU file's one parameter `hse-hz` (rsemu#238; before it, edits of the
+flash and RCC objects). The Classic programs
 M = 8 for 120 MHz: an 8 MHz crystal, as rsemu's `stm32f205` has.
 
 ## Boot chains, and what each board does
@@ -548,7 +551,8 @@ On rsemu 0.0.32 (2026-12-10) the six scenarios of `scenarios/onekey-pro/`
 pass, **6 of 6** (`wltemu matrix --versions 4.21.0 --jobs 2`, 657 s, the
 prefix cache filled as it went); 0.0.31 passed them too. The seventh,
 `wallpaper.wlt` (below), passes on 0.0.32 (80 s virtual, 7.3 min with
-the restore from power-on).
+the restore from power-on). On rsemu 0.0.33 (2026-12-13) all seven pass
+in one matrix (`--versions 4.21.0 --jobs 2`, 670 s).
 
 **Pro: onboarding** (`scenarios/onekey-pro/onboarding.wlt`, 2026-12-09):
 English, "Set a PIN" (1234 twice: `E5 00 01` in the master SE), the
@@ -1047,6 +1051,11 @@ first screen as before.
 JPEG codec works on this release (rsemu#234, #235), and nothing changed
 for the Touch: its wallpapers are PNGs (*Touch: MDMA and JPEG*).
 
+**Re-run on rsemu 0.0.33** (2026-12-13, the same single matrix, 114
+minutes on a loaded shared host, 5.5 GB resident at `--jobs 3`): **84 of
+84** on 4.0.0 - 4.12.0; 3.4.0 stops at its first screen as before (its
+glyphs, unread, now read as `�`).
+
 Host time per run (the prefix states cached as the matrix goes): the
 factory flow and first screen 2.6 minutes, onboarding 3.1 and restore 3.7
 from `touch-language`, sign-btc 30 s, sign-message 16-19 s, passphrase
@@ -1479,7 +1488,9 @@ releases, 3.14.0 and 3.10.0-3.10.2 from their assets with the SE app
 appended (below), and **100 of 100** pass, 2125 s of wall time on a loaded
 machine. 3.10.x run unverified (no digest; byte-identical to OneKey's
 update host's copies). **Re-run on rsemu 0.0.31** (2026-12-10, the same
-command): **100 of 100** again, in 1598 s.
+command): **100 of 100** again, in 1598 s. **Re-run on rsemu 0.0.33**
+(2026-12-13, the same command, the crystal now `param hse-hz`): **100 of
+100**, in 1674 s.
 
 | release | build | onboarding | restore | passphrase | sign-btc | sign-message |
 |---|---|---|---|---|---|---|

@@ -39,7 +39,8 @@ is taken where it shows. On rsemu 0.0.30 (2026-12-10): 100 of 100 on
 twenty images, 2125 s: 3.14.0, whose bare file is one byte short, and
 3.10.0-3.10.2, published only so, load from their assets with the SE app
 appended, which the listing offers in their place (docs/wallets/onekey.md,
-*Classic 1S: the SE protocol*).
+*Classic 1S: the SE protocol*). On rsemu 0.0.33 (2026-12-13), with the
+25 MHz crystal as the MCU's `hse-hz` parameter: 100 of 100 again.
 
 ```sh
 wltemu matrix --model onekey-classic1s --versions all --jobs 3 \
