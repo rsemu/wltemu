@@ -66,8 +66,8 @@ wltemu matrix --model onekey-classic --jobs 3 \
    against a SHA-256 pinned in wltemu. Never commit images.
 3. The glyph font `onekey-classic.glyphs`, learned from emulator renders of
    the vendor's font, so not in the repository: beside the scenarios or in
-   `~/.local/share/wltemu/glyphs/`. A screen with an unknown glyph reads `?`
-   there; teach it from the scenario's `final.png` (or a `png` it saved):
+   `~/.local/share/wltemu/glyphs/`. A screen with an unknown glyph reads it as
+   `�` (U+FFFD) there; teach it from the scenario's `final.png` (or a `png` it saved):
 
    ```sh
    FONT=~/.local/share/wltemu/glyphs/onekey-classic.glyphs

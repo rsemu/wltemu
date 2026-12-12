@@ -305,7 +305,7 @@ cyan text on the grey status bar and card panel (the fingerprint there:
 cyan's luminance is within a quarter of the grey's, so the reader's
 binarisation sees no ink); the fingerprint is read where Krux draws it on
 black (the words screen, the passphrase screen). The menu dividers read as
-dashes or `?`, which `~` matches ignore.
+dashes or as unknown glyphs (`�`, U+FFFD), which `~` matches ignore.
 
 ## Open questions
 
