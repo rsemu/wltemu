@@ -1402,6 +1402,10 @@ prefix cache for the new build, 2937 s): **90 of 90** in one matrix run,
 2.8.3 – 2.8.9 booting straight on the 2.1.8 they carry (*Firmware that
 installs its own bootloader*), every other release as before.
 
+**Re-run on rsemu 0.0.33** (2026-12-13, its clock-tree change, `--versions
+all --jobs 3`, the prefix cache on, 2905 s): **90 of 90** in one matrix
+run.
+
 Safe 5: 50 of the 50 runnable runs pass (1897 s of wall time); the
 2.8.9 – 2.10.0 rows are of 2026-12-09 (rsemu 0.0.29, `--jobs 3`, the
 prefix cache on: 25 of 25, 2.8.10 – 2.10.0 in 723 s of wall time), once
