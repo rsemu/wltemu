@@ -170,7 +170,8 @@ pub const TREZOR_UNPUBLISHED_BOOTLOADERS: &[(&str, &str)] = &[
 /// device that runs them is on the 2.1.6 they carry. The Safe 3 rev. B's
 /// first releases, 2.8.3 – 2.8.9, carry one and the same 2.1.8, which each
 /// writes at its first start: a device that runs one of them is on it,
-/// whatever its factory wrote before. The web page keeps a copy of this
+/// whatever its factory wrote before. The Safe 7's 2.12.0 – 2.13.1 name
+/// 2.1.17, which 2.13.1 carries as it is (not compressed). The web page keeps a copy of this
 /// list (`web/src/firmware/index.js`; `tests/trezor_web_lists.rs` fails
 /// when the two differ).
 pub const TREZOR_DERIVED_BOOTLOADERS: &[DerivedBootloader] = &[
@@ -202,6 +203,14 @@ pub const TREZOR_DERIVED_BOOTLOADERS: &[DerivedBootloader] = &[
         slug: "t3b1",
         version: "2.1.8",
         installer: "2.8.3",
+        on: "",
+    },
+    // The Safe 7's 2.1.17, which 2.12.0 – 2.13.1 name: 2.13.1 carries it
+    // verbatim, a `TRZQ` image (docs/wallets/trezor.md, *Safe 7*).
+    DerivedBootloader {
+        slug: "t3w1",
+        version: "2.1.17",
+        installer: "2.13.1",
         on: "",
     },
 ];
@@ -987,9 +996,9 @@ mod tests {
             trezor_releases("t2b1", &m5)[1].note(),
             "bootloader 2.1.10 (as 2.8.10 names; 2.1.8 is not published)"
         );
-        // The Safe 7: 2.1.17 (2.12.0 on) borrows 2.11.1's 2.1.16; 2.1.14 and
-        // 2.1.15 (2.9.3 – 2.10.0) have no earlier release naming a published
-        // one, so they borrow 2.11.0's.
+        // The Safe 7: 2.1.17 (2.12.0 on) is the one 2.13.1 carries, made by
+        // wltemu; 2.1.14 and 2.1.15 (2.9.3 – 2.10.0) have no earlier release
+        // naming a published one, so they borrow 2.11.0's.
         let m4 = crate::json::parse(
             br#"[{"version":[2,13,1],"bootloader_version":[2,1,17],"url":"a"},
                  {"version":[2,11,1],"bootloader_version":[2,1,16],"url":"b"},
@@ -1001,7 +1010,7 @@ mod tests {
         let r4 = trezor_releases("t3w1", &m4);
         assert_eq!(
             r4[0].note(),
-            "bootloader 2.1.16 (as 2.11.1 names; 2.1.17 is not published)"
+            "bootloader 2.1.17 (not published; installed by wltemu)"
         );
         assert_eq!(
             r4[4].note(),

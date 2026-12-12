@@ -35,10 +35,11 @@
 //! firmware carries, run beside it on its own machine ([`super::ble`]),
 //! over SPI1 (a slave, [`super::spi_slave`], a stop-gap) and five GPIOs,
 //! its bootloader a protocol-level stand-in on USART3. They exchange
-//! version, hash and state; 0.4 s later the Non-secure firmware asks its
-//! monitor for a reboot (boot command `0xA5C3D4E2`), every start, and draws
-//! nothing: the screen stays black (the frame buffer stays zero) and USB
-//! stays off. The earlier loops are gone:
+//! version, hash and state; then the firmware stops on "Bluetooth
+//! authentication failed" (on 2.1.16, 2.13.1 asks its monitor for a plain
+//! reboot instead), and bootloader 2.1.17, the one 2.13.1 carries
+//! ([`carried_bootloader`]), draws its red error screen. USB stays off.
+//! The earlier loops are gone:
 //! the ~150 ms restart loop was the monitor giving up on the OPTIGA (not on
 //! I2C4 then), and the ~280 ms one after it a `NOCP` fault, the Non-secure
 //! FPU left off (see [`HANDOFF`]).
@@ -202,6 +203,35 @@ pub fn bootloader(bytes: &[u8]) -> Option<(u32, [u8; 3])> {
     let hdr = u32::from_le_bytes(bytes.get(0x1c..0x20)?.try_into().ok()?);
     let v = bytes.get(12..15)?;
     ((hdr as usize) < bytes.len()).then_some((hdr, [v[0], v[1], v[2]]))
+}
+
+/// The bootloader a Safe 7 firmware image carries, as it is: a `TRZQ`
+/// image with the model's tag ([`bootloader`]), its length its header's
+/// (+0x1C) plus its code's (+0x24). 2.11.1 carries the published 2.1.16
+/// byte for byte (at `0x1E9050`), 2.13.1 the unpublished 2.1.17 (at
+/// `0x2024E4`); the magic also occurs in their code as a constant, which
+/// the header check passes over. `None` when there is none.
+pub fn carried_bootloader(image: &[u8]) -> Option<Vec<u8>> {
+    let mut from = 0;
+    while let Some(at) = image
+        .get(from..)?
+        .windows(8)
+        .position(|w| w[..4] == *b"TRZQ" && w[4..] == *TAG)
+    {
+        let at = from + at;
+        let hdr = image.get(at + 0x1c..at + 0x20)?;
+        let code = image.get(at + 0x24..at + 0x28)?;
+        let len = u32::from_le_bytes(hdr.try_into().ok()?) as usize
+            + u32::from_le_bytes(code.try_into().ok()?) as usize;
+        if let Some(b) = image.get(at..at.saturating_add(len))
+            && len <= BOOTLOADER_MAX
+            && bootloader(b).is_some()
+        {
+            return Some(b.to_vec());
+        }
+        from = at + 1;
+    }
+    None
 }
 
 /// Where the first code of a firmware image starts, relative to its vendor

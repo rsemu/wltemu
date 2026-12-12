@@ -623,7 +623,7 @@ pub fn derived_bootloader(
     };
     if d.on.is_empty() {
         eprintln!(
-            "{file}: not published; inflating the one {} {} carries",
+            "{file}: not published; taking the one {} {} carries",
             model.id, d.installer
         );
     } else {

@@ -2383,9 +2383,28 @@ sequence from the top: the "exchange every ~0.9 s" is the reboot loop):
   current bootloader header" (`boot_image.c`, the record `0x7CD945A0`):
   it checks the bootloader it would install, and there is none.
 
-The radio is never started (`RADIO` stays disabled). Nothing is drawn (the
-LTDC frame buffer stays zero) and USB stays off, through 12 s. Run
-2026-12-13 on 2.13.1 (bootloader 2.1.16, and direct boot). Next: what the
+The radio is never started (`RADIO` stays disabled).
+
+**On the bootloader the release carries: the first screen.** 2.13.1
+carries 2.1.17 as it is (a `TRZQ` image at `0x2024E4`, not compressed;
+`t3w1::carried_bootloader`), and `bootloader auto` now takes it, as it
+makes the Safe 5's unpublished ones (`TREZOR_DERIVED_BOOTLOADERS`, kept in
+the firmware cache's `derived/`, never in the repository). On it the
+firmware stops on a fatal error of its own, **"Bluetooth authentication
+failed"** (the error record at `0x30000000`, 2.4 s in), and so does 2.11.1
+on its 2.1.16 (2.3 s). The bootloader then draws its red error screen, the
+first picture the emulated Safe 7 shows: "Failure / Internal error / IA @
+0x0C0337B8 / Please visit trezor.io/rsod / Wait for Trezor restart"
+(2.13.1 on 2.1.17, 3 s in). 0x0C0337B8 is its idle loop; "IA" with
+GTZC1_TZIC_SR3 bit 24 set suggests a TrustZone illegal-access interrupt
+[?] taken there, which part raised it is not established. USB stays off.
+
+So the two next steps: the authentication (the application's strings name
+`prodtest/pairing_secret`, a secret provisioned at the factory into both
+sides [?]; the emulator would mint one per device and put it where each
+side keeps it, once those places are known), and what raises the illegal
+access under bootloader 2.1.17. Run 2026-12-13 on 2.13.1 (bootloaders
+2.1.17 and 2.1.16, and direct boot) and 2.11.1 (2.1.16). Next: what the
 Non-secure firmware requests the reboot for (single-stepping from the
 monitor's SVC back into the Non-secure caller; its BLE driver is around
 `0x080A0B00`-`0x080A1A00`, its "BLE command failed" errors around

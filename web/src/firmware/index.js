@@ -322,6 +322,9 @@ const TREZOR_DERIVED_BOOTLOADERS = {
   t3b1: {
     "2.1.8": { installer: "2.8.3", on: "" },
   },
+  t3w1: {
+    "2.1.17": { installer: "2.13.1", on: "" },
+  },
 };
 
 // Bootloaders a Trezor manifest names that are not published, by model slug
@@ -499,7 +502,7 @@ export async function derivedBootloader(model, d, backend, log = () => {}) {
       : await download(trezorDataFile(under));
     log(`${d.file}: not published; running ${d.installer} on bootloader ${d.on} to install it (once: kept in this browser)`, "info");
   } else {
-    log(`${d.file}: not published; inflating the one ${d.installer} carries (once: kept in this browser)`, "info");
+    log(`${d.file}: not published; taking the one ${d.installer} carries (once: kept in this browser)`, "info");
   }
   const bytes = await backend.deriveBootloader(model.id, d.version, installer, base);
   const sum = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));

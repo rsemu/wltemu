@@ -673,9 +673,10 @@ pub static MODELS: &[Model] = &[
         // The board builds and bootloader 2.1.16 runs through to the
         // firmware (rsemu 0.0.33's nPM1300), whose secure monitor and
         // Non-secure side start and exchange their first messages with the
-        // BLE co-processor's application; then the firmware asks for a
-        // reboot, every start: the screen stays black (docs/wallets/
-        // trezor.md, *Safe 7: the BLE co-processor*).
+        // BLE co-processor's application; then the firmware stops on
+        // "Bluetooth authentication failed" and bootloader 2.1.17 draws its
+        // error screen (docs/wallets/trezor.md, *Safe 7: the BLE
+        // co-processor*).
         status: Status::Boots,
     },
     // ---- OneKey ------------------------------------------------------------

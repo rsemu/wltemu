@@ -692,6 +692,21 @@ pub fn derived_bootloader(
     installer: &[u8],
     base: &[u8],
 ) -> Result<Vec<u8>> {
+    let named = d.version.split('.').map(|p| p.parse::<u8>().ok());
+    let want: Option<Vec<u8>> = named.collect();
+    // The Safe 7's bootloader is a `TRZQ` image its release carries as it
+    // is ([`super::t3w1::carried_bootloader`]), its version at +12.
+    if id == "trezor-t3w1" {
+        let b = super::t3w1::carried_bootloader(installer).ok_or(Error::BadImage(
+            "the release carries no bootloader for this model",
+        ))?;
+        if want.as_deref() != b.get(12..15) {
+            return Err(Error::BadImage(
+                "the release carries another bootloader than the one expected",
+            ));
+        }
+        return Ok(b);
+    }
     let b = if d.on.is_empty() {
         carried_bootloader(id, installer).ok_or(Error::BadImage(
             "the release carries no bootloader for this model",
@@ -701,8 +716,6 @@ pub fn derived_bootloader(
     };
     // `installed_bootloader` checked the header (`TRZB`, the model's tag);
     // its version is at +16.
-    let named = d.version.split('.').map(|p| p.parse::<u8>().ok());
-    let want: Option<Vec<u8>> = named.collect();
     if want.as_deref() != b.get(16..19) {
         return Err(Error::BadImage(
             "the firmware installed another bootloader than the one expected",
