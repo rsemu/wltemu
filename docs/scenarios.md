@@ -201,7 +201,15 @@ paired encrypted channel, the code read off the OLED;
 `coldcard-mk3-catcard-host.wlt`: addresses, an address shown, a message
 and a PSBT signed over that channel, each checked against the words;
 `coldcard-mk3-catcard-upgrade.wlt`: 7.0.0-alpha5 upgraded to beta1 over
-USB and installed by the stock bootloader). Each starts from a blank unit and goes
+USB and installed by the stock bootloader;
+`coldcard-mk3-catcard-downgrade.wlt`: beta1 offered alpha5 deflated
+(`UpgradePacked`), "older than running", declined, then accepted and
+installed; `coldcard-mk3-catcard-highwater.wlt`: the anti-downgrade mark
+set from the Danger zone, the same offer "WILL BE REFUSED", the stock
+bootloader's "Downgrade?", beta1 back after a power cycle;
+`coldcard-mk3-catcard-allow.wlt`: "Allow during session" ticked, later
+addresses by path answered unasked, a signature and `show` still asked,
+gone with a new pairing). Each starts from a blank unit and goes
 through the factory self-test (docs/wallets/coldcard.md has the details,
 and the matrices' tables are in the scenario READMEs).
 

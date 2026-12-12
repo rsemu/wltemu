@@ -1195,7 +1195,26 @@ reset, ~15 min of host time), then Settings → Debug:
   The steps (`catcard result`, `address`, `message`, `sign`) and the
   result's fields are in docs/automation.md. Not exercised: the other
   chains' addresses and signatures (wltemu has no Ethereum or Solana
-  check of its own), typed data (not on the Mk3), "Allow during session".
+  check of its own: those need crates that are not approved), typed data
+  (not on the Mk3).
+- **"Allow during session"** (CatCard USB.md, "One address, by its
+  path", "What 'Allow during session' covers, exactly"), 2026-12-13 on
+  rsemu 0.0.33: `scenarios/coldcard-mk3-catcard-allow.wlt` passes (250 s
+  of virtual time, 134 s of host time from the wallet's prefix state).
+  Paired, `HostInfo`'s session byte is 00; `HostAddressAt
+  m/84'/0'/0'/0/5` read to "Share address", the cursor moved up to
+  "Allow during se[ssion]", OK ticks the box, down to "Share it", OK: the
+  address is the words', there is no "Sent back" story, and the session
+  byte is 03 (allowed, something shared). Then m/84'/0'/0'/0/7,
+  m/49'/0'/0'/0/2 and m/86'/0'/0'/0/1 come back with nothing pressed
+  (about 3.7 s of virtual time each, the derivation), each the words'
+  address of its type. The allowance covers no signature: a BIP-137
+  message by m/84'/0'/0'/0/7 (a key the session was given, so it may
+  sign) is put to the person, accepted, and verifies; nor `show`: the
+  address is on the OLED and `HostResult` is `NotNow` 03 (the person is
+  deciding) until OK. A new pairing drops it: the session byte is 00
+  again and m/84'/0'/0'/0/7 is a question again, declined (x) on the
+  device: `Declined`.
 - **Upgraded over USB** (CatCard USB.md, "The device takes a raw image",
   "Enumeration is not gated by the PIN; upgrades are"), 2026-12-11 on
   rsemu 0.0.32: `scenarios/coldcard-mk3-catcard-upgrade.wlt` passes (202 s
@@ -1211,9 +1230,46 @@ reset, ~15 min of host time), then Settings → Debug:
   ("Verifying"), warns ("Danger! Caution!": not Coinkite-signed) and
   installs; CatCard 7.0.0-beta1 asks for the PIN, `Identify` says
   "7.0.0b1", and the PIN chosen under alpha5 logs in (`Identify`:
-  unlocked). Not exercised: `UpgradePacked` (deflated; wltemu has no
-  deflate encoder), a downgrade or an anti-downgrade mark, an offer
-  declined on the device.
+  unlocked).
+- **Downgraded, the image deflated** (CatCard USB.md, "Deflated, when the
+  device says it can take one", "One offer at a time"), 2026-12-13 on
+  rsemu 0.0.33: `scenarios/coldcard-mk3-catcard-downgrade.wlt` passes (233
+  s of virtual time, 178 s of host time). beta1, PIN set and logged in,
+  is offered alpha5 as `UpgradePacked`: `catcard upgrade fw:7.0.0-alpha5
+  packed` sends the image's length and the block size, then one raw
+  deflate stream per 8 KiB block (compcol's encoder, `drive::catcard::
+  pack`, as CatCard's `usbclient.py` cuts it): 872,960 bytes as 732,276.
+  The device inflates and verifies it and answers `Ok` with verified,
+  the length, the build time, "7.0.0a5", key slot 0 and **older than
+  running** (01); "Install firmware? / 7.0.0a5 2026-10-05 07:17 / dev key
+  (not genuine) / older than running" (a downgrade is reported, not
+  refused). Declined with x: the host hears `Declined`, unasked, and the
+  question is gone. Offered again and accepted: the v3.0.6 bootloader
+  verifies and installs the older image (the release images leave their
+  header's `install_flags` clear, so no install has raised the
+  anti-downgrade mark), alpha5 asks for the PIN (`Identify`: "7.0.0a5",
+  locked) and the PIN chosen under beta1 opens its menu (unlocked).
+- **The anti-downgrade mark** (CatCard `identity.rs` `set_high_water`,
+  `session.rs` `show_offer`; hw-reference bootloader-callgate-abi.md,
+  gate 21), 2026-12-13 on rsemu 0.0.33:
+  `scenarios/coldcard-mk3-catcard-highwater.wlt` passes (364 s of virtual
+  time, 279 s of host time from the wallet's prefix state). On the
+  wallet, Settings -> Danger zone -> Set High-Water: "IRREVERSIBLE ...",
+  "now none recorded", "-> 2026-11-13 13:39", "Really set it?", "Last
+  chance", "High-water set / 2026-11-13 13:39" (the v3.0.6 bootloader's
+  gate 21/2 writes beta1's build time to the emulated OTP). alpha5
+  offered deflated now reads "WILL BE REFUSED: older / than this device
+  allows" (CatCard asked gate 21/1). Accepted anyway, the device reboots
+  and the bootloader refuses the staged image at install: "Downgrade?",
+  USB detached, the core parked in the bootloader (pc 0x080040d6) for as
+  long as the scenario waits. A power cycle brings the red-light warning
+  and beta1 back, locked (the refused image never reached the main
+  flash); the PIN opens the same wallet, and the mark is still there:
+  the same offer says "WILL BE REFUSED" again, declined (x): `Declined`.
+  Whether a real Mk3 also parks on "Downgrade?" until power is cut (the
+  callgate's `enter_dfu` 1 is "downgrade: show screen, reboot to DFU, or
+  lock up if RDP=2") needs a real unit; the emulated one runs the
+  bootloader's own code.
 - **What runs now**: everything above about the card, the `card` scenario
   steps, and the ckcc bridge's framing and socket (unit tests). On stock
   4.2.0 the card is read and written by the self-test and by Ready To Sign
