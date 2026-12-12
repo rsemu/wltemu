@@ -961,14 +961,33 @@ confirmation came up and the INSTALL tap landed on the old screen. The
 confirmation is **"DOWNGRADE FW / Firmware version 2.8.3 by Trezor"**
 (CANCEL / INSTALL; 2.8.9 instead gets "UPDATE FIRMWARE"), and once it is
 up 2.1.9 lets taps pass for a while: INSTALL or CANCEL tapped 1 s or 2 s
-after it changed nothing, 4 s after it was taken [?: why, not looked
-into; 2.1.16's screen takes a tap 1 s after]. Awaited as a change of
-screen and tapped 4 s later, **2.1.9 accepts 2.8.3**: it asks for the
+after it changed nothing, 4 s after it was taken (2.1.16's screen takes a
+tap 1 s after). Measured on rsemu 0.0.33 (2026-12-13; the screen's title
+changes at 8.57 s and the confirmation is whole 50 ms later): a tap
+(80 ms) 1.5, 2.0, 2.1, 2.2 or 2.3 s after is ignored, 2.4 s and later is
+taken; a press held from 1.0 to 2.0 s is ignored, one held from 1.0 to
+2.6 s is taken. Through those 2.3 s the bootloader reads the touch
+controller **not at all** (no I2C1 transfer: the MMIO counts of runs
+stopped at 8.57 s and at 10.87 s differ only in the FMC, the TE pin PD12
+it polls, EXTI and SRAM), so it is a pause before 2.1.9 starts taking
+input on that screen, not a touch the emulation loses: a finger still
+down when it ends counts [?: what the pause is for, e.g. a backlight
+fade, is not established]. Awaited as a change of screen and tapped 4 s
+later, **2.1.9 accepts 2.8.3**: it asks for the
 other twelve pieces, writes them ("Installing firmware"), answers
 `Success` and restarts into 2.8.3, which answers `Features` 2.8.3 and
 writes its 2.1.8 over 2.1.9 (`0x0C010010` = 2.1.8 by 56 s): the same
 byte at +29, an older version, as above. `bootloader-downgrade.wlt`
 (`scenarios/trezor-t3t1/`) runs it.
+
+**Bootloader 2.1.9 and an uploaded 2.8.9, to the end** (rsemu 0.0.33,
+2026-12-13): the same steps with `trezor upload fw:2.8.9` get **"UPDATE
+FIRMWARE / Firmware version 2.8.9 by Trezor"**; INSTALL tapped 3.5 s
+after it, 2.1.9 takes all thirteen pieces (1 553 408 bytes), answers
+`Success` at 40 s, restarts, and 2.8.9 answers `Features` 2.8.9 at 60 s
+and shows its lock screen. And 2.8.9 replaces 2.1.9 with its own
+bootloader as it replaces 2.1.16 (`a_safe_5_release_installs_its_bootloader`
+with `WLTEMU_T3T1_BOOTLOADER` the 2.1.9 `bootloader auto` makes: passes).
 
 **The TZSC the boardloader leaves** (2026-12-10, rsemu 0.0.32,
 RM0456 Rev 7 §5 and black-box). GTZC1's TZSC resets every `SECCFGRx` and

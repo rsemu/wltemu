@@ -12,9 +12,9 @@
 #
 # Timing matters twice: "Waiting for host..." holds still for more than
 # half a second while 2.1.9 takes the first piece, so the confirmation is
-# awaited as a change of screen; and 2.1.9 lets taps on it pass for about
-# 2 s once it is up (a tap 2 s after it was ignored, 4 s after it was
-# taken). No font: the screens are tapped by position, the result checked
+# awaited as a change of screen; and 2.1.9 reads no touch for about 2.3 s
+# once it is up (a tap 2.3 s after it was ignored, 2.4 s after it was
+# taken; docs/wallets/trezor.md). No font: the screens are tapped by position, the result checked
 # over USB.
 
 model      trezor-t3t1

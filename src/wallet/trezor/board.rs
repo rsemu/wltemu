@@ -164,28 +164,15 @@ impl Board {
         }
         // WLTEMU_DSI=1: an `orise.otm8009a` a board file names as its DSI
         // panel prints every packet it is sent (a bring-up trace).
+        #[cfg_attr(not(feature = "std"), allow(unused_mut))]
+        let mut classes = capture::classes();
         #[cfg(feature = "std")]
-        let dsi_log = std::env::var_os("WLTEMU_DSI").is_some();
-        #[cfg(not(feature = "std"))]
-        let dsi_log = false;
-        if dsi_log {
-            #[cfg(feature = "std")]
-            {
-                let classes: Vec<_> = capture::classes()
-                    .into_iter()
-                    .map(|c| match c.name {
-                        "orise.otm8009a" => rsemu::dev::lcd::panel::PanelClass {
-                            name: c.name,
-                            construct: tap::DsiLog::built,
-                        },
-                        _ => c,
-                    })
-                    .collect();
-                capture::install_classes(&mut options, &classes).map_err(rs)?;
+        if std::env::var_os("WLTEMU_DSI").is_some() {
+            for c in classes.iter_mut().filter(|c| c.name == "orise.otm8009a") {
+                c.construct = tap::DsiLog::built;
             }
-        } else {
-            capture::install(&mut options).map_err(rs)?;
         }
+        capture::install_classes(&mut options, &classes).map_err(rs)?;
         if let Some(bus) = tapped {
             i2c_buses::open(&options.realize.hosts, bus)
                 .and_then(|b| b.attach(Arc::new(tap::OptigaTap::new(Arc::clone(&optiga), print))))
