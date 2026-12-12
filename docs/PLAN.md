@@ -94,7 +94,10 @@ controller, the Passport Batch 2 display, the Jade v1 PMIC and camera.
 
 - **Boards are rsemu machines.** Each wallet board is a `.machine` description
   in `machines/` built on an rsemu MCU machine, plus device classes registered
-  through rsemu's `Bindings` / `ClassTable` for the wallet-only parts.
+  through rsemu's `Bindings` / `ClassTable` for the wallet-only parts. The MCU
+  machines and every class come from rsemu's 0.2 family crates
+  (`rsemu-dev-stm32`, `rsemu-dev-secure`, ...), which `src/emu.rs` registers
+  into one `rsemu_core::machine::Catalog`.
 - **Generic chips go upstream** (CLAUDE.md). Most of what we need is already in
   rsemu; §5.1 is the gap list.
 - **Firmware loading**: `firmware::identify` turns an image into flash contents
