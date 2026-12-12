@@ -75,6 +75,10 @@ pub(crate) struct Board {
     /// to `optiga.rst` in the board file; the diagnostics say when the part
     /// is held in reset.
     optiga: Option<Arc<Optiga>>,
+    /// `WLTEMU_UART=<port>`: a character port whose output is printed as
+    /// it comes (a bring-up trace of a link to a part not modelled).
+    #[cfg(feature = "std")]
+    uart_log: Option<(String, Arc<rsemu::host::chardev::CharPort>)>,
 }
 
 impl core::fmt::Debug for Board {
@@ -202,6 +206,14 @@ impl Board {
                 .map_err(rs)?;
         }
 
+        #[cfg(feature = "std")]
+        let uart_log = match std::env::var("WLTEMU_UART") {
+            Ok(name) => Some((
+                name.clone(),
+                rsemu::host::chardev::ports::open(&options.realize.hosts, &name).map_err(rs)?,
+            )),
+            Err(_) => None,
+        };
         // WLTEMU_I2C=<bus>[:<hex>],...: print every address offered on
         // those buses, and answer <hex> as a stand-in that prints what it is
         // told (a bring-up trace of what the firmware looks for).
@@ -262,6 +274,8 @@ impl Board {
             keys,
             usb,
             optiga: part.last(),
+            #[cfg(feature = "std")]
+            uart_log,
         };
         b.refresh();
         Ok(b)
@@ -311,6 +325,14 @@ impl Board {
                 u.frame();
             }
             left -= step;
+        }
+        #[cfg(feature = "std")]
+        if let Some((name, port)) = &self.uart_log {
+            let out = port.drain();
+            if !out.is_empty() {
+                let hex: String = out.iter().map(|b| alloc::format!("{b:02x}")).collect();
+                std::eprintln!("uart {name} [{}] {hex}", out.len());
+            }
         }
         self.refresh();
         r

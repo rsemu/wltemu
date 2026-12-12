@@ -2242,8 +2242,16 @@ bootloader):
    machine with a 0x203-byte buffer and a timeout, 0x080967BC), with
    USART3 at 1 Mbaud (`BRR` = 0xA0 at 160 MHz) with RTS/CTS (`CR3` =
    0x301) and SPI1 enabled as a **slave** (`SPI1_CFG2.MASTER` clear): the
-   nRF52-class BLE part's link [?], not modelled. The frame buffer stays
-   zero (the screen black) through 40 s and USB stays off. Running the
+   nRF52-class BLE part's link [?], not modelled. What the firmware says
+   on USART3 (`WLTEMU_UART=usart3`) is `06 09`, the Base64 of `00 0B 00
+   00 00 01 00 01 00 00 A0 86 FE` and a newline, again every second or
+   so: MCUmgr's SMP over a serial console (the `06 09` start marker, a
+   length, the 8-byte SMP header with group 1, image management, command
+   0, image state, read; an empty CBOR map; a CRC-16): it asks the BLE
+   part's bootloader (MCUboot's serial recovery, or an SMP server) which
+   image it holds, presumably to update it from the copy the firmware
+   carries [?]. Nothing answers. The frame buffer stays zero (the screen
+   black) through 40 s and USB stays off. Running the
    radio's own image (the firmware carries a Zephyr build) on rsemu's
    `nrf52840` machine beside the U5, or a protocol-level stand-in named as
    such, is the next step.
@@ -2256,7 +2264,8 @@ The bring-up aids added on the way (native builds; `super::tap` and
 a bus and answers `<hex>` as a part that takes every byte and reads zero,
 printing each transfer; `WLTEMU_SPI` now prints the part's answers too;
 `WLTEMU_DSI=1` prints the packets an `orise.otm8009a` panel is sent;
-`WLTEMU_STEP` also stops when a fault handler is entered (a fault taken in
+`WLTEMU_UART=<port>` prints what the firmware sends on a character port
+(`usart3`); `WLTEMU_STEP` also stops when a fault handler is entered (a fault taken in
 the other Security state sets the other bank's `CFSR`) and prints both
 banks' `CFSR`, `SFSR` and the stacked frame; `WLTEMU_EXC` adds `CPACR`
 (both banks), `NSACR` and both banks' `CFSR`.

@@ -43,7 +43,9 @@
 //! tried without a rebuild; `WLTEMU_I2C=<bus>[:<hex>]` prints the addresses
 //! offered on a bus (and answers one, printing what it is told);
 //! `WLTEMU_DSI=1` prints the packets an `orise.otm8009a` named as the DSI
-//! panel is sent (`super::tap`).
+//! panel is sent (`super::tap`); `WLTEMU_UART=usart3` prints what the
+//! firmware sends the BLE part (an MCUmgr SMP image-state read, every
+//! second or so, unanswered).
 //!
 //! # What is not modelled
 //!
