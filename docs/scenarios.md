@@ -67,11 +67,14 @@ same verdict, virtual time and final screen hash on each: Trezor Model T
 `sign-message` (78,716 ms), Safe 5 `sign-message` (103,977 ms), OneKey
 Classic 1S `sign-message` (87,160 ms), Coldcard Mk4 `restore` (121,940 ms),
 KeepKey `sign-message` (51,730 ms), BitBox02 `sign-message` (178,800 ms),
-Krux `sign-psbt` (22,000 ms), Specter DIY `boot` (16,010 ms). The Passport's
-two stop-gaps are rsemu's own on 0.2 (the SRAMs' power-on pattern, rsemu#243;
-the OVM7690's scaler window, rsemu#245): all six pass: `onboarding` 88,170 ms,
-`restore` 106,330, `passphrase` 109,820, `sign-psbt` 106,050, `sign-qr` 114,070,
-`sign-qr-single` 109,180.
+Krux `sign-psbt`, `sign-psbt-ur` and `restore-camera` (22,000, 30,490 and
+14,780 ms), Specter DIY `boot` (16,010 ms), Passport `sign-psbt` with
+wltemu's old stop-gaps (106,030 ms). The Passport's two stop-gaps are
+rsemu's own on 0.2 (the SRAMs' power-on pattern, rsemu#243; the OVM7690's
+scaler window, rsemu#245), and with them all six pass: `onboarding`
+88,170 ms, `restore` 106,330, `passphrase` 109,820, `sign-psbt` 106,050 (20 ms
+more: the pattern's bytes are rsemu's, not the stop-gap's), `sign-qr`
+114,070, `sign-qr-single` 109,180.
 
 ## Trezor Model One (T1B1): runnable
 
