@@ -2399,10 +2399,17 @@ first picture the emulated Safe 7 shows: "Failure / Internal error / IA @
 GTZC1_TZIC_SR3 bit 24 set suggests a TrustZone illegal-access interrupt
 [?] taken there, which part raised it is not established. USB stays off.
 
-So the two next steps: the authentication (the application's strings name
+The authentication, as it runs (2.13.1 on 2.1.17, 2.33 s): the firmware
+sends `A2 21 06` and 32 random bytes (channel 2, command 6: a challenge);
+the application answers `A2 41 01` and 64 bytes (a status byte and a
+64-byte response: a signature or a MAC over the challenge [?]); 0.1 s
+later the firmware gives up with "Bluetooth authentication failed". So the
+two next steps: the authentication (the application's strings name
 `prodtest/pairing_secret`, a secret provisioned at the factory into both
-sides [?]; the emulator would mint one per device and put it where each
-side keeps it, once those places are known), and what raises the illegal
+sides [?]: the application keeps it in its Zephyr settings, the firmware
+somewhere of its own (the U5's secret area at `0x0C000000` is left erased
+here); the emulator would mint one per device and put it where each side
+keeps it, once those places and the response's construction are known), and what raises the illegal
 access under bootloader 2.1.17. Run 2026-12-13 on 2.13.1 (bootloaders
 2.1.17 and 2.1.16, and direct boot) and 2.11.1 (2.1.16). Next: what the
 Non-secure firmware requests the reboot for (single-stepping from the
