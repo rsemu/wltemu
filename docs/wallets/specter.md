@@ -131,7 +131,9 @@ collect myth will fringe paper adult kidney regret negative nephew", and
 its `h`, `w` and `f` had to be learned (the first run failed on them as
 `�`; with them `onboarding.wlt` passes, 112 s virtual). `boot.wlt`,
 `restore.wlt` and `passphrase.wlt` pass on 0.0.33 unchanged (16, 195 and
-202 s virtual).
+202 s virtual). On the rsemu 0.2 crates (2026-12-13) all four pass again,
+from power-on, with the same virtual times (16.01, 195.23, 112.04 and
+202.47 s) on the interpreter and the JIT.
 
 The passphrase keyboard (Settings, "Enter passphrase"): rows at y = 512
 (digits), 576 (q-p), 640 (`#@`, a-l), 702 (shift, z-m, erase), 765
@@ -209,3 +211,11 @@ how `/qspi` is mounted and read.
   18.2 s JIT), nearly every instruction of the bootloader, run from SRAM
   through the remap at `0x0`, stepped by the interpreter in a block's
   place at a cost above the interpreter's own.
+  Re-checked on the rsemu 0.2 crates (2026-12-13, rsemu-cpu-arm 0.2.2;
+  the same kind of build, each pair run side by side on a shared host at
+  a load of about 30): `boot.wlt` (16.01 s virtual) 46.1 s interpreter /
+  41.2 s JIT (x1.12), `restore.wlt` (195.23 s) 543 / 438 s (x1.24),
+  `onboarding.wlt` (112.04 s) 350 / 295 s (x1.18), `passphrase.wlt`
+  (202.47 s) 661 / 540 s (x1.22). The same virtual times and final screen
+  hashes on both engines, every check passing: the JIT stays a speed knob
+  only, as fast relative to the interpreter as on 0.0.31.
