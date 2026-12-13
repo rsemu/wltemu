@@ -30,6 +30,10 @@ once.
 
 ## What runs, and on what
 
+**rsemu 0.0.33**, 2026-12-13, the same matrix: **85 of 105** on the Mk4
+(10,487 s of host time), release by release as before; the Mk5 was not
+re-run on 0.0.33.
+
 **rsemu 0.0.32**, 2026-12-10, the same matrix: **85 of 105** on the Mk4
 (9,550 s of host time) and **38 of 42** on the Mk5 (3,216 s), release by
 release as on 0.0.31 below.

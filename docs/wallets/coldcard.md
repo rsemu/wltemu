@@ -432,6 +432,10 @@ state on released 0.0.28 (2026-12-07) at the end:
      words', `show` puts BIP-84's first address on the OLED, and
      `unsigned.psbt` is reviewed and signed; the download finalizes to a
      transaction whose input verifies.
+- **On rsemu 0.0.33 (2026-12-13)** the same matrix gives the same **85 of
+  105** on the Mk4, release by release (10,487 s of host time, 3 jobs, on
+  a busy machine). The Mk5 and Q matrices were not re-run on 0.0.33:
+  master moved to rsemu 0.2 meanwhile.
 - **On rsemu 0.0.32 (2026-12-10)** the same matrix gives the same **85 of
   105** on the Mk4, release by release (9,550 s of host time, 3 jobs), with
   the bootloader kept by `program` on the Mk4-class boards (master
