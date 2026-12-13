@@ -174,6 +174,17 @@ The rolls were chosen for 126 bits by Krux's measure (its floor, 128
 less 2) and no arithmetic pattern, so no "Proceed anyway?". 190 s of
 virtual time, about 40 minutes on a busy host (the rolls are about 175
 presses); `checkpoint krux-dice-rolled` keeps the state after the rolls.
+Since 2026-12-13 each new keypad gets 1 s of still screen before the next
+press, not 700 ms (205 s virtual): on rsemu 0.0.33 the 19th roll's power
+press was dropped, deterministically, and a 2 entered for a 1. Krux's
+`input.py` (MIT) clears the buttons' latched events when it starts
+waiting for a press, and the AXP192 latches a short press of the power
+key only on release, so a press that ends before Krux waits is lost, on a
+unit as here; the 19th keypad was not yet waiting 780 ms after its screen
+stopped changing (a frame after the press showed "1" still selected),
+and 1,000 ms of stillness, or the key held 300 ms, was taken. Why that
+keypad takes longer than the other 49 was not traced (Python's garbage
+collector is a guess).
 
 `scenarios/krux/passphrase.wlt` **runs**: the abandon words, then on the wallet
 card Passphrase -> Type BIP39 Passphrase, and TREZOR typed on Krux's
@@ -224,6 +235,16 @@ the same from a cold boot and from a prefix state):
   spend, change, fee and rate) and the spend address's groups, Sign to QR
   code, and the signed PSBT read off the screen in the same format and
   finalized by `btc psbt` (input verifies, outputs as asked).
+
+Re-run on rsemu 0.0.33 (2026-12-13): all seven StickV and all seven
+Amigo scenarios pass, the StickV's dice one after the keypad wait above.
+The virtual times moved by 0.1 to 0.4 s against 0.0.31's (StickV: restore
+14.78 s, sign-psbt 22.00, UR 30.49, BBQr 23.08, passphrase 61.83,
+new-mnemonic-camera 21.47, dice 205.28 with the longer wait; Amigo:
+restore 14.53, sign-psbt 19.12, UR 22.66, BBQr 20.53, passphrase 23.50,
+new-mnemonic-camera 20.59, dice 54.83); the same on rsemu 0.2 for those
+checked there (docs/scenarios.md). Which rsemu change moved them was not
+traced.
 
 Re-run on rsemu 0.0.31 (2026-12-10): all seven StickV and all seven Amigo
 scenarios pass, with the same virtual times as on 0.0.30 to the

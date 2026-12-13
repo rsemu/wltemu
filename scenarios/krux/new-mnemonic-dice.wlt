@@ -52,7 +52,11 @@ png     krux-dice-keypad.png
 
 # The keypad: 1 to 6, then <, Esc and Go, in a 3 x 3 grid; each roll
 # starts a fresh keypad on "1". The power button (previous) wraps to Go,
-# then D presses of B (next) land on D, and A enters it.
+# then D presses of B (next) land on D, and A enters it. Each new keypad
+# is given a full second of still screen before the next press: Krux
+# drops a press that ends before it starts waiting for one (it clears
+# the buttons' latched events first), and the 19th keypad is still not
+# waiting 780 ms after its screen stops changing (docs/wallets/krux.md).
 repeat  50
   char  D $ROLLS $N
   press power
@@ -63,7 +67,7 @@ repeat  50
   end
   press a
   wait  screen ~ "Rolls: $N"              within 10s
-  settle 700ms                            within 10s
+  settle 1s                               within 10s
 end
 png     krux-dice-rolled.png
 expect  screen ~ "Rolls: 50"
