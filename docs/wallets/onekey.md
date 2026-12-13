@@ -1490,7 +1490,8 @@ machine. 3.10.x run unverified (no digest; byte-identical to OneKey's
 update host's copies). **Re-run on rsemu 0.0.31** (2026-12-10, the same
 command): **100 of 100** again, in 1598 s. **Re-run on rsemu 0.0.33**
 (2026-12-13, the same command, the crystal now `param hse-hz`): **100 of
-100**, in 1674 s.
+100**, in 1674 s. **Re-run on the rsemu 0.2 crates** (2026-12-13, the
+same command, one release build): **100 of 100**, in 1929 s.
 
 | release | build | onboarding | restore | passphrase | sign-btc | sign-message |
 |---|---|---|---|---|---|---|

@@ -243,8 +243,31 @@ The virtual times moved by 0.1 to 0.4 s against 0.0.31's (StickV: restore
 new-mnemonic-camera 21.47, dice 205.28 with the longer wait; Amigo:
 restore 14.53, sign-psbt 19.12, UR 22.66, BBQr 20.53, passphrase 23.50,
 new-mnemonic-camera 20.59, dice 54.83); the same on rsemu 0.2 for those
-checked there (docs/scenarios.md). Which rsemu change moved them was not
-traced.
+checked there (docs/scenarios.md).
+
+**What moved them: rsemu 0.0.32's camera reset, a fix** (traced
+2026-12-13). wltemu built at the rsemu 0.0.31 bump and at the 0.0.32 bump
+(the same wltemu, only `Cargo.toml`/`Cargo.lock` differ), then on 0.2,
+each running `restore-camera.wlt`: 14.57 s of virtual time on 0.0.31,
+14.78 s on 0.0.32 and on 0.2, every step after boot 200 ms later and
+none before; the first to move is the disclaimer (3.06 s, then 3.26 s).
+The boot consoles part at "init i2c:2", the line before MaixPy's "find ov
+sensor": that is `sensor.reset()`. MaixPy's `sensor_ov_detect`
+(`omv/sensor.c`, MIT) pulses the DVP's RESET pin and holds it low for
+30 ms, then scans the SCCB bus; a sensor in reset does not answer, so it
+takes the sensor out of reset (PWDN pulsed, RESET high, 50 ms of delays)
+and scans again. On 0.0.31 the OV7740 never saw those edges (its
+`pwdn`/`resetb` sink was dropped as soon as it was wired) and answered the
+first scan; rsemu 0.0.32 keeps the sink and holds a wired `resetb` in reset
+from power-on (CHANGELOG 0.0.32, *dev-camera*: "keep the pwdn/resetb sink
+alive for the wire that holds it", "hold a wired resetb in reset from the
+start"), so the first scan of every `sensor.reset()` comes back empty, as
+on a StickV, whose OV7740 holds its SCCB port in reset while RESETB is
+low. Krux resets the sensor at boot and again each time it starts the
+camera (`Camera.initialize_sensor`), hence 0.2 s for a scenario that only
+boots (the dice one) and up to 0.4 s for those that use the camera.
+rsemu 0.0.33's area-averaged camera scaling moved nothing on this
+scenario (0.0.32 and 0.2 agree to the millisecond on every step).
 
 Re-run on rsemu 0.0.31 (2026-12-10): all seven StickV and all seven Amigo
 scenarios pass, with the same virtual times as on 0.0.30 to the
