@@ -10,6 +10,11 @@
 #   unlocked, capabilities d2 (UPGRADE_PACKED, 10, among them);
 # - a packed offer declaring 16 KiB blocks, more than the device's slab:
 #   RetryUncompressed on its first report;
+# - three packed offers whose streams do not make the image (not deflate;
+#   short; more than a block): each `Refused` 0f, Unpackable. The short
+#   one ends its transfer; the other two leave it receiving (the device
+#   shows "Receiving / 0 of 852 KB", and a Ping is fed to the dead stream
+#   and refused too) until x on the device drops it;
 # - alpha5's 872,960 bytes travel as 732,276; the device inflates them
 #   block by block into its staging area, checks the signature and
 #   answers Ok with what it found: verified, the length, the build time
@@ -89,6 +94,68 @@ catcard expect Ok 020001d2036d6b3307372e302e306231 within 5s
 # sent").
 catcard clear  UpgradePacked 00520d00 00400000
 catcard expect clear RetryUncompressed within 5s
+
+# Packed offers whose deflate streams do not make the declared image are
+# refused, not truncated (USB.md: "A stream that would produce more is
+# refused (`Unpackable`), not truncated, and so is a transfer that stops
+# short"): `Refused` with the reason byte 15, Unpackable (CatCard
+# usbtask.rs `describe_reject`), each a one-report message declaring
+# alpha5's 872,960 bytes in 8 KiB blocks.
+#
+# A stream that is not deflate (a final block of the reserved type 11) is
+# refused on its report, but the transfer is not dropped (beta1's
+# `on_progress` answers the feed error with `refuse` and leaves the stage
+# `Unpacking`): "Receiving / 0 of 852 KB / x to reject" stays up, and the
+# next request's payload is fed to the dead stream, so a Ping is answered
+# Refused 0f too. x on the device drops it ("Rejected / the transfer was
+# stopped"), and Ping echoes again.
+catcard clear  UpgradePacked 00520d00 00200000 07
+catcard expect clear Refused 0f within 5s
+wait    region 0 0 122 64 ~ "Receiving"             within 5s
+expect  region 0 0 122 64 ~ "0 of 852 KB"
+png     downgrade-corrupt.png
+catcard clear  Ping 01
+catcard expect Refused 0f within 5s
+press   x
+wait    region 0 0 122 64 ~ "the transfer was"      within 5s
+png     downgrade-corrupt-x.png
+catcard clear  Ping 01
+catcard expect Ok 01 within 5s
+press   ok
+run     1s
+expect  region 0 0 122 64 !~ "Rejected"
+# A stream that stops short (8 KiB of zeros, then the message ends): the
+# whole message is in, so the transfer ends with the refusal, nothing is
+# left receiving, and Ping echoes.
+catcard clear  UpgradePacked 00520d00 00200000 edc1010d000000c2a0f74f6d0e37a000000000000000807703
+catcard expect clear Refused 0f within 5s
+catcard clear  Ping 01
+catcard expect Ok 01 within 5s
+run     1s
+expect  region 0 0 122 64 !~ "Receiving"
+# A stream that would make more than its block (16 KiB of zeros): refused
+# on its report and, like the corrupt one, left receiving until x.
+catcard clear  UpgradePacked 00520d00 00200000 edc13101000000c2a0f54f6d0c1fa000000000000000000000000000000080b701
+catcard expect clear Refused 0f within 5s
+wait    region 0 0 122 64 ~ "Receiving"             within 5s
+catcard clear  Ping 01
+catcard expect Refused 0f within 5s
+press   x
+wait    region 0 0 122 64 ~ "the transfer was"      within 5s
+catcard clear  Ping 01
+catcard expect Ok 01 within 5s
+press   ok
+run     1s
+# The log: five refusals ("refused ?": the release build prints no Debug
+# detail), four of them a feed that failed ("unpack failed at 0": the two
+# offers and the two Pings fed to their dead streams), and the two
+# transfers the person cancelled.
+catcard log
+capture LOG catcard log
+host    run test "$(printf '%s' "$LOG" | grep -c "^upgrade: refused")" = 5
+host    run test "$(printf '%s' "$LOG" | grep -c "^upgrade: unpack failed at 0")" = 4
+host    run test "$(printf '%s' "$LOG" | grep -c "^upgrade: transfer cancelled at the screen")" = 2
+expect  region 0 0 122 64 !~ "Install firmware?"
 
 # The first offer, deflated: the reply says verified (01), 872,960 bytes,
 # built 2026-10-05 07:17:17, "7.0.0a5", the dev key (slot 0) and older

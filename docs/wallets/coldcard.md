@@ -1175,6 +1175,27 @@ reset, ~15 min of host time), then Settings → Debug:
   the clear and the session is gone (the next sealed request is `NotNow`);
   a second handshake whose code the person refuses with X leaves the
   host's `PairConfirm` `Declined`.
+- **A refused pairing: blocked after abandoned handshakes** (CatCard
+  USB.md, "Attempts are limited"; `ncry::PairGuard`), 2026-12-13 on rsemu
+  0.2: `scenarios/coldcard-mk3-catcard-blocked.wlt` passes (about 180 s
+  of virtual time and of host time; its PIN prefix keeps no prefix state,
+  as a `catcard` channel is open before it). After the PIN, a
+  `PairCommit` in the clear gets the device's key; another at once is
+  `Busy` (the five-second cooldown every device key is charged), and
+  **still `Busy` 6 s later**: the cooldown is counted from `DWT_CYCCNT`
+  (`pair_tick`, each poll's gap clamped to a second), which does not run
+  while the core sleeps, so at an idle menu it lasts longer than five
+  seconds (over by 20 s). Three handshakes are then dropped before their
+  reveal: one replaced by a new `PairCommit`, one ended by `PairAbort`,
+  one answered with a reveal that misses its commitment (`BadRequest`).
+  The OLED says "Pairing blocked / 3 pairing attempts / abandoned. OK =
+  allow again", and the next `PairCommit` is `Refused` with "pairing
+  blocked: acknowledge it on the device" (the lock is checked before the
+  cooldown); the log says "ncry: pairing blocked after abandoned
+  handshakes" and "ncry: pairing refused" for the bad reveal. OK on the
+  device dismisses it, and an honest pairing (the code read off the OLED
+  and compared, once the last key's cooldown is over) goes through: a
+  sealed `Ping` comes back sealed.
 - **The host-wallet commands** (CatCard USB.md, "Host-wallet commands"),
   2026-12-11 on rsemu 0.0.32: `scenarios/coldcard-mk3-catcard-host.wlt`
   passes (290 s of virtual time; 183 s of host time resumed from the
@@ -1255,6 +1276,29 @@ reset, ~15 min of host time), then Settings → Debug:
   header's `install_flags` clear, so no install has raised the
   anti-downgrade mark), alpha5 asks for the PIN (`Identify`: "7.0.0a5",
   locked) and the PIN chosen under beta1 opens its menu (unlocked).
+  **The corrupt-stream refusal** (USB.md: "A stream that would produce
+  more is refused (`Unpackable`), not truncated, and so is a transfer
+  that stops short"), in the same scenario since 2026-12-13 on rsemu 0.2
+  (240 s of virtual time, 200 s of host time from its prefix state):
+  before the real offers, three one-report `UpgradePacked` messages
+  declaring alpha5's 872,960 bytes in 8 KiB blocks, each answered
+  `Refused` 0f (15, `Unpackable`, usbtask.rs `describe_reject`): a stream
+  that is not deflate (one byte, a final block of the reserved type 11),
+  one that stops short (8 KiB of zeros, then the message ends) and one
+  that would make more than its block (16 KiB of zeros in one stream).
+  The short one ends its transfer (`finish_offer` takes it). **The other
+  two do not**: beta1's `on_progress` answers a failed feed with `refuse`
+  and leaves the stage `Unpacking`, so the device keeps showing
+  "Receiving / 0 of 852 KB / x to reject", and the next request's
+  payload is fed to the dead stream: a `Ping` is answered `Refused` 0f
+  (the log says "unpack failed at 0" again). x on the device drops it
+  ("Rejected / the transfer was stopped", "transfer cancelled at the
+  screen" in the log), and `Ping` echoes again; a new offer would also
+  replace it. Read in CatCard's source, this is CatCard's own (a feed
+  error should drop the transfer as `finish_offer` does), not the
+  emulator's. The release build's log prints "refused ?" (no `Debug`
+  detail), so the three kinds are told apart on the wire and the screen,
+  not in the log.
 - **The anti-downgrade mark** (CatCard `identity.rs` `set_high_water`,
   `session.rs` `show_offer`; hw-reference bootloader-callgate-abi.md,
   gate 21), 2026-12-13 on rsemu 0.0.33:
