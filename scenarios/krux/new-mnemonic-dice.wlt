@@ -55,8 +55,9 @@ png     krux-dice-keypad.png
 # then D presses of B (next) land on D, and A enters it. Each new keypad
 # is given a full second of still screen before the next press: Krux
 # drops a press that ends before it starts waiting for one (it clears
-# the buttons' latched events first), and the 19th keypad is still not
-# waiting 780 ms after its screen stops changing (docs/wallets/krux.md).
+# the buttons' latched events first), and MaixPy's 100 ms power-key
+# poll loses a press released in one tick after the 18th roll, from
+# 971 to 1070 ms after the A press (docs/wallets/krux.md).
 repeat  50
   char  D $ROLLS $N
   press power

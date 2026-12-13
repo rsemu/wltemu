@@ -30,7 +30,8 @@ resume from it instead of setting the wallet up again (docs/automation.md,
 3.11.0 and 3.12.0 checked against their digest, the older ones unverified,
 their first-seen SHA-256 pinned): 60 of 60 pass, `--jobs 3`, 1212 s of
 wall time, 2026-12-09, and again on rsemu 0.0.30, 1356 s, 2026-12-10,
-and on 0.0.33, 1322 s, 2026-12-13
+and on 0.0.33, 1322 s, 2026-12-13, and on the rsemu 0.2 crates,
+1383 s, 2026-12-13
 (docs/wallets/onekey.md, *Across releases*). The PIN pad's last step looks
 for its check mark (`✓`): the font needs that glyph (and `•` for the digits
 entered) on the releases before 3.12.0. The

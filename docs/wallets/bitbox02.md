@@ -17,7 +17,9 @@ Re-run on rsemu 0.0.33 (2026-12-13, firmware 9.29.0): all seventeen
 pass with the same virtual times as on 0.0.31 (`nova.wlt` 9,240 ms,
 `nova-restore.wlt` 155,920, `restore.wlt` 168,100, `u2f-optiga.wlt`
 166,900, ...; the two bootloader scenarios with the 2019 files fetched
-into `fw/` as the README says).
+into `fw/` as the README says). On the rsemu 0.2 crates (2026-12-13):
+all seventeen again, from power-on, three at a time, with the same
+virtual times to the millisecond.
 
 Re-run on rsemu 0.0.31 (2026-12-10, firmware 9.29.0) with the DA14531's
 one-byte pacing gone (the SERCOM's RTS/CTS handshaking, rsemu#226, *BitBox02

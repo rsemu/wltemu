@@ -180,11 +180,47 @@ press was dropped, deterministically, and a 2 entered for a 1. Krux's
 `input.py` (MIT) clears the buttons' latched events when it starts
 waiting for a press, and the AXP192 latches a short press of the power
 key only on release, so a press that ends before Krux waits is lost, on a
-unit as here; the 19th keypad was not yet waiting 780 ms after its screen
-stopped changing (a frame after the press showed "1" still selected),
-and 1,000 ms of stillness, or the key held 300 ms, was taken. Why that
-keypad takes longer than the other 49 was not traced (Python's garbage
-collector is a guess).
+unit as here; 1,000 ms of stillness, or the key held 300 ms, was taken.
+
+**Traced (2026-12-13): the press falls in a hole of MaixPy's own power-key
+polling, not a late keypad, and not the garbage collector.** Save states
+from the 700 ms version of the scenario (before the 18th roll's A press,
+and the same with 1 s waits), then A pressed and the power key pressed
+80 ms at swept times after it, 0.5 ms steps, the harts' PCs sampled:
+
+- The 19th keypad is drawn 119 ms after the A press and the screen is
+  still from then on, as for every other roll.
+- A power press is taken if it starts up to 890 ms or from about 1000 ms
+  after the A press; one that starts between about 891 and 990 ms (its
+  release 971 to 1070 ms) is lost, every time. One 100 ms window, then
+  presses are taken again (1050 to 1800 ms all taken). From the 1 s
+  history, presses at 300 to 1700 ms are all taken. The scenario's
+  press came 700 ms after "Rolls: 18" was read, which put it in that
+  window.
+- MaixPy's StickV `pmu.py` (selfcustody/MaixPy, MIT) reads the power key
+  in a 100 ms periodic timer: it reads AXP192 IRQ status 3 (46h), writes
+  FFh to clear it, and sets a module flag to PRESSED when the short-press
+  bit is set, RELEASED otherwise; `PMU_Button.event()` turns that flag
+  into an event when Krux polls it. The AXP192 latches a short press on
+  release (its data sheet's PEK behaviour, which rsemu models), so a
+  press is PRESSED for exactly one timer tick, and Krux must poll the
+  flag within that tick, outside the `flush_events()` calls with which
+  `_wait_for_press` drops what came before. The lost window is exactly
+  one tick wide: the press latched before the tick at about 1080 ms is
+  never seen, the one latched before the next tick is.
+- Not the garbage collector: MicroPython's mark and sweep loops are at
+  0x80011E48-0x80012310 in v26.11.0's StickV image (from the image's
+  code: the allocation table read two bits a block, `(atb[b/4] >> 2(b%4))
+  & 3`, as in `py/gc.c`), and a `gc.collect()` shows there as 10 ms of
+  samples; the window has none (one 0.5 ms sample, as in any 100 ms).
+
+So it is Krux's and MaixPy's own timing on the emulated board: what Krux
+does during that one tick that keeps it from seeing the flag was not
+identified (its PCs then are those of the input loop around it). A real
+StickV runs the same code, so a press timed the same way after the 18th
+roll would be lost there too, unless its CPU's timing differs from
+rsemu's K210 enough to move the tick [?]. The scenario's 1 s wait (and 300 ms hold)
+stays.
 
 `scenarios/krux/passphrase.wlt` **runs**: the abandon words, then on the wallet
 card Passphrase -> Type BIP39 Passphrase, and TREZOR typed on Krux's

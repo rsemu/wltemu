@@ -132,7 +132,9 @@ Classic's 5 x 7 face unchanged, and the PIN wheel's check mark, which
 3.12.0 never needed read (its wheel lands on it), is in it now.
 **Re-run on rsemu 0.0.31** (2026-12-10, the same command, the prefix
 cache filled as it went): **60 of 60** in 1274 s. **Re-run on rsemu
-0.0.33** (2026-12-13, the same command): **60 of 60** in 1322 s.
+0.0.33** (2026-12-13, the same command): **60 of 60** in 1322 s. **Re-run
+on the rsemu 0.2 crates** (2026-12-13, the same command): **60 of 60** in
+1383 s.
 
 | release | onboarding | restore | passphrase | sign-btc | sign-message |
 |---|---|---|---|---|---|
