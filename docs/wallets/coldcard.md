@@ -1374,7 +1374,10 @@ after another with one prefix cache (host time): on the Mk3 board
 state), `-pair` 163 s, `-host` 188 s, `-upgrade` 311 s, `-downgrade` 325
 s, `-highwater` 250 s, `-allow` 129 s; on the Q board
 `coldcard-q1-catcard.wlt` 2,067 s and `coldcard-q1-catcard-over-stock.wlt`
-2,140 s, each from reset.
+2,140 s, each from reset. **On rsemu 0.2** (master's split crates, the
+same day) all nine pass again with the same final screens (Mk3: usb 339
+s, pair 165 s, host 193 s, upgrade 287 s, downgrade 335 s, highwater
+245 s, allow 130 s; Q: 2,089 s and 2,113 s).
 
 **The font.** `catcard-mk3.glyphs` is made from CatCard's own font tables
 (`crates/catcard-ui/src/font/`, read at v7.0.0-beta1: X11 misc-fixed 4x6,
