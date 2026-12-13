@@ -951,6 +951,7 @@ pub(crate) struct Radio {
     port: Arc<CharPort>,
     pins: Arc<Pins>,
     spi: Arc<SpiSide>,
+    #[cfg_attr(not(feature = "std"), allow(dead_code))]
     cpu: Option<Arc<rsemu_cpu_arm::v7m::ArmV7m>>,
     /// Its virtual time is the U5's minus this.
     offset: u64,
@@ -1168,11 +1169,13 @@ impl Radio {
     }
 
     /// The application core's PC, for the diagnostics.
+    #[cfg(feature = "std")]
     pub fn pc(&self) -> u32 {
         self.cpu.as_ref().map_or(0, |c| c.regs().r[15])
     }
 
     /// The application's pin levels (bit N for P0.N), for the diagnostics.
+    #[cfg(feature = "std")]
     pub fn levels(&self) -> u32 {
         *self.pins.levels.lock()
     }
@@ -1183,16 +1186,19 @@ impl Radio {
     }
 
     /// The SPI bursts the application sent since the last call.
+    #[cfg(feature = "std")]
     pub fn take_spi(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
         core::mem::take(&mut *self.spi.bursts.lock())
     }
 
     /// Whether the application runs.
+    #[cfg(feature = "std")]
     pub fn running(&self) -> bool {
         self.running
     }
 
     /// The nRF52's machine, for a debugger read.
+    #[cfg(feature = "std")]
     pub fn machine(&self) -> &Machine {
         &self.machine
     }
