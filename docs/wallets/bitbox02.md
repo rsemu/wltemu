@@ -13,6 +13,12 @@ this page says what was used.
 | `bitbox02-optiga` | the same board with rsemu's OPTIGA Trust M V3 in the ATECC608's place (`machines/bitbox02-optiga.board`: `drop object atecc`, rsemu 0.0.30), the flash saying so | firmware 9.29.0 restores a seed through to the end (the password stretched on the OPTIGA), derives the BIP-84 vector's fingerprint, xpub and address; signs messages and transactions (*Signing*); the optional passphrase, typed on the device at unlock (*The passphrase*); the multi edition speaks U2F on its second interface (*U2F*) | — |
 | `bitbox02-nova` | the OPTIGA board plus the Nova's SSD1312 glass, its SPI NOR, with the BLE image in its first slot, and the DA14531 on SERCOM0's link (`machines/bitbox02-nova.board`; a protocol-level stand-in, *BitBox02 Nova*), the flash saying "BitBox02 Plus" | firmware 9.29.0 (Nova, btconly) starts, loads its image into the DA14531 and answers its requests, pairs over USB (the DA14531 powered down then), restores a seed and derives the BIP-84 vector's keys | no radio, so no Bluetooth host; the SERCOM's CTS not modelled (RTS/flow control is, rsemu 0.0.31, [rsemu#226](https://github.com/rsemu/rsemu/issues/226)) |
 
+Re-run on rsemu 0.0.33 (2026-12-13, firmware 9.29.0): all seventeen
+pass with the same virtual times as on 0.0.31 (`nova.wlt` 9,240 ms,
+`nova-restore.wlt` 155,920, `restore.wlt` 168,100, `u2f-optiga.wlt`
+166,900, ...; the two bootloader scenarios with the 2019 files fetched
+into `fw/` as the README says).
+
 Re-run on rsemu 0.0.31 (2026-12-10, firmware 9.29.0) with the DA14531's
 one-byte pacing gone (the SERCOM's RTS/CTS handshaking, rsemu#226, *BitBox02
 Nova*): all seventeen scenarios pass, with the same virtual times as on

@@ -275,6 +275,11 @@ onboarding passes on all 56 (`--scenario onboarding.wlt --versions all
 --jobs 2`, 2020 s), so **280 of 280**: every release with boot code runs
 all five on 0.0.32.
 
+**Re-run on rsemu 0.0.33** (2026-12-13): the same single matrix
+(`--versions all --jobs 3`, 7130 s on a loaded shared host): **280 of
+280** on the 56 releases with boot code; the 25 runs of 5.1.0 - 5.4.1 are
+refused for want of a bootloader as before.
+
 **Why 1.2 s passed on 0.0.30 and not on 0.0.32: an rsemu change in
 0.0.31, filed as [rsemu#244](https://github.com/rsemu/rsemu/issues/244)**
 (2026-12-10). 7.4.0's button is edge-driven (from the image's code:

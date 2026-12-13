@@ -125,6 +125,13 @@ x = 60, rows of 34 px from y = 105; the TRNG gives the same twelve words
 on every run of the machine seed), and check with `wltemu glyphs show
 new-phrase.png --font $F --region 60,105,175,408`. The reader spaces
 narrow letters apart, so the scenario reads each cell with `nospace`.
+The words are the same on every run of one rsemu, not across rsemu
+releases: on 0.0.33 (2026-12-13) the phrase became "skirt cupboard
+collect myth will fringe paper adult kidney regret negative nephew", and
+its `h`, `w` and `f` had to be learned (the first run failed on them as
+`�`; with them `onboarding.wlt` passes, 112 s virtual). `boot.wlt`,
+`restore.wlt` and `passphrase.wlt` pass on 0.0.33 unchanged (16, 195 and
+202 s virtual).
 
 The passphrase keyboard (Settings, "Enter passphrase"): rows at y = 512
 (digits), 576 (q-p), 640 (`#@`, a-l), 702 (shift, z-m, erase), 765
