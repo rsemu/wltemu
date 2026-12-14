@@ -3032,13 +3032,194 @@ and `suspend.wlt`): `first-screen.wlt` passes on **13 of 14** releases. 2.12.1 i
 
 **Left:**
 
-- THP, and with it every wire-protocol scenario;
+- THP, and with it every wire-protocol scenario (done in round 11, below);
 - rsemu#272, and with it record 0, the slot-2 session, the TROPIC01
   firmware update and the configuration check on the normal path;
 - 2.12.1's menu tap;
 - which pairing slots, configuration and firmware a shipped TROPIC01
   holds, and which batch it is from [?];
 - the radio and NFC.
+
+#### Safe 7: THP, the host side (2026-12-15, round 11)
+
+wltemu's host now speaks the Trezor Host Protocol (`wltemu::drive::trezor::thp`,
+behind the `trezor` feature; the scenario steps `trezor start thp`,
+`trezor code` and `trezor session`, docs/automation.md). It was learned
+black-box: Trezor's specification, trezorlib and Suite were not read. The
+sources:
+
+- **The image's code.** Releases 2.9.3 – 2.12.5 implement THP in frozen
+  MicroPython (`trezor/wire/thp/*.py`, `apps/thp/*.py`, qstrs in 2.11.1's
+  frozen-module pool); 2.13.x moved it to Rust (`rust/src/thp/`). The
+  bytecode of 2.11.1 was disassembled with MicroPython's own MIT-licensed
+  bytecode format (a scratch disassembler: the frozen module's raw code,
+  its prelude and opcodes). Everything below marked "image" comes from it.
+- **The message definitions** of 2.13.1's Rust tables (field numbers and
+  types, `tools/trezor-schema`'s reader): `ThpCreateNewSession` (1000)
+  `{passphrase 1, on_device 2, derive_cardano 3}`, `ThpPairingRequest`
+  (1008) `{host_name 1, app_name 2}`, `ThpPairingRequestApproved` (1009),
+  `ThpSelectMethod` (1010) `{selected_pairing_method 1}`,
+  `ThpPairingPreparationsFinished` (1011), `ThpCredentialRequest` (1016)
+  `{host_static_public_key 1, autoconnect 2, credential 3}`,
+  `ThpCredentialResponse` (1017) `{trezor_static_public_key 1, credential
+  2}`, `ThpEndRequest`/`ThpEndResponse` (1018/1019), the code-entry
+  messages 1024 – 1028 (`commitment`, `challenge`,
+  `cpace_trezor_public_key`, `cpace_host_public_key` + `tag`, `secret`),
+  QR code 1032/1033, NFC 1040/1041; `ThpDeviceProperties` `{internal_model
+  1, model_variant 2, protocol_version_major 3, protocol_version_minor 4,
+  pairing_methods 5 (repeated)}`; `ThpHandshakeCompletionReqNoisePayload`
+  `{host_pairing_credential 1}`. `ThpPairingMethod`: 1 skip, 2 code entry,
+  3 QR code, 4 NFC (the frozen enum module).
+- **The running firmware's answers**, which confirmed each layer as it was
+  written: every release allocates a channel, completes the handshake,
+  pairs and answers on the encrypted channel.
+
+Public standards used: The Noise Protocol Framework (rev. 34), RFC 7748
+(X25519), NIST SP 800-38D (AES-GCM), RFC 2104 (HMAC), FIPS 180-4, RFC 9380
+§6.7.1 (Elligator 2) and the CPace draft's generator string.
+
+**Framing** (image: `trezor/wire/thp/__init__.py`, `control_byte.py`,
+`checksum.py`, `channel.py`, `interface_context.py`):
+
+- 64-byte packets. An initiation packet: `ctrl` (u8), channel id (u16
+  BE), length (u16 BE, the payload and the CRC), payload, CRC-32 (the
+  zlib/ISO 3309 one, `trezor.crypto.crc.crc32` chained over header then
+  payload, big-endian). A continuation packet: `0x80`, the channel id, the
+  next 61 bytes.
+- `ctrl`: `0x00`/`0x01` handshake init request/response, `0x02`/`0x03`
+  completion request/response, `0x04` encrypted transport, `0x20` ACK,
+  `0x40`/`0x41` channel allocation request/response, `0x42` error,
+  `0x43`/`0x44` ping/pong, `0x80` continuation. Bit 4 (`0x10`) is the
+  sequence bit, bit 3 (`0x08`) the ACK bit; the message kind is `ctrl &
+  0xE7`.
+- A `?` (`0x3F`, the old framing) is answered with the fixed report
+  `?## 00 03 00000002 08 11`: `Failure` code 17, `InvalidProtocol`.
+- Channel allocation on the broadcast channel `0xFFFF`: an 8-byte nonce;
+  the answer is the nonce, the new channel id (2 bytes) and the encoded
+  `ThpDeviceProperties`. Ping echoes its 8 bytes as a pong.
+- Alternating-bit protocol: every handshake and transport message carries
+  the sender's sequence bit and is acknowledged by an ACK whose ACK bit is
+  that sequence bit; the sender waits for it (the device retransmits up to
+  50 times, its delay growing, then gives up with "THP retransmission
+  timeout"); a message with the sequence bit already seen is acknowledged
+  again and dropped.
+- Errors (`0x42`, one byte): 1 transport busy, 2 unallocated channel, 3
+  decryption failed, 5 device locked.
+
+**Handshake** (image: `crypto.py`, `received_message_handler.py`):
+`Noise_XX_25519_AESGCM_SHA256`, the host the initiator.
+
+1. The host sends its ephemeral key and one byte (bit 0: "try to unlock",
+   the device then asks for its PIN); exactly 33 bytes.
+   `h = SHA-256(protocol name ‖ ThpDeviceProperties)` (the properties are
+   the prologue), then MixHash of the key and of the byte.
+2. The device answers its ephemeral key, its static key *masked* and
+   sealed, and an empty payload sealed (32 + 48 + 16 bytes). The mask: it
+   sends `X25519(SHA-256(s ‖ e), s)` instead of `s`, and mixes
+   `X25519(SHA-256(s ‖ e), DH(s, e_host))` for `es`, so the host's DH
+   with the masked key agrees. Its static key is derived from the
+   device secret (`bip32.from_seed(device_secret, "curve25519")`, path
+   `m/(0x80000000 | "\0THP")`): per device, minted by the firmware, nothing
+   for wltemu to provision.
+3. The host sends its static key sealed (nonce 1) and the
+   `ThpHandshakeCompletionReqNoisePayload` sealed (nonce 0 under the next
+   key): its pairing credential when it has one.
+4. The split gives (host to device, device to host). The device answers
+   one byte sealed with its sending key, nonce 0: 0 unpaired, 1 paired, 2
+   paired with autoconnect. Each direction's transport nonce counts from
+   0; the device's first is therefore 1.
+
+AES-GCM's IV is four zero bytes and the nonce (u64 BE). A transport
+payload decrypts to the session id (u8), the message type (u16 BE) and the
+protobuf message. The final handshake hash is what pairing binds to.
+
+**Sessions** (image: `received_message_handler.py`, `apps/base.py`):
+session 0 is seedless (any session id the device does not know becomes a
+seedless one). `ThpCreateNewSession`, sent on the new session's id (1 –
+255), derives the seed (with its passphrase, or on the device) and answers
+`Success` "New session created."; a device with no seed answers `Failure
+NotInitialized`.
+
+**Pairing** (image: `apps/thp/pairing.py`, `cpace.py`; every release
+offers code entry only: `pairing_methods: [2]`):
+
+1. `ThpPairingRequest` with a host and app name: the device asks "Allow
+   <app> on <host> to pair with this Trezor?" (Confirm), then answers
+   `ThpPairingRequestApproved`.
+2. `ThpSelectMethod` (2, code entry): the device draws a 16-byte secret
+   and sends `ThpCodeEntryCommitment` = SHA-256(secret); the host answers
+   `ThpCodeEntryChallenge` (32 bytes); the code is
+   `SHA-256(0x02 ‖ h ‖ secret ‖ challenge)` as a big-endian integer modulo
+   10⁶, shown on the screen ("One more step / Enter this one-time security
+   code on <host>"), and the device sends its CPace key,
+   `ThpCodeEntryCpaceTrezor`.
+3. CPace: the generator is Elligator 2 (RFC 9380, Curve25519) of the first
+   32 bytes of SHA-512(`08 "CPace255"`, `06` code, `6F` 111 zero bytes,
+   `20` h, `00`); the host's key on it, and the tag SHA-256 of the shared
+   point, in `ThpCodeEntryCpaceHostTag`. The device checks the tag and
+   reveals its secret (`ThpCodeEntrySecret`); the host checks the secret
+   opens the commitment and gives the code typed (`verified=true` in the
+   log).
+4. `ThpCredentialRequest` (the host's static key) → `ThpCredentialResponse`
+   (the device's static key and a credential for the next connection),
+   `ThpEndRequest` → `ThpEndResponse`: the channel takes every message.
+
+The host's randomness (keys, nonces, challenge) and its static key come
+from a fixed seed, so runs are deterministic; the device's code still
+differs per release and seed (its RNG), and is read off the screen as a
+user would. Not done: reconnecting with the credential, autoconnect, QR
+and NFC pairing (no release offers them over USB), the device's
+retransmission and transport-busy paths, and BLE.
+
+**Which models speak THP.** Only the Safe 7. No Safe 3 (rev. A or B) or
+Safe 5 release image carries THP code (no `trezor/wire/thp` module, no
+`rust/src/thp`, no `Noise_XX_25519_AESGCM_SHA256`; checked on every cached
+T2B1, T3B1 and T3T1 image, 2.6.3 – 2.13.1), and their scenarios keep the
+`?##` framing.
+
+**Scenarios** (`scenarios/trezor-t3w1/`): `pair.wlt`, and the five the
+Safe 5 has, each pairing first (`pair.inc`): `onboarding.wlt`,
+`restore.wlt` (`recover-abandon.inc`), `passphrase.wlt`,
+`sign-message.wlt`, `sign-btc.wlt`. What the Safe 7's screens need:
+
+- the pairing dialog's Confirm and the code's six digits, read in the
+  light face of the word pages;
+- the restore's multi-tap keyboard (abc/def/ghi at 67, 190, 312 by 148,
+  250, 352): four letters, the check mark (312, 453) completes the word
+  in green, a tap on it (190, 52) takes it;
+- the backup's words one to a page, the down arrow (273, 475) to the next;
+  the check's "Select word N from your wallet backup" ("#N" on the
+  older releases, 2.9.3 – 2.12.0 at least) among three answers;
+- the passphrase given with the session, `ThpCreateNewSession
+  passphrase=TREZOR`: the device says "The next screen shows your
+  passphrase.", shows it, and takes it with "Confirm passphrase";
+- SignMessage: "Signing address" (Continue), "Confirm message" (held);
+  SignTx: "Recipient #1" (Continue), its amount (Confirm), the total and
+  fee (held to sign).
+
+**Matrix** (`wltemu matrix --versions all --jobs 3`, all eight Safe 7
+scenarios, 2026-12-15): **100 of 112** in one run (4687 s). The eleven
+onboarding failures were glyphs: the check's numbers in its bold face
+(learned: 6 and 12; the matrix reads the font once, at its start) and an
+`i`'s dot read as a line of its own over "surprise" (`tap-match` now drops
+a line of only unknown glyphs). Re-run with those: onboarding 10 of 10
+(864 s) and 2.9.3's by `wltemu script` from the same prefix state. So
+every scenario passes on all 14 releases (2.9.3 – 2.13.1) but
+`first-screen.wlt` on 2.12.1 (its menu tap, round 9): **111 of 112**.
+
+Glyphs learned into `trezor-t3w1.glyphs` (local glyph repository): the
+pairing dialog and code screen, the recovery and onboarding screens, the
+word pages (lower-case letters of the light face: still missing f, j, q,
+v, w, x, z, which no release's backup has shown yet), the backup check's
+two faces, the passphrase, message and transaction screens, and the
+monospace faces of addresses and amounts.
+
+**Left:** reconnecting with a pairing credential and autoconnect; QR and
+NFC pairing (no release offers them on USB); the device's retransmission
+and busy paths (the host never needed them); THP over BLE (the radio is
+not modelled); a PIN-protected device's handshake unlock (`try to unlock`
+is always 0); the web panel's page does not yet offer THP (the server and
+browser calls do: `trezorStart {thp}`, `trezorCode`).
 
 ## Wire protocol
 
