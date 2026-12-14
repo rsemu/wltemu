@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
 
 /// CRC-32 as PNG uses it (ISO 3309, reflected 0xEDB88320).
-fn crc32(parts: &[&[u8]]) -> u32 {
+pub(crate) fn crc32(parts: &[&[u8]]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for p in parts {
         for &b in *p {

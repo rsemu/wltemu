@@ -33,6 +33,8 @@ pub mod matrix;
 pub mod schema;
 #[cfg(feature = "btc")]
 pub mod sign;
+#[cfg(feature = "trezor")]
+pub mod thp;
 pub mod update;
 
 /// The bytes of one message on the wire: 64-byte reports.
@@ -141,7 +143,8 @@ impl Logged {
 #[derive(Debug)]
 pub struct Session {
     schema: &'static Schema,
-    out: VecDeque<(u16, Vec<u8>)>,
+    /// Queued messages: THP session id (0 off THP), wire type, payload.
+    out: VecDeque<(u8, u16, Vec<u8>)>,
     rx: Reassembly,
     /// Messages from the device the scenario has not consumed, oldest first.
     pub inbox: VecDeque<Logged>,
@@ -161,6 +164,29 @@ pub struct Session {
     now_ns: u64,
     /// History entries [`Session::take_new`] has not returned yet.
     reported: usize,
+    /// The Trezor Host Protocol link, when the session speaks THP
+    /// ([`Session::start_thp`]); the old `?##` framing otherwise.
+    #[cfg(feature = "trezor")]
+    pub thp: Option<thp::Link>,
+    /// The THP session messages go on (0, seedless, until
+    /// `ThpCreateNewSession` opens one).
+    pub thp_sid: u8,
+    #[cfg(feature = "trezor")]
+    thp_next_sid: u8,
+    /// Code-entry pairing: the device's commitment, the host's challenge
+    /// and the device's CPace key, as they come.
+    #[cfg(feature = "trezor")]
+    thp_pairing: ThpPairing,
+}
+
+/// What a code-entry pairing has exchanged so far.
+#[cfg(feature = "trezor")]
+#[derive(Clone, Debug, Default)]
+struct ThpPairing {
+    commitment: Option<Vec<u8>>,
+    challenge: Option<Vec<u8>>,
+    trezor_cpace: Option<[u8; 32]>,
+    code: Option<String>,
 }
 
 impl Session {
@@ -180,7 +206,56 @@ impl Session {
             upload: None,
             now_ns: 0,
             reported: 0,
+            #[cfg(feature = "trezor")]
+            thp: None,
+            thp_sid: 0,
+            #[cfg(feature = "trezor")]
+            thp_next_sid: 0,
+            #[cfg(feature = "trezor")]
+            thp_pairing: ThpPairing::default(),
         }
+    }
+
+    /// Speak THP from now on: allocate a channel and do the handshake (by
+    /// itself, at the next pumps); messages queued wait for the channel.
+    /// `seed` makes the host's randomness (keys, nonces, challenge).
+    #[cfg(feature = "trezor")]
+    pub fn start_thp(&mut self, seed: &[u8]) {
+        let mut l = thp::Link::new(seed);
+        l.start();
+        self.thp = Some(l);
+        self.thp_sid = 0;
+        self.thp_next_sid = 0;
+        self.thp_pairing = ThpPairing::default();
+    }
+
+    /// Code-entry pairing: answer the device's CPace key with the code the
+    /// user read off its screen (`ThpCodeEntryCpaceHostTag`).
+    #[cfg(feature = "trezor")]
+    pub fn thp_code(&mut self, code: &str) -> Result<(), String> {
+        let link = self.thp.as_mut().ok_or("not speaking THP")?;
+        let h = link.handshake_hash().ok_or("no THP handshake yet")?;
+        let t = self
+            .thp_pairing
+            .trezor_cpace
+            .ok_or("no ThpCodeEntryCpaceTrezor from the device yet")?;
+        let code = code.trim();
+        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!("{code:?} is not a six-digit code"));
+        }
+        let private = link.random();
+        let (pk, tag) = thp::cpace_host(code.as_bytes(), &h, &private, &t);
+        self.thp_pairing.code = Some(code.into());
+        self.send(
+            "ThpCodeEntryCpaceHostTag",
+            alloc::vec![
+                (
+                    "cpace_host_public_key".to_string(),
+                    Value::Bytes(pk.to_vec())
+                ),
+                ("tag".to_string(), Value::Bytes(tag.to_vec())),
+            ],
+        )
     }
 
     /// The schema.
@@ -191,7 +266,10 @@ impl Session {
     /// The message called `name`: the schema's, or one of the bootloader's
     /// ([`update::MESSAGES`]).
     pub fn message(&self, name: &str) -> Option<&'static proto::Message> {
-        self.schema.message(name).or_else(|| update::message(name))
+        let m = self.schema.message(name).or_else(|| update::message(name));
+        #[cfg(feature = "trezor")]
+        let m = m.or_else(|| thp::message(name));
+        m
     }
 
     /// Install `image` through the bootloader: send `FirmwareErase` with its
@@ -225,10 +303,12 @@ impl Session {
         };
         self.log.push(l.line());
         self.history.push(l);
-        self.out.push_back((id, payload));
+        self.out.push_back((self.thp_sid, id, payload));
     }
 
     fn send_as(&mut self, name: &str, fields: Fields, auto: bool) -> Result<(), String> {
+        #[cfg(feature = "trezor")]
+        let fields = self.thp_outgoing(name, fields);
         let m = self
             .message(name)
             .ok_or_else(|| format!("unknown message {name}"))?;
@@ -246,7 +326,7 @@ impl Session {
         };
         self.log.push(l.line());
         self.history.push(l);
-        self.out.push_back((id, payload));
+        self.out.push_back((self.thp_sid, id, payload));
         Ok(())
     }
 
@@ -317,7 +397,7 @@ impl Session {
                         };
                         self.log.push(out.line());
                         self.history.push(out);
-                        self.out.push_back((id, payload));
+                        self.out.push_back((self.thp_sid, id, payload));
                     }
                     Err(e) => self.log.push(format!("trezor: FirmwareUpload: {e}")),
                 }
@@ -347,6 +427,8 @@ impl Session {
             .schema
             .by_wire_id(id)
             .or_else(|| update::by_wire_id(id));
+        #[cfg(feature = "trezor")]
+        let known = known.or_else(|| thp::by_wire_id(id));
         let (name, fields) = match known {
             Some(m) => match proto::decode(self.schema, m, payload) {
                 Ok(f) => (m.name.to_string(), f),
@@ -362,8 +444,19 @@ impl Session {
                 alloc::vec![("raw".to_string(), Value::Bytes(payload.to_vec()))],
             ),
         };
+        #[cfg(feature = "trezor")]
+        let fields = self.thp_received(&name, fields);
         let auto = match name.as_str() {
             "ButtonRequest" if self.auto_button_ack => Some(("ButtonAck", Vec::new())),
+            // Code-entry pairing: the commitment is answered with the
+            // host's challenge (32 random bytes).
+            #[cfg(feature = "trezor")]
+            "ThpCodeEntryCommitment" => self.thp_pairing.challenge.clone().map(|c| {
+                (
+                    "ThpCodeEntryChallenge",
+                    alloc::vec![("challenge".to_string(), Value::Bytes(c))],
+                )
+            }),
             "PassphraseRequest" => self.passphrase.clone().map(|p| {
                 (
                     "PassphraseAck",
@@ -411,6 +504,141 @@ impl Session {
         }
     }
 
+    /// A message about to go on a THP channel: a new session gets a
+    /// session id of its own (and the messages after it go with it); a
+    /// credential request without the host's key gets it.
+    #[cfg(feature = "trezor")]
+    fn thp_outgoing(&mut self, name: &str, mut fields: Fields) -> Fields {
+        let Some(link) = &self.thp else {
+            return fields;
+        };
+        match name {
+            "ThpCreateNewSession" => {
+                self.thp_next_sid = self.thp_next_sid.wrapping_add(1).max(1);
+                self.thp_sid = self.thp_next_sid;
+            }
+            "ThpCredentialRequest"
+                if !fields.iter().any(|(n, _)| n == "host_static_public_key") =>
+            {
+                fields.push((
+                    "host_static_public_key".to_string(),
+                    Value::Bytes(link.static_public().to_vec()),
+                ));
+            }
+            _ => {}
+        }
+        fields
+    }
+
+    /// A THP message from the device, before it is logged: what pairing
+    /// keeps of it, and the host's checks added to its fields.
+    #[cfg(feature = "trezor")]
+    fn thp_received(&mut self, name: &str, mut fields: Fields) -> Fields {
+        let Some(link) = self.thp.as_mut() else {
+            return fields;
+        };
+        let bytes = |f: &Fields, n: &str| match proto::get(f, n) {
+            Some(Value::Bytes(b)) => Some(b.clone()),
+            _ => None,
+        };
+        match name {
+            "ThpCodeEntryCommitment" => {
+                self.thp_pairing.commitment = bytes(&fields, "commitment");
+                self.thp_pairing.challenge = Some(link.random().to_vec());
+            }
+            "ThpCodeEntryCpaceTrezor" => {
+                self.thp_pairing.trezor_cpace = bytes(&fields, "cpace_trezor_public_key")
+                    .and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok());
+            }
+            "ThpCodeEntrySecret" => {
+                // The secret opens the commitment, and with the challenge
+                // and the handshake gives the code the user typed.
+                let secret = bytes(&fields, "secret").unwrap_or_default();
+                let p = &self.thp_pairing;
+                let opens = p.commitment.as_deref() == Some(&thp::sha256_of(&secret)[..]);
+                let code = match (link.handshake_hash(), &p.challenge) {
+                    (Some(h), Some(c)) => Some(thp::code_entry_code(&h, &secret, c)),
+                    _ => None,
+                };
+                let matches =
+                    code.is_some_and(|c| p.code.as_deref() == Some(&format!("{c:06}")[..]));
+                self.log.push(format!(
+                    "trezor: THP code entry: the secret {} the commitment, the code {}",
+                    if opens { "opens" } else { "does NOT open" },
+                    match code {
+                        Some(c) if matches => format!("{c:06} is the one typed"),
+                        Some(c) => format!("is {c:06}, NOT the one typed"),
+                        None => "cannot be checked".into(),
+                    }
+                ));
+                fields.push(("verified".to_string(), Value::Bool(opens && matches)));
+            }
+            _ => {}
+        }
+        fields
+    }
+
+    /// One pump of a THP session: packets in, events out, the next message
+    /// on its way once the last one is acknowledged.
+    #[cfg(feature = "trezor")]
+    fn pump_thp(&mut self, wallet: &mut dyn Wallet) {
+        let bytes = wallet.usb_take();
+        let Some(link) = self.thp.as_mut() else {
+            return;
+        };
+        link.tick(1_000_000);
+        let events = link.feed(&bytes);
+        for e in events {
+            let pseudo = |name: &str, fields: Fields, auto: bool, at_ns: u64| Logged {
+                dir: Dir::In,
+                at_ns,
+                name: name.to_string(),
+                wire_id: 0,
+                fields,
+                auto,
+            };
+            match e {
+                thp::Event::Allocated(cid, props) => {
+                    let m = thp::message("ThpDeviceProperties").expect("defined");
+                    let mut f = proto::decode(self.schema, m, &props).unwrap_or_default();
+                    f.insert(0, ("channel".to_string(), Value::Int(i64::from(cid))));
+                    let l = pseudo("ThpChannelAllocation", f, true, self.now_ns);
+                    self.log.push(l.line());
+                    self.history.push(l);
+                }
+                thp::Event::Handshake(state) => {
+                    let f = alloc::vec![("state".to_string(), Value::Int(i64::from(state)))];
+                    let l = pseudo("ThpHandshakeCompletion", f, true, self.now_ns);
+                    self.log.push(l.line());
+                    self.history.push(l);
+                }
+                thp::Event::Error(code) => {
+                    let f = alloc::vec![("code".to_string(), Value::Int(i64::from(code)))];
+                    let l = pseudo("ThpTransportError", f, false, self.now_ns);
+                    self.log.push(l.line());
+                    self.history.push(l.clone());
+                    self.inbox.push_back(l);
+                }
+                thp::Event::Note(n) => self.log.push(n),
+                thp::Event::Message(_sid, id, payload) => self.received(id, &payload),
+            }
+        }
+        let Some(link) = self.thp.as_mut() else {
+            return;
+        };
+        if link.can_send()
+            && let Some((sid, id, payload)) = self.out.pop_front()
+        {
+            link.send(sid, id, &payload);
+        }
+        if wallet.usb_ready() {
+            let tx = link.take_tx();
+            if !tx.is_empty() {
+                wallet.usb_send(&tx);
+            }
+        }
+    }
+
     /// Advance the session's clock (the driver's virtual time).
     pub fn tick(&mut self, ns: u64) {
         self.now_ns += ns;
@@ -450,6 +678,10 @@ impl Session {
         if !self.log.is_empty() {
             return Some("log lines not given out".into());
         }
+        #[cfg(feature = "trezor")]
+        if self.thp.is_some() {
+            return Some("a THP channel open (its keys are not kept in a run state)".into());
+        }
         None
     }
 }
@@ -457,11 +689,16 @@ impl Session {
 impl Attachment for Session {
     fn pump(&mut self, wallet: &mut dyn Wallet) -> Result<(), String> {
         self.tick(1_000_000);
+        #[cfg(feature = "trezor")]
+        if self.thp.is_some() {
+            self.pump_thp(wallet);
+            return Ok(());
+        }
         for (id, payload) in self.rx.feed(&wallet.usb_take()) {
             self.received(id, &payload);
         }
         if wallet.usb_ready()
-            && let Some((id, payload)) = self.out.pop_front()
+            && let Some((_, id, payload)) = self.out.pop_front()
         {
             wallet.usb_send(&frame(id, &payload));
         }
@@ -503,7 +740,7 @@ mod tests {
     fn messages_the_schema_lacks_go_by_wire_id() {
         let mut s = Session::new(&schema::SCHEMA);
         s.send_raw(78, alloc::vec![1, 2]);
-        assert_eq!(s.out.pop_front(), Some((78, alloc::vec![1, 2])));
+        assert_eq!(s.out.pop_front(), Some((0, 78, alloc::vec![1, 2])));
         assert!(s.log[0].contains("#78"), "{:?}", s.log);
         s.received(77, &[9; 64]);
         let m = s.take().expect("an unknown message reaches the inbox");
@@ -517,11 +754,14 @@ mod tests {
         let image: Vec<u8> = (0..=255u8).cycle().take(300).collect();
         s.start_upload(image.clone()).unwrap();
         // FirmwareErase {length: 300}.
-        assert_eq!(s.out.pop_front(), Some((6, alloc::vec![0x08, 0xac, 0x02])));
+        assert_eq!(
+            s.out.pop_front(),
+            Some((0, 6, alloc::vec![0x08, 0xac, 0x02]))
+        );
         // FirmwareRequest {offset: 100, length: 50}.
         s.received(8, &[0x08, 100, 0x10, 50]);
         assert!(s.inbox.is_empty());
-        let (id, payload) = s.out.pop_front().expect("answered");
+        let (_, id, payload) = s.out.pop_front().expect("answered");
         assert_eq!(id, 7);
         assert_eq!(payload[..2], [0x0a, 50]);
         assert_eq!(payload[2..], image[100..150]);
