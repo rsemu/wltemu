@@ -278,8 +278,10 @@ The virtual times moved by 0.1 to 0.4 s against 0.0.31's (StickV: restore
 14.78 s, sign-psbt 22.00, UR 30.49, BBQr 23.08, passphrase 61.83,
 new-mnemonic-camera 21.47, dice 205.28 with the longer wait; Amigo:
 restore 14.53, sign-psbt 19.12, UR 22.66, BBQr 20.53, passphrase 23.50,
-new-mnemonic-camera 20.59, dice 54.83); the same on rsemu 0.2 for those
-checked there (docs/scenarios.md).
+new-mnemonic-camera 20.59, dice 54.83). On the rsemu 0.2 crates
+(2026-12-14) all fourteen again, in two `wltemu matrix --versions 26.11.0
+--jobs 3` runs (3163 s StickV, 962 s Amigo, from kept prefix states),
+with those virtual times to the millisecond.
 
 **What moved them: rsemu 0.0.32's camera reset, a fix** (traced
 2026-12-13). wltemu built at the rsemu 0.0.31 bump and at the 0.0.32 bump
