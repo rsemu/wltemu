@@ -295,7 +295,7 @@ pub static MODELS: &[Model] = &[
             FirmwareSource::ColdcardArchive { dir: "mk", tag: "" },
             catcard("catcard-mk3-"),
         ],
-        status: Status::Boots,
+        status: Status::Runs,
     },
     Model {
         id: "coldcard-mk4",
@@ -335,7 +335,7 @@ pub static MODELS: &[Model] = &[
             },
             catcard("catcard-mk4-mk5-"),
         ],
-        status: Status::Boots,
+        status: Status::Runs,
     },
     Model {
         id: "coldcard-mk5",
@@ -375,7 +375,7 @@ pub static MODELS: &[Model] = &[
             },
             catcard("catcard-mk4-mk5-"),
         ],
-        status: Status::Boots,
+        status: Status::Runs,
     },
     Model {
         id: "coldcard-q1",
@@ -437,7 +437,7 @@ pub static MODELS: &[Model] = &[
             },
             catcard("catcard-q1-"),
         ],
-        status: Status::Boots,
+        status: Status::Runs,
     },
     // ---- SatoshiLabs Trezor -----------------------------------------------
     // Every hardware fact below is pending a datasheet/teardown source in
@@ -1288,7 +1288,7 @@ pub static MODELS: &[Model] = &[
             repo: "cryptoadvance/specter-diy",
             prefix: "initial_firmware_",
         }],
-        status: Status::Planned,
+        status: Status::Runs,
     },
     // ---- KeepKey -----------------------------------------------------------
     // Firmware LGPL-3.0, derived from Trezor's GPL code: never read

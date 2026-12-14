@@ -14,14 +14,20 @@ compared across versions, and driven by scripts.
 - **Coldcard**: Mk3, Mk4, Mk5, Q, with stock firmware and [CatCard](../coldcard/catcard)
 - **Trezor**: Model One, Model T, Safe 3, Safe 5, Safe 7
 - **OneKey**: Classic, Classic 1S, Touch, Pro
+- **BitBox02**: with the ATECC608 or the OPTIGA Trust M, and the Nova
+- **Foundation**: Passport Founder's Edition
+- **Krux**: M5StickV, Maix Amigo
+- **Specter DIY** (STM32F469 Discovery)
+- **KeepKey**
 - **Ledger**: Nano S, on images the user loads: wltemu provides no Ledger
   or ST image ([`docs/wallets/ledger.md`](docs/wallets/ledger.md))
 
 It runs natively (`wltemu` CLI, a local web UI served by `wltemu serve`) and in
 the browser at <https://rsemu.github.io/wltemu/>.
 
-> **Status: scaffold.** The model catalog and the firmware image parsers work.
-> No wallet boots yet. See [`docs/PLAN.md`](docs/PLAN.md).
+> **Status:** every model listed above runs its vendor firmware to the UI and
+> is driven by scenarios (`docs/scenarios.md`); `cargo run -- models` gives
+> each model's status. See [`docs/PLAN.md`](docs/PLAN.md).
 
 ```sh
 cargo run -- models                        # every model, its chips and status
