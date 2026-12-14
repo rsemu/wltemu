@@ -6,8 +6,11 @@
 # The firmware passes the BLE authentication, opens its TROPIC01 session,
 # shows "Trezor Safe 7", then its home screen, with the label "Trezor
 # Safe 7" in the top bar; a tap on the menu button opens the device menu
-# (touch on PC3), and its close button goes back home. No host: the Safe 7's
-# USB does not come up yet (rsemu#270), so no wire-protocol step runs.
+# (touch on PC3), and its close button goes back home. Then the host: the
+# device enumerates on USB (OTG_HS, rsemu#270) and answers a plain
+# `Initialize` with `Failure` `InvalidProtocol`: every Safe 7 release
+# speaks only the Trezor Host Protocol (THP), which wltemu's host does not
+# speak yet (docs/wallets/trezor.md, *Safe 7: round 10*).
 
 model      trezor-t3w1
 image      fw:2.13.1
@@ -41,3 +44,6 @@ touch   340 48 100ms                      # close
 wait    screen !~ "Settings" within 5s
 settle  1s                  within 10s
 expect  screen !~ "Power"
+trezor  start
+trezor  send   Initialize
+trezor  expect Failure code=InvalidProtocol within 10s

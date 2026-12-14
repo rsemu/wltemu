@@ -39,7 +39,8 @@
 //! authentication passes, the TROPIC01 session opens, and every release
 //! reaches its home screen on the bootloader it names (2.1.14, 2.1.15 and
 //! 2.1.17 taken from the copy a release carries, [`carried_bootloader`]);
-//! its menu opens by touch. USB stays off (rsemu#270). The earlier loops
+//! its menu opens by touch, and it enumerates on USB (OTG_HS, rsemu#270),
+//! where it speaks only THP, which wltemu's host does not yet. The earlier loops
 //! are gone: the ~150 ms restart loop was the monitor giving up on the OPTIGA (not on I2C4 then), and the ~280 ms one
 //! after it a `NOCP` fault, the Non-secure FPU left off (see [`HANDOFF`]).
 //!
@@ -188,34 +189,16 @@ const EDITS: &[crate::board::Edit] = &[
 const GLASS: (u32, u32) = (50, 380);
 
 /// rsemu's nRF52832 chip template, the Safe 7's BLE part (`instance ble`
-/// in the board file), with one edit.
-///
-/// STOP-GAP (rsemu#265): the template maps nothing at the Cortex-M4's
-/// ROM table (`0xF0000000`), and the application's start-up (Nordic's MDK
-/// errata checks, from the image's code: `0x34E8A`) reads its PID0 at
-/// `0xF0000FE0` to tell the part whatever FICR says; the read bus-faults
-/// into a halt. A ROM page there, [`super::ble::romtable`], as media
-/// `ble-romtable`.
+/// in the board file), as rsemu ships it. Its ROM table at `0xF0000000`
+/// (rsemu-dev-nrf52 0.2.6, rsemu#265) answers the PID0 read of Nordic's
+/// MDK errata checks in the application's start-up (`0x34E8A`, from the
+/// image's code).
 fn nrf_template() -> Result<alloc::string::String> {
     let cat = crate::emu::catalog().map_err(super::board::rs)?;
     let text = cat.template("nrf52832-chip").ok_or(Error::Unimplemented(
         "rsemu's nrf52832 chip template is not compiled in",
     ))?;
-    let at = "  map mem 0x00000000 size 512K = nvmc.flash";
-    if text.matches(at).count() != 1 {
-        return Err(Error::Emulator(alloc::string::String::from(
-            "rsemu's nrf52832 chip template no longer matches the ROM-table edit",
-        )));
-    }
-    Ok(text.replacen(
-        at,
-        concat!(
-            "  object romtab \"rom\" { size = 4K, image = \"ble-romtable\" }\n",
-            "  map mem 0xf0000000 size 4K = romtab\n",
-            "  map mem 0x00000000 size 512K = nvmc.flash"
-        ),
-        1,
-    ))
+    Ok(alloc::string::String::from(text))
 }
 
 /// How the board was started.
@@ -372,17 +355,63 @@ pub fn tropic_pairing_pub(secret: &[u8; 32], usage: u8) -> [u8; 32] {
 /// the public keys of the firmware's pairing slots 1 and 2 (as Trezor's
 /// factory writes them [?]: which slots a shipped part holds, and whether
 /// slot 0's factory key is invalidated, is not established). Slot 0 is
-/// left blank.
+/// left blank. Its CHIP_ID and R-Config are the board's media
+/// `tropic-chip-id` ([`tropic_chip_id`]) and `tropic-r-config`
+/// ([`tropic_r_config`]).
 fn tropic_object(seed: u64) -> alloc::string::String {
     let hex = |b: &[u8; 32]| -> alloc::string::String {
         b.iter().map(|x| alloc::format!("{x:02x}")).collect()
     };
     alloc::format!(
-        "object tropic01 \"tropic.tropic01\" {{ seed = seed, st-priv = \"{}\", pairing-key${{\"-1\"}} = \"{}\", pairing-key${{\"-2\"}} = \"{}\" }}",
+        "object tropic01 \"tropic.tropic01\" {{ seed = seed, st-priv = \"{}\", pairing-key-1 = \"{}\", pairing-key-2 = \"{}\", chip-id = \"tropic-chip-id\", r-config = \"tropic-r-config\" }}",
         hex(&tropic_st_priv(seed)),
         hex(&tropic_pairing_pub(&pairing_secret(seed), 3)),
         hex(&tropic_pairing_pub(&tropic_secret(seed), 4)),
     )
+}
+
+/// The batch the emulated TROPIC01 says it comes from: CHIP_ID bytes
+/// 96-100 (`BATCH_ID`, ODU_TR01 User API Table 7).
+///
+/// From the image's code (2.12.2 – 2.13.1's secure monitor; 2.13.1
+/// `0x0C068E84`): the monitor reads the CHIP_ID (`Get_Info_Req`) and picks
+/// the TROPIC01 configuration it expects by comparing these five bytes with
+/// a table of four batches (2.13.1 `0x0C088360`); a part from none of them
+/// fails the configuration check (`main.c`:136). This is the table's first
+/// entry. Which batch a given unit's part is from is not known [?].
+const TROPIC_BATCH: [u8; 5] = [0x19, 0x07, 0x11, 0x11, 0x07];
+
+/// The emulated TROPIC01's CHIP_ID object (ODU_TR01 User API Table 7, 128
+/// bytes), as rsemu's part synthesises one (version 1.0.0.0, silicon
+/// revision `ACAB`, the QFN32 package, part number `TR01-C2P-T101`) with a
+/// serial number minted from the seed and the batch [`TROPIC_BATCH`].
+pub fn tropic_chip_id(seed: u64) -> Vec<u8> {
+    let mut id = vec![0u8; 128];
+    id[0..4].copy_from_slice(&[1, 0, 0, 0]);
+    id[28..32].copy_from_slice(b"ACAB");
+    id[32..34].copy_from_slice(&[0x80, 0xAA]);
+    id[42..46].copy_from_slice(&[0, 1, 0, 0]);
+    id[52..68].copy_from_slice(&minted(b"wltemu trezor-t3w1 TROPIC01 serial", seed)[..16]);
+    id[68..84].copy_from_slice(b"TR01-C2P-T101\0\0\0");
+    id[96..101].copy_from_slice(&TROPIC_BATCH);
+    id
+}
+
+/// The emulated TROPIC01's R-Config as a provisioned unit's part holds it:
+/// the factory state (all ones, DS Rev. A.11 §7.2.2) but for
+/// `CFG_START_UP` bit 3, `MAINTENANCE_ENA`, clear.
+///
+/// From the image's code (2.13.1's secure monitor): at every start the
+/// monitor reads `R_Config` address 0 (`0x0C069818`, `0x0C06AFC8`) and
+/// takes `MAINTENANCE_ENA` set as a TROPIC01 firmware update left in
+/// progress, which it then tries to resume (`0x0C069AB4`); it sets the bit
+/// itself before an update (`0x0C069B9C`). A part fresh from the fab has it
+/// set, so a factory that ran the firmware's own provisioning leaves it
+/// clear. The rest of the configuration the firmware checks against its
+/// own tables and writes itself (`0x0C0692BC`); which values a shipped
+/// part holds before that is not known [?].
+pub fn tropic_r_config() -> Vec<u8> {
+    (!(1u32 << 3)).to_le_bytes().to_vec()
 }
 
 /// The secret area's records, in the first 8 KiB page of flash
@@ -491,14 +520,20 @@ fn flash_image(
     // Record 2, its TROPIC01's `ST_PUB`, wrapped the same way
     // ([`tropic_st_priv`]).
     //
-    // STOP-GAP (rsemu#268): record 0 ([`tropic_secret`]) is withheld. With
+    // STOP-GAP (rsemu#272): record 0 ([`tropic_secret`]) is withheld. With
     // it present the monitor's main (`0x0C05EF64`, from the image's code)
-    // goes on to resume a TROPIC01 firmware update (`0x0C069AB4`): it reads
-    // user-data slot 8 and takes an OK with no data as "nothing to resume",
-    // where rsemu's part answers an erased slot with FAIL, and the monitor
-    // stops on "Failed to restore FW update in progress". Without record 0
-    // it skips that and the TROPIC01 configuration check, and opens its
-    // sessions on pairing slot 1 (record 1's key) instead of slot 2.
+    // treats the unit as provisioned: it resumes a TROPIC01 firmware update
+    // if one is pending (`0x0C069AB4`), checks the TROPIC01's configuration
+    // against its own tables (`0x0C0696C0`, `0x0C0692BC`), and opens its
+    // sessions on pairing slot 2 (record 0's key). Both checks pass here
+    // (rsemu#268 is fixed; [`tropic_chip_id`], [`tropic_r_config`]), and
+    // the Non-secure firmware starts. At about 4.9 s it then calls the
+    // monitor's TROPIC01-update service (`0x0C069B00`): rsemu's part
+    // reports firmware 1.0.0 and cannot be updated (`GEN_ERR` in
+    // maintenance mode), so after "Please wait..." the MCU restarts with
+    // the update marked in progress and halts on "Failed to restore FW
+    // update in progress" (`main.c`:134). Without record 0 the monitor skips
+    // all of it and opens its sessions on slot 1 (record 1's key).
     let st_pub = X25519PrivateKey::from_bytes(tropic_st_priv(seed)).public_key();
     let _ = SECRET_RECORD;
     for (at, data) in [
@@ -582,7 +617,8 @@ pub(crate) fn open(
         media: vec![
             ("firmware", flash),
             ("ble-fw", ble_flash),
-            ("ble-romtable", super::ble::romtable()),
+            ("tropic-chip-id", tropic_chip_id(unit)),
+            ("tropic-r-config", tropic_r_config()),
         ],
         entropy: ENTROPY,
         touch: Some("touch"),
@@ -679,7 +715,7 @@ mod tests {
         k[31] = (k[31] & 0x7f) | 0x40;
         let public = X25519PrivateKey::from_bytes(k).public_key();
         let hex: alloc::string::String = public.iter().map(|b| alloc::format!("{b:02x}")).collect();
-        assert!(line.contains(&alloc::format!("pairing-key${{\"-1\"}} = \"{hex}\"")));
+        assert!(line.contains(&alloc::format!("pairing-key-1 = \"{hex}\"")));
         // Another seed, other keys.
         assert_ne!(tropic_object(2), line);
         assert_eq!(
@@ -706,7 +742,7 @@ mod tests {
         assert_eq!(flash.len(), 4 << 20);
         // The secret area: erased but for its header, record 1 (the BLE
         // pairing secret) and record 2 (the TROPIC01's ST_PUB); record 0
-        // withheld (STOP-GAP, rsemu#268).
+        // withheld (STOP-GAP, rsemu#272).
         assert_eq!(&flash[..4], b"TRZS");
         assert!(flash[4..0x830].iter().all(|&b| b == 0xff));
         assert!(flash[0x830..0x850].iter().any(|&b| b != 0xff));

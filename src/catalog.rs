@@ -673,9 +673,11 @@ pub static MODELS: &[Model] = &[
         // Every published release on the bootloader it names reaches its
         // home screen, with the BLE part authenticated and the TROPIC01's
         // session open, and its device menu is driven by touch
-        // (scenarios/trezor-t3w1/first-screen.wlt). USB does not come up
-        // (rsemu#270), so no wire-protocol scenario runs yet
-        // (docs/wallets/trezor.md, *Safe 7: round 8*).
+        // (scenarios/trezor-t3w1/first-screen.wlt), and suspends and wakes
+        // through its bootloader (suspend.wlt). It enumerates on USB, but
+        // speaks only the Trezor Host Protocol (THP), which wltemu's host
+        // does not yet, so no wire-protocol scenario runs
+        // (docs/wallets/trezor.md, *Safe 7: round 10*).
         status: Status::Runs,
     },
     // ---- OneKey ------------------------------------------------------------

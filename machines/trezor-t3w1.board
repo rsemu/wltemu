@@ -116,6 +116,16 @@
   # in 40 ms before it gives up and restarts. rsemu's model, its secrets
   # from the machine seed, as on the Safe 5.
   object optiga "infineon.optiga" { bus = "i2c4", seed = seed }
+  # Its reset (or supply switch) [?]: PD10. Black-box, the GPIO registers
+  # 2.13.1 leaves programmed (WLTEMU_PEEK): the secure monitor makes PD10
+  # an output at about 1.39 s, holds it low for 20 ms and then high before
+  # its first OPTIGA transfer (PD14 is made an output and held low with it,
+  # as the Safe 5 holds PF13); waking from suspend, the firmware pulses it
+  # low for about 10 ms again before it restarts the MCU into the
+  # bootloader, which then opens the OPTIGA with a fresh link (frame number
+  # 0, no resynchronisation). The same shape as the Safe 5's PB1 and the
+  # Safe 3's PE13 and PD9.
+  wire gpiod.p10 -> optiga.rst { pull = "up" }
 
   # -- the DSI panel: an ST7701S-class controller [?] -------------------------
   #
@@ -204,8 +214,8 @@
   # its select a GPIO, P0.00 [?], which the bus does not see: the transfer
   # is the select) on the `ble-spi` bus (rsemu#251).
   #
-  # The template comes from src/wallet/trezor/t3w1.rs (`nrf_template`):
-  # rsemu's `nrf52832-chip` with a STOP-GAP for its ROM table (rsemu#265).
+  # The template is rsemu's `nrf52832-chip` as it ships
+  # (src/wallet/trezor/t3w1.rs, `nrf_template`).
   instance ble = nrf52832(firmware = "ble-fw", seed = seed, link = "ble", side = "b", spi0 = "ble-spi", air = "ble-air")
   replace object usart3 "st.usart" { clock = uartclk, variant = "u5", link = "ble" }
   replace object spi1 "stm32.spi-h7" { clock = pclk2, variant = "u5", fifo = 16, link = "transactional", bus = "ble-spi", slave = true }

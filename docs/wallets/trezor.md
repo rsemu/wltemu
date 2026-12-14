@@ -1606,7 +1606,9 @@ instructions or while the core sleeps, so start it just before the fault
 **No THP**: 2.13.1 on both answers a plain `Initialize` (wire id 0, `?##`
 framing on 64-byte reports) with `Features`, as the Model T does; nothing
 in the exchange asks for a Trezor Host Protocol handshake. Whether later
-releases (or the Safe 7) need one is not established here.
+releases need one is not established here. The Safe 7 does: every
+release answers a plain `Initialize` with `Failure` `InvalidProtocol`
+(*Safe 7: round 10*).
 
 **The OPTIGA, as the firmware provisions it.** On first boot 2.13.1 talks
 to the part in the clear (no Shielded Connection, so the Platform Binding
@@ -1928,6 +1930,10 @@ everything, above.
   DRV2624/2625 haptic driver),
   [rsemu#250](https://github.com/rsemu/rsemu/issues/250) (the STWLC32
   wireless-power receiver).
+  #264, #265, #267, #268, #269 and #270 are in the 0.2 crates (round 10:
+  their stop-gaps are gone but record 0's). Open:
+  [rsemu#272](https://github.com/rsemu/rsemu/issues/272) (the TROPIC01's
+  firmware version and update; record 0 withheld until it is fixed).
 - Safe 5 and Safe 3 rev. B: rsemu#147 (ST7789 `COLMOD`), #148 (HASH under
   DMA) and #149's U5 I2C, SPI, OTG_FS, GPDMA requests, TAMP and SAES are in
   0.0.27; #151 (ST7789 glass polarity), #155 (OPTIGA HMAC authorization)
@@ -2012,8 +2018,11 @@ everything, above.
   [?], from its image's vector table) and its pins: PG0 its reset and PE15
   its bootloader strap (and P0.14) [?], P0.29 to PE11 and P0.25 to PE7 [?]
   (*Safe 7: the BLE co-processor*); what the firmware waits for after its
-  first exchange with the application; the OPTIGA's
-  reset pin and the TROPIC01's GPO; what the boardloader leaves (the RTC
+  first exchange with the application; whether PD10 is the OPTIGA's
+  reset or its supply switch, and what PD14 is; the TROPIC01's GPO;
+  which batch a unit's TROPIC01 is from, and its configuration and
+  firmware versions as shipped (*Safe 7: round 10*); the Trezor Host
+  Protocol (THP), which no source this project may read specifies; what the boardloader leaves (the RTC
   clock, and `NSACR` = 0xC00, which the firmware needs, *On rsemu
   0.0.33*); the board-capabilities block's place (`0x0C00BF00` [?]); the
   `TRZQ` header's fields at +0x20 and +0x28; the HSE (32 MHz, inferred
@@ -2900,6 +2909,136 @@ base `0x0805E000`) and from peeking the running emulator.
 
 The matrix is unchanged by this round: **13 of 14** (`wltemu matrix
 --versions all --jobs 3`, 423 s), 2.12.1 the one failure.
+
+#### Safe 7: round 10 (2026-12-14): rsemu's fixes, USB, suspend and wake
+
+All six rsemu issues the Safe 7 waited on are closed. Each fix was
+checked against the crate source of the locked release:
+
+| issue | release | what it changed here |
+| --- | --- | --- |
+| [#265](https://github.com/rsemu/rsemu/issues/265) | rsemu-dev-nrf52 0.2.6 | the `nrf52832-chip` template maps the ROM table at `0xF0000000`. The ROM-table page and its edit to the template are gone; the template is used as it ships |
+| [#269](https://github.com/rsemu/rsemu/issues/269) | rsemu-core 0.2.7 | `pairing-key-1` and `pairing-key-2` are written plainly; the `${"-1"}` spelling is gone |
+| [#264](https://github.com/rsemu/rsemu/issues/264) | rsemu-dev-nrf52 0.2.6 | the nRF RNG keeps its seed across a load. `a_safe_7_forks_identically_across_both_chips` compares whole states again: a state saved at 2 s and loaded matches the straight run byte for byte at 5 s, through the nRF52's restart (55 s, 2.13.1) |
+| [#267](https://github.com/rsemu/rsemu/issues/267) | rsemu-dev-stm32 0.3.3 | the bootloader re-entered after the firmware draws its screens; no "IA" screen (below, *Suspend and wake*) |
+| [#270](https://github.com/rsemu/rsemu/issues/270) | rsemu-dev-usb 0.2.4, rsemu-dev-stm32 0.3.3 | the U5G9's OTG_HS with its embedded PHY attaches; nothing to change in the board, whose `usb` bus was already wired |
+| [#268](https://github.com/rsemu/rsemu/issues/268) | rsemu-dev-secure 0.2.6 | an empty user-data slot reads OK with no data. The firmware's slot-8 read now passes, but record 0 stays withheld for a new reason ([#272](https://github.com/rsemu/rsemu/issues/272), below) |
+
+**Record 0 tried, and withheld again (rsemu#272).** With record 0 in the
+secret area, 2.13.1's monitor treats the unit as provisioned. Two more
+things the emulated TROPIC01 needed, from the image's code (2.13.1's
+secure monitor):
+
+1. **Its R-Config with `CFG_START_UP[MAINTENANCE_ENA]` (bit 3) clear.**
+   - At every start the monitor reads R-Config address 0 (`0x0C069818`,
+     `R_Config_Read` built at `0x0C06C3B4`).
+   - It takes the bit set as a TROPIC01 firmware update left in progress,
+     and tries to resume it (`0x0C069AB4`).
+   - It sets the bit itself when it starts an update (`0x0C069B9C`).
+   - A part fresh from the fab has every configuration bit set (DS
+     §7.2.2). A provisioned unit's part therefore has the bit clear. The
+     board now gives the part that R-Config (`t3w1::tropic_r_config`).
+     The rest of the configuration the firmware checks against its own
+     tables and writes itself (`0x0C0692BC`, 27 words at the addresses of
+     the table `0x0C08832A`). What a shipped part holds before that is
+     [?].
+2. **A CHIP_ID from a batch the firmware knows.**
+   - The monitor picks the configuration it expects by the CHIP_ID's
+     `BATCH_ID`, bytes 96–100 (`0x0C068E84`).
+   - It compares them with four batches (`0x0C088360` in 2.13.1; the
+     same table in 2.12.2 – 2.13.1, absent before).
+   - rsemu's synthesised CHIP_ID has zeros there.
+   - The board now gives the part a CHIP_ID shaped as rsemu's, with the
+     table's first batch (`t3w1::tropic_chip_id`; which batch a unit's
+     part is from is [?]).
+
+With both, and rsemu#268's fix, 2.13.1 passes the resume check and the
+configuration check (`main.c`:134 and :136) and starts its Non-secure
+firmware. At about 4.9 s the firmware then calls the monitor's
+TROPIC01-update service (`0x0C069B00`; stopped there with
+`WLTEMU_STEP_PC`):
+
+1. It sets `MAINTENANCE_ENA` and reboots the part into maintenance mode.
+2. "Please wait..." shows on the screen.
+3. rsemu's part reports firmware 1.0.0 for both cores, and answers the
+   update requests `GEN_ERR`: it has no firmware to update.
+4. About 2 s later the MCU restarts with the update marked in progress,
+   and the next start stops on "Failed to restore FW update in progress"
+   (`main.c`:134).
+
+The image bundles RISC-V and SPECT firmware whose versions are
+`00 00 01 02` and `00 00 03 01` in `Get_Info_Req` order (`0x0C0914C0`,
+`0x0C08B67C`). Filed as
+[rsemu#272](https://github.com/rsemu/rsemu/issues/272): either a
+property for the reported versions or a part that takes the update.
+Until then record 0 stays withheld (STOP-GAP, `t3w1::flash_image`). The
+monitor then skips all of this, as before. The R-Config and CHIP_ID stay
+provisioned: they are harmless without record 0, and needed with it.
+
+**USB enumerates, and the Safe 7 speaks only THP.** With rsemu#270 fixed,
+every release enumerates (`usb=1209:53c1 configured`) and shows the green
+"connected" dot in its top bar. A plain `Initialize` (`?##` framing) is
+answered with `Failure` `InvalidProtocol`, on 2.9.3, 2.11.1 and 2.13.1
+alike. The Safe 7 speaks only the Trezor Host Protocol (THP): channel
+allocation, a Noise handshake and pairing before any message.
+
+wltemu's host does not speak THP. Its specification is in Trezor's
+repository and its implementation in trezorlib, both off limits
+(CLAUDE.md). It has to be learned black-box, from the image's code and
+from the device's answers. None of the Safe 5's wire-protocol scenarios
+(onboarding, restore, passphrase, sign-message, sign-tx) can run on the
+Safe 7 until then. `first-screen.wlt` now ends by checking the
+enumeration and the `InvalidProtocol` answer.
+
+**Suspend and wake.** A press of the power button on the home screen
+suspends the device:
+
+- the screen goes dark (PB9, the backlight's enable [?], low);
+- the MCU sleeps with its GPIO state kept.
+
+A second press wakes it. The firmware then:
+
+1. pulses the BLE part's reset (PG0, 50 ms);
+2. pulses **PD10** low for about 10 ms;
+3. restarts the MCU.
+
+Bootloader 2.1.17 runs again and opens the OPTIGA with a fresh link:
+frame number 0, no resynchronisation. Before this round, the bootloader
+then stopped on "Failure / Internal error / Cannot initialize optiga. /
+optiga_init.c:62". That was a missing board wire, not rsemu#267: PD10
+went nowhere, so the part kept its old link state.
+
+PD10 is the OPTIGA's reset or supply [?], as PB1 is on the Safe 5:
+
+- the monitor makes it an output at about 1.39 s on the first boot;
+- holds it low for 20 ms, then high, before its first OPTIGA transfer;
+- PD14 is made an output and held low with it.
+
+It is now wired to the part's `rst` (`machines/trezor-t3w1.board`). With
+it, the device wakes through the bootloader, which draws correctly (no
+"IA" screen), and returns to its home screen. The new scenario
+`suspend.wlt` covers it.
+
+**2.12.1's menu tap**, re-checked on the new crates: it still redraws the
+home screen instead of opening the menu. Nothing changed (round 9).
+
+**Glyphs.** The large face's "Failure" and "Wait for Trezor restart", and
+"Please visit trezor.io/rsod" from the error screen, learned into
+`trezor-t3w1.glyphs` (84 glyphs; local glyph repository). In this face
+`I` and `l` are the same bitmap, so "Internal" reads with an `I`.
+
+**Matrix** (`wltemu matrix --versions all --jobs 3`, `first-screen.wlt`
+and `suspend.wlt`): `first-screen.wlt` passes on **13 of 14** releases. 2.12.1 is the one failure, as in round 9, and every other release enumerates and answers `InvalidProtocol` (366 s). `suspend.wlt` passes on **14 of 14** (274 s).
+
+**Left:**
+
+- THP, and with it every wire-protocol scenario;
+- rsemu#272, and with it record 0, the slot-2 session, the TROPIC01
+  firmware update and the configuration check on the normal path;
+- 2.12.1's menu tap;
+- which pairing slots, configuration and firmware a shipped TROPIC01
+  holds, and which batch it is from [?];
+- the radio and NFC.
 
 ## Wire protocol
 

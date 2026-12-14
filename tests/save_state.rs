@@ -170,8 +170,8 @@ mod trezor {
     /// STM32U5G9 and the nRF52832 its BLE application runs on
     /// (`wallet::trezor::ble`); a state taken at 2 s, with that
     /// application up, holds both, and a fresh wallet loaded with it goes
-    /// through the BLE exchange and on to the screen and the diagnostics
-    /// the straight run has. Runs only when
+    /// through the BLE exchange and on to the screen, the diagnostics and
+    /// the whole state the straight run has. Runs only when
     /// `WLTEMU_T3W1_BIN` names a published image (e.g. 2.13.1) and
     /// `WLTEMU_T3W1_BOOTLOADER` its bootloader (vendor firmware is never
     /// committed).
@@ -203,12 +203,13 @@ mod trezor {
             "the screen after the BLE exchange"
         );
         assert_eq!(b.diag(), a.diag(), "the diagnostics line");
-        // Not compared: the whole state. A state reloaded saves the same
-        // bytes, and both runs stay byte-identical until the U5 restarts the
-        // nRF52 (2.15 s); then rsemu's `nrf.rng` rewinds a loaded stream to
-        // seed 0 (rsemu#264) and the BLE part's random bytes, its RAM and
-        // the U5's timing after them differ, though not the screen or the
-        // diagnostics line.
+        // The whole state, both chips: the nRF52's RNG keeps its seed
+        // across a load (rsemu-dev-nrf52 0.2.6, rsemu#264), so the U5's
+        // restart of the BLE part at 2.15 s draws the same bytes in both.
+        assert!(
+            b.save_state().unwrap() == a.save_state().unwrap(),
+            "the whole state after the BLE exchange"
+        );
     }
 
     #[test]

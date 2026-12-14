@@ -222,17 +222,6 @@ pub fn flash(image: &[u8], settings: &[(&str, &[u8])]) -> Result<Vec<u8>> {
     Ok(flash)
 }
 
-/// STOP-GAP (rsemu#265): the page of the Cortex-M4's ROM table at
-/// `0xF0000000` (Armv7-M ARM, ROM table; nRF52832 PS v1.4 §9), which
-/// rsemu's `nrf52832-chip` template does not map: its peripheral ID word
-/// PID0 (`0xFE0`) = 0x06 tells Nordic's MDK it runs on an nRF52832 (its
-/// errata checks read it, from the image's code); the other words read 0.
-pub fn romtable() -> Vec<u8> {
-    let mut page = vec![0u8; 4096];
-    page[0xfe0] = 0x06;
-    page
-}
-
 /// The slot-0 image a Safe 7 firmware carries for its BLE part: an MCUboot
 /// image (`3D B8 F3 96` at its start) whose header names its version and
 /// whose TLVs carry its SHA-256 (type `0x10`). `(offset in the firmware,
