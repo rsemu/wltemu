@@ -28,3 +28,4 @@ trezor  send   ThpCredentialRequest
 trezor  expect ThpCredentialResponse within 20s
 trezor  send   ThpEndRequest
 trezor  expect ThpEndResponse within 20s
+checkpoint paired

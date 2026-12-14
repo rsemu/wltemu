@@ -213,7 +213,7 @@ what the steps after a `state save` in the original would have seen:
 | the last `trezor expect` / `ckcc expect` fields, the last `rpc` result | for `capture` |
 | `keytime`, `host timeout` | as set |
 | `snapshot`s | the in-memory ones, for `restore` |
-| a Trezor (or KeepKey) host session | its settings (auto `ButtonAck`, passphrase) and clock; it is attached again on load. It must be idle: nothing queued, half-received or received and not taken, no `sign-tx` in progress, or the save is refused saying which |
+| a Trezor (or KeepKey) host session | its settings (auto `ButtonAck`, passphrase) and clock, and a THP channel's keys, nonces, sequence bits and session id (layout 3); it is attached again on load. It must be idle: nothing queued, half-received or received and not taken, no `sign-tx` in progress, or the save is refused saying which |
 
 Not in it: a ckcc session, a bridge, host processes (a save with any of
 them attached is refused), the entropy counters (they start at zero in the
@@ -662,6 +662,7 @@ png     after-pin.png
 | `include <file>` | another scenario's lines here (relative to the top scenario's directory); its header applies where this one has none |
 | `fail <message>` | stop here |
 | `trezor start` | a native Trezor host session on the device's USB (below) |
+| `trezor start thp`, `trezor code <digits>`, `trezor session <n>` | the same session speaking the Trezor Host Protocol (the Safe 7): a channel and the handshake by itself; `trezor code` answers code-entry pairing with the code read off the screen; `trezor session` picks the session messages go on (below) |
 | `trezor send <Message> [name=value ...]` | queue a message; `trezor send "#ID" [hex:PAYLOAD]` sends one the schema lacks by wire id (quoted: `#` starts a comment), as older releases use (Model T before 2.3 waits for `#78` after its `#77`); a message from the device the schema lacks is named `#ID`, with its bytes as `raw` |
 | `trezor expect <Message> [name=value ...] [within <time>]` | the next message from the device is that one, with those field values (default limit 60 s) |
 | `trezor passphrase <text>`, `trezor autoack on\|off` | how the session answers `PassphraseRequest` and `ButtonRequest` by itself |
@@ -842,6 +843,24 @@ press   right
 trezor expect Address
 capture ADDR trezor address
 ```
+
+**THP** (`trezor start thp`, the Safe 7; `wltemu::drive::trezor::thp`,
+docs/wallets/trezor.md *Safe 7: THP*): the session allocates a channel and
+completes the Noise handshake by itself (logged as `ThpChannelAllocation`
+and `ThpHandshakeCompletion`, `(auto)`), then sends what is queued
+encrypted, one message at a time, each acknowledged before the next; it
+acknowledges each of the device's. Pairing is ordinary `trezor send` /
+`trezor expect` of the `Thp*` messages, with the host's crypto done by the
+session: it answers `ThpCodeEntryCommitment` with its challenge, fills in
+`ThpCredentialRequest`'s host key, and `trezor code <digits>` (spaces
+ignored: `capture CODE region ...` reads "267 051") sends the CPace answer;
+`ThpCodeEntrySecret` arrives with `verified=true` when the secret opens the
+commitment and gives that code. Messages go on session 0 (seedless) until
+`ThpCreateNewSession`, which moves to the next session id by itself;
+`trezor session <n>` picks one. A transport error from the device arrives
+as `ThpTransportError code=N`. The host's keys and nonces come from a fixed
+seed (a run is deterministic), and an idle THP channel is kept in a run
+state. `scenarios/trezor-t3w1/pair.inc` is the whole pairing.
 
 ### ckcc steps: a Coldcard's USB protocol, natively
 
