@@ -514,7 +514,7 @@ fn the_trezor_panel_over_the_websocket() {
     ws.call(5, "trezorStart", "{\"autoAck\":false}");
     assert_eq!(
         ws.reply(5),
-        "{\"id\":5,\"ok\":{\"session\":true,\"autoAck\":false,\"passphrase\":null,\"next\":0,\"entries\":[]}}"
+        "{\"id\":5,\"ok\":{\"session\":true,\"autoAck\":false,\"passphrase\":null,\"thp\":false,\"credential\":false,\"next\":0,\"entries\":[]}}"
     );
     ws.call(
         6,

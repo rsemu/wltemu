@@ -574,7 +574,7 @@ const TESTS = [
         return { status: 404, body: Buffer.alloc(0) };
       });
       await t.open("?model=trezor-t3t1&version=2.7.2");
-      await t.logged("bootloader-t3t1-2.1.6.bin: not published; inflating the one 2.7.2 carries", 60_000);
+      await t.logged("bootloader-t3t1-2.1.6.bin: not published; taking the one 2.7.2 carries (once: kept in this browser)", 60_000);
       await t.logged("bootloader-t3t1-2.1.6.bin: 109568 bytes, carried by 2.7.2 (made in this page)", 120_000);
       await t.logged("running Trezor 2.7.2");
       await t.until(`parseFloat(document.querySelector(".stage-head .speed")?.textContent.slice(1)) > 0`, "2.7.2 to run on it");
