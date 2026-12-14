@@ -2814,7 +2814,7 @@ the LTDC blanked it.
   Disconnected / Settings / Power"), and closed.
 
 The glyph font `trezor-t3w1.glyphs` (45 glyphs, from these screens) is in
-the local glyph repository. `wltemu matrix --versions all --jobs 3`: **13 of 14** releases pass (2.9.3 – 2.13.1, 238 s). 2.9.3 – 2.10.0 run on the bootloaders they carry, 2.1.14 and 2.1.15, which `bootloader auto` now makes as it makes 2.1.17. Borrowing 2.1.16 left them dark: they install their own bootloader at their first start and refused to go below 2.1.16 ("Bootloader downgrade rejected", `boot_image.c`). The one failure is **2.12.1**. Its touch driver reads every report of the tap (down, contact, up, the same bytes 2.12.0 and 2.12.2 take), but its home screen never opens the menu, even after five taps over 6 s. Why is not established. Taps are 100 ms: a tap that ends within one report (down then up, no contact) is not taken by 2.12.1, or by any release, as a finger's would be.
+the local glyph repository. `wltemu matrix --versions all --jobs 3`: **13 of 14** releases pass (2.9.3 – 2.13.1, 238 s). 2.9.3 – 2.10.0 run on the bootloaders they carry, 2.1.14 and 2.1.15, which `bootloader auto` now makes as it makes 2.1.17. Borrowing 2.1.16 left them dark: they install their own bootloader at their first start and refused to go below 2.1.16 ("Bootloader downgrade rejected", `boot_image.c`). The one failure is **2.12.1**. Its touch driver reads every report of the tap (down, contact, up, the same bytes 2.12.0 and 2.12.2 take), but its home screen never opens the menu, even after five taps over 6 s. Why: *Safe 7: round 9*, below. Taps are 100 ms: a tap that ends within one report (down then up, no contact) is not taken by 2.12.1, or by any release, as a finger's would be.
 
 Run 2026-12-14 on 2.13.1 and the matrix's releases; the save-state test
 (`a_safe_7_forks_identically_across_both_chips`) still passes.
@@ -2831,6 +2831,75 @@ Run 2026-12-14 on 2.13.1 and the matrix's releases; the save-state test
 - the nRF52 RNG rewinding on load (rsemu#264);
 - the ROM table (rsemu#265);
 - the radio and NFC.
+
+#### Safe 7: round 9 (2026-12-14): 2.12.1's menu, the label's space
+
+**The label reads "Trezor Safe 7" again.** A learning pass after round 8
+had raised the font's `space` from 6 to 7 columns. The screens' own
+spacing, measured with `wltemu glyphs show`:
+
+| face | between letters | between words |
+| --- | --- | --- |
+| the top bar (2.13.1) | at most 3 columns | 6 ("Trezor" to "Safe"), 7 ("Safe" to "7") |
+| the large face (welcome, menu) | at most 4 | 10 ("Pair" to "&") |
+
+So `space 6`, the narrowest word gap, which no letter gap reaches. No
+`pitch` is needed: every line of these screens has a blank row above and
+below it. The font is committed in the glyph repository. The scenario's
+label check now wants all of "Trezor Safe 7", and every release of the
+matrix breaks out of its loop on it: in the top bar from 2.11.1 on, large
+under it in 2.9.3 – 2.11.0.
+
+**2.12.1: the tap reaches the application, which does not open its menu.**
+Everything below is from the image's code (2.12.1 and 2.12.2, Non-secure
+base `0x0805E000`) and from peeking the running emulator.
+
+- **The touch driver is the same.** The EXTI3 handler (2.12.1
+  `0x0809C118`) clears the pending bit and signals the touch event; the
+  report is read when the touch source is polled (`0x0809C028`). It reads
+  7 bytes from `0x00` and needs `GEST_ID` = 0. `TD_STATUS` = 1 with flag
+  `00` gives START, 1 with flag `10` MOVE, and 0 with flag `01` END. While
+  a finger is down it reads again after 20 ms with no interrupt. A
+  per-task filter (`0x0809C2D8`) passes events on. 2.12.2 has the same
+  code, instruction for instruction (`0x0809C83C`, `0x0809C1C0`); only
+  the addresses differ.
+- **The events arrive.** The application's entry in that filter
+  (`0x20265C84` + 16 per task) took START, MOVE and END at 5920, 6000 and
+  6080 ms. The press is drawn: the menu button lights up.
+- **What the application does next:**
+  1. It spends about 150 ms in a timed delay loop (syscall 5 and `wfi`,
+     `0x080EB97A`; most likely the backlight fading out [?]).
+  2. It redraws the **home screen**, not the menu: DMA2D into the second
+     GFXMMU buffer (`0x24400000`), then the LTDC is switched to it. The
+     top bar now shows the battery only, and the label stops alternating.
+  3. It goes idle in the kernel's event wait (`0x080956FA`, `wfi`),
+     waiting on handles `0x3F5` with a deadline about 29 s ahead. 2.12.2
+     waits the same way once its menu is up.
+  4. Nothing follows within 40 s. 2.12.2, by contrast, draws its menu,
+     waits 36 ms and runs a second delay loop (the fade-in [?]).
+- **Not the cause** (each one tried, 2.12.1 against 2.12.2):
+  - where and how the screen is touched: taps from y = 100 to 515, taps
+    of 30 ms to 1.5 s, swipes up and down, a second tap. A tap on the
+    upper half brings the label back, so the home screen is still alive;
+    the menu button then does the same thing again.
+  - VBUS absent (`vbus = false`); a 2 µs lockstep;
+  - the BLE part's frames after the tap, byte for byte the same as
+    2.12.2's. Every release from 2.12.0 to 2.13.1 carries the same BLE
+    image (1.0.2, the same SHA-256).
+  - the LTDC and DSI registers, the DMA2D's status (no error flag), the
+    PMIC's traffic and its interrupt line (PH13).
+- **What 2.12.1 has that neither neighbour has.** Its application names
+  `wait_task` and `wait_for_suspend`, which 2.12.0 and 2.12.2 do not, and
+  its kernel has 14 event sources where 2.12.2 has 11.
+- **Where the stop must be.** The menu's workflow ends, or waits on
+  something inside the application, before it draws. The touch
+  controller's model and the board wiring are ruled out. The cause is not
+  established black-box. No rsemu issue: nothing points at a generic
+  part. Whether a real 2.12.1 opens this menu on an unconfigured unit is
+  not known [?]. A capture from a real unit would settle it.
+
+The matrix is unchanged by this round: **13 of 14** (`wltemu matrix
+--versions all --jobs 3`, 423 s), 2.12.1 the one failure.
 
 ## Wire protocol
 

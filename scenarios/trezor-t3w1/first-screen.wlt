@@ -18,12 +18,14 @@ seed       1
 wait    screen ~ "Safe"     within 10s    # the welcome: "Trezor / Safe / 7"
 expect  screen ~ "Trezor"
 png     welcome.png
-# The home screen: its label in the top bar beside the battery (2.11.1,
-# 2.12 on), or large under it (2.11.0). The label alternates with the
-# battery's percentage, so look every 250 ms for 15 s.
+# The home screen: its label in the top bar beside the battery (2.11.1
+# on), or large under it (2.9.3 - 2.11.0). The label alternates with the
+# battery's percentage, so look every 250 ms for 15 s. All of it, words and
+# spaces: every release breaks out of this loop on the label (matrix,
+# 2026-12-14).
 repeat 60
-break if region 60 30 320 40 ~ "Safe 7"
-break if region 20 38 320 45 ~ "Safe 7"
+break if region 60 30 320 40 ~ "Trezor Safe 7"
+break if region 20 38 320 45 ~ "Trezor Safe 7"
 run     250ms
 end
 settle  1s                  within 10s
