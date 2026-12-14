@@ -3,8 +3,9 @@
 # device's own screens driven by touch: the terms ("Hold to continue"),
 # "Select the number of words" (12), "Enter each word of your wallet
 # backup in order." (Continue), then each word on the multi-tap keyboard
-# ("Word N of 12"): its first four letters typed, the check mark (the
-# word completes, in green), the word at the top tapped to take it.
+# ("Word N of 12", N read off the screen): its first four letters typed,
+# the check mark (the word completes, in green), the word at the top
+# tapped to take it.
 # "Wallet recovery completed." (Continue), Success. A session with the
 # seed (ThpCreateNewSession) for what follows.
 
@@ -34,7 +35,8 @@ touch   190 475 100ms                    # Continue
 repeat  12
   wait    region 260 25 120 50 ~ "of 12" within 10s
   settle  300ms within 10s
-  nth     W "$MNEMONIC" $N
+  capture Q region 260 25 120 25        # "Word N", read off the screen
+  nth     W "$MNEMONIC" $Q
   prefix  W4 $W 4
   multitap $W4 abc=67,148 def=190,148 ghi=312,148 jkl=67,250 mno=190,250 pqr=312,250 stu=67,352 vwx=190,352 yz=312,352
   run     300ms
