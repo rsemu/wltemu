@@ -16,10 +16,19 @@ See docs/wallets/trezor.md, *Safe 7*.
 | `first-screen.wlt` | Power-on to the welcome screen ("Trezor / Safe / 7"). Then the home screen, with its label read ("Safe 7": in the top bar from 2.11.1, large on 2.11.0). The menu button tapped opens the device menu ("Pair & Connect", "Settings", "Power", read), and its close button goes back. This needs the BLE authentication, the TROPIC01 session and touch (PC3) all working. Last, the host: the device enumerates on USB, and a plain `Initialize` is answered with `Failure` `InvalidProtocol` (the Safe 7 speaks only THP). |
 | `suspend.wlt` | From the home screen, the power button suspends the device (the screen goes dark). A second press wakes it: the firmware resets the BLE part and the OPTIGA (PD10) and restarts into the bootloader, which hands back to the firmware's home screen, label read, no error screen. |
 
-No wire-protocol scenario runs yet. The device enumerates, but every release speaks only the Trezor Host Protocol (THP): a channel, a Noise handshake and pairing before any message. wltemu's host does not speak it yet. It has to be learned black-box, because Trezor's specification and trezorlib are off limits.
+The wire-protocol scenarios speak the Trezor Host Protocol (THP), the only protocol the Safe 7 has: wltemu is the host (`trezor start thp`), learned black-box from the published images and the device's answers (docs/wallets/trezor.md, *Safe 7: THP*). Each pairs first (`pair.inc`): the device asks to allow the host, shows a six-digit code that the scenario reads off the screen and types into the host, and CPace over it binds the channel; then a credential and the end of pairing. `home.inc` is the boot to the home screen they share.
+
+| scenario | what it proves |
+|---|---|
+| `pair.wlt` | The channel, the Noise handshake and code-entry pairing (`verified=true`: the device's revealed secret opens its commitment and gives the code read), then `GetFeatures` on the seedless session (`initialized=false`), and `ThpCreateNewSession` refused (`NotInitialized`). |
+| `onboarding.wlt` | `ResetDevice` (12 words): the terms held, the host's entropy, the backup intro, the 12 words read off the screen one to a page, "I wrote down all 12 words in order" held, the three-question check answered by tapping the right word. The words are a valid BIP-39 mnemonic and derive the address the device reports on a session with the seed. |
+| `restore.wlt` | `RecoveryDevice`: "abandon x11 about" typed on the multi-tap keyboard (`recover-abandon.inc`), then addresses and the account xpub on a new session, checked by wltemu's BIP-32. |
+| `passphrase.wlt` | Passphrase protection turned on (`ApplySettings`, confirmed on the device), then a session with the passphrase "TREZOR" (`ThpCreateNewSession passphrase=TREZOR`): its address checked against BIP-39 with that passphrase. |
+| `sign-message.wlt` | `SignMessage` confirmed on the device; the signature verified. |
+| `sign-btc.wlt` | A transaction signed: the recipient, the amount and the total confirmed on the device, the signed transaction checked. |
 
 ```sh
-wltemu matrix --model trezor-t3w1 --versions all --jobs 3 --scenario first-screen.wlt,suspend.wlt
+wltemu matrix --model trezor-t3w1 --versions all --jobs 3 --scenario first-screen.wlt,suspend.wlt,pair.wlt,onboarding.wlt,restore.wlt,passphrase.wlt,sign-message.wlt,sign-btc.wlt
 ```
 
 The font `trezor-t3w1.glyphs` is learned from these screens and kept in the local glyph repository (`~/.local/share/wltemu/glyphs/`). It is never published: it is a render of the vendor's fonts.
