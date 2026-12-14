@@ -3165,6 +3165,13 @@ offers code entry only: `pairing_methods: [2]`):
    (the device's static key and a credential for the next connection),
    `ThpEndRequest` → `ThpEndResponse`: the channel takes every message.
 
+**A locked device** (round 12; image: `received_message_handler.py`
+`_check_unlocked`, run after the init request and again after the
+completion request): with "try to unlock" clear it answers error 5,
+device locked; with it set it brings up its PIN entry ("Enter PIN", the
+tries left, a keypad shuffled each time) and the handshake goes on once
+the PIN is entered (`unlock.wlt`, `trezor start thp unlock`).
+
 **Connecting again** (round 12; image: `apps/thp/credential_manager.py`,
 `received_message_handler.py` `_handle_state_handshake`, `apps/thp/pairing.py`
 `handle_credential_phase` and `_handle_credential_request`,
