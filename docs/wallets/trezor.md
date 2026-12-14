@@ -3052,8 +3052,9 @@ sources:
   MicroPython (`trezor/wire/thp/*.py`, `apps/thp/*.py`, qstrs in 2.11.1's
   frozen-module pool); 2.13.x moved it to Rust (`rust/src/thp/`). The
   bytecode of 2.11.1 was disassembled with MicroPython's own MIT-licensed
-  bytecode format (a scratch disassembler: the frozen module's raw code,
-  its prelude and opcodes). Everything below marked "image" comes from it.
+  bytecode format (`tools/trezor-schema/mpydis.py`: the frozen module's
+  raw code, its prelude and opcodes; `python3 -I mpydis.py
+  trezor-t3w1-2.11.1.bin 0x0805E000 trezor/wire/thp/crypto.py`). Everything below marked "image" comes from it.
 - **The message definitions** of 2.13.1's Rust tables (field numbers and
   types, `tools/trezor-schema`'s reader): `ThpCreateNewSession` (1000)
   `{passphrase 1, on_device 2, derive_cardano 3}`, `ThpPairingRequest`
