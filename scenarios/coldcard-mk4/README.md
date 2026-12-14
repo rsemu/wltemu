@@ -30,6 +30,10 @@ once.
 
 ## What runs, and on what
 
+**rsemu 0.2**, 2026-12-14 (the split crates), the same matrix: **85 of
+105** on the Mk4 (10,670 s of host time), release by release as before,
+and **38 of 42** on the Mk5 (3,836 s).
+
 **rsemu 0.0.33**, 2026-12-13, the same matrix: **85 of 105** on the Mk4
 (10,487 s of host time), release by release as before; the Mk5 was not
 re-run on 0.0.33.

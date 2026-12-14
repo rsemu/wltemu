@@ -433,10 +433,15 @@ state on released 0.0.28 (2026-12-07) at the end:
      words', `show` puts BIP-84's first address on the OLED, and
      `unsigned.psbt` is reviewed and signed; the download finalizes to a
      transaction whose input verifies.
+- **On rsemu 0.2 (2026-12-14)**, master's split crates, the same matrix
+  gives the same **85 of 105** on the Mk4, release by release (10,670 s
+  of host time, 3 jobs, on a busy machine): the 20 others ckcc v3
+  refused before 5.6.2 (13) and no `rest` before 5.4.4 (7). The Mk5's six
+  images give the same 38 of 42 (3,836 s), the four others 5.5.0 - 5.6.1
+  refusing ckcc's version 3 link.
 - **On rsemu 0.0.33 (2026-12-13)** the same matrix gives the same **85 of
   105** on the Mk4, release by release (10,487 s of host time, 3 jobs, on
-  a busy machine). The Mk5 and Q matrices were not re-run on 0.0.33:
-  master moved to rsemu 0.2 meanwhile.
+  a busy machine).
 - **On rsemu 0.0.32 (2026-12-10)** the same matrix gives the same **85 of
   105** on the Mk4, release by release (9,550 s of host time, 3 jobs), with
   the bootloader kept by `program` on the Mk4-class boards (master
@@ -1463,7 +1468,17 @@ the stock application runs CatCard exactly as a blank one does, and the
 co-processor is never spoken to: `coldcard-q1-catcard-over-stock.wlt`
 (below) shows it, the sweep under "Logging in...", the C011 running
 stock's application (`gpu=app`) and no "gpu:" line in CatCard's log. The
-GPU path itself is not reached by any scenario.
+GPU path itself is not reached by any scenario, and no black-box way
+to reach it was found (2026-12-13, from CatCard's source at v7.0.0-beta1,
+`display.rs` `start`, `heap.rs`): the sweep gives up only (1) when the
+heap has no 3.2 KB block, but the heap is 32 KiB and, the first time it
+runs short, also takes the spare SRAM (0x2003_0000 to 0x2009_E000, some
+440 KB), more than anything a person or a host can make it hold; (2)
+when the block would sit in the callgate's SRAM (from 0x2009_E000),
+which the spare bank stops short of; (3) when a panel command or the
+SPI's DMA set-up fails, which on this board only a faulty SPI peripheral
+would cause. The fallback is reached only by a build with
+`SWEEP_AT_LOGIN` off, which is no released image.
 
 **CatCard over stock firmware on the Q** (2026-12-13, rsemu 0.0.33):
 `scenarios/coldcard-q1-catcard-over-stock.wlt` passes (356 s of virtual

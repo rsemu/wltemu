@@ -27,6 +27,11 @@ slot A, `card slot 1 ...` for slot B), read off the LCD with
 
 ## What runs, and on what
 
+**rsemu 0.2**, 2026-12-14 (the split crates), `wltemu matrix --factory
+--versions 1.5.3Q`, 3 jobs, prefix states: **all six pass** (1,822 s of
+host time), `file-picker.wlt` now with a fourth name, squid.psbt, read
+highlighted in full.
+
 **rsemu 0.0.32**, 2026-12-10, 1.5.3Q factory image, on rsemu's default
 1 ms scheduler quantum (wltemu's 20 us STOP-GAP for rsemu#233 is gone):
 **all five pass**, each run with `wltemu script ... --prefix-state DIR`
