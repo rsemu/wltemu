@@ -1136,8 +1136,7 @@ impl Wallet for OneKey {
         // A guest fault is the firmware's business; only a framework error
         // ends the run. The run is cut at whole milliseconds of virtual time
         // (not at the caller's slices, so any front end replays the same
-        // run), the USB host's frame (`FRAME_NS`), for the host's frames
-        // and the SysTick stop-gap.
+        // run), the USB host's frame (`FRAME_NS`), for the host's frames.
         let end = self.machine.now().as_nanos().saturating_add(ns);
         let r = loop {
             let now = self.machine.now().as_nanos();

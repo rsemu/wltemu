@@ -198,8 +198,9 @@ fn a_stock_classic_application_talks_to_its_se() {
 
 /// The stock Classic application takes its keys: `ok` (PC2) walks the
 /// onboarding to the "Create New Wallet / Import Wallet" menu, `down` (PC5)
-/// moves its selection (which needs the SysTick stop-gap: the firmware's
-/// long-press timer swallowed the press when its millisecond ran fast).
+/// moves its selection (which needed SysTick's reference divider, rsemu#163,
+/// fixed in 0.0.28: the firmware's long-press timer swallowed the press when
+/// its millisecond ran fast).
 #[test]
 fn a_stock_classic_takes_its_keys() {
     let (Some(app), Some(boot)) = (

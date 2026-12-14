@@ -151,16 +151,35 @@ frame whose top and bottom rows are background does not show; whether the
 part really is an LS018B7DH02 is still open (below). The first screen,
 "Welcome to Passport", is up 1.65 s after power-on.
 
-**Speed: about x0.07 to x0.12 of real time** on the interpreter since rsemu 0.0.30
-(the welcome screen in 30 s; the restore scenario, 95 s virtual, in 13 min;
-measured 2026-12-10 on a loaded 64-thread host). 0.0.29 ran at about x0.01:
-the firmware leaves TIM3 running PWM with its interrupts off, and every
-compare match ended a scheduler round; 0.0.30 lets a timer that moves only
-its own registers end no round
-([rsemu#219](https://github.com/rsemu/rsemu/issues/219), still open for the
-SPI NOR on SPI4's wired link, about 12 000 rounds per virtual ms while the
-firmware reads it). The JIT (`--engine jit`) was not measured again on
-0.0.30.
+**Speed: about x0.14 to x0.2 of real time** on the interpreter, about
+the same on the JIT (measured 2026-12-14 on rsemu-core 0.2.7 and
+rsemu-dev-stm32 0.3.3, x86-64 Linux, a 64-thread host shared with a
+three-job matrix). 2 s of virtual time from power-on (`wltemu run
+passport-founders v2.4.0 2000`) take 14.3 s on `--engine interp` and
+12.8 s on `--engine jit`; the six scenarios below, one matrix per engine
+(`--versions 2.4.0 --jobs 1`, a fresh prefix cache each), take:
+
+| scenario | virtual | interp | jit |
+|---|---|---|---|
+| `restore.wlt` (from power-on) | 106.3 s | 599 s | 570 s |
+| `passphrase.wlt` (from `passport-abandon`) | 109.8 s | 108 s | 113 s |
+| `onboarding.wlt` (from `passport-seed-menu`) | 88.2 s | 288 s | 276 s |
+| `sign-psbt.wlt` (from `passport-abandon`) | 106.1 s | 92 s | 88 s |
+| `sign-qr-single.wlt` (from `passport-abandon`) | 109.2 s | 111 s | 106 s |
+| `sign-qr.wlt` (from `passport-abandon`) | 114.1 s | 138 s | 138 s |
+| all six | | 1336 s | 1291 s |
+
+Both engines end every scenario on the same virtual time and final state
+hash. The JIT is no longer slower than the interpreter, but it gains only
+3 to 10 %: the core is not where the time goes. History: 0.0.29 ran at
+about x0.01 (the firmware leaves TIM3 running PWM with its interrupts off,
+and every compare match ended a scheduler round); 0.0.30 let a timer that
+moves only its own registers end no round (about x0.07 to x0.12, the
+restore in 13 min); the rest of
+[rsemu#219](https://github.com/rsemu/rsemu/issues/219), the SPI NOR on
+SPI4's wired link ending about 12 000 rounds per virtual ms, closed in the
+0.2 crates (below). wltemu's default engine stays the interpreter, as for
+every wallet; nothing in wltemu was chosen or worked around for #219.
 
 ### Scenarios
 
@@ -170,7 +189,7 @@ its screens with a font learned from the board's own frames
 learn`, as docs/automation.md says), and checks what the device derives
 with wltemu's btc steps (outscript), never with Foundation's software.
 
-| scenario | what it does | checks | result (rsemu 0.0.32, 2026-12-10) |
+| scenario | what it does | checks | result (rsemu 0.0.32, 2026-12-10; all six pass again on the 0.2 crates, both engines, 2026-12-14: *Speed* above) |
 |---|---|---|---|
 | `setup.inc` | welcome, Manual Setup, Terms of Use, PIN 123456 set twice (stored by the ATECC608A), firmware update declined; `checkpoint passport-seed-menu` | the screens' texts | shared prefix |
 | `abandon.inc` | Import Seed -> Save Seed -> 12 Words; each word typed as its phone-keypad digits (abandon 2226366, about 22688) and the first match read before it is picked; the repeat-words warning; the first backup skipped; `checkpoint passport-abandon` | the match list | shared prefix |
@@ -343,32 +362,22 @@ read with a decoder on the wire (a local bring-up patch, not committed).
    0.2 takes the window (centred) and averages by area; the board's crop
    (STOP-GAP, *Signing over QR*) is gone.
 
-### Upstream: [rsemu#219](https://github.com/rsemu/rsemu/issues/219)
+### Upstream: [rsemu#219](https://github.com/rsemu/rsemu/issues/219) (closed)
 
-**Scheduler overhead dominates the STM32H753 board, so `jit-host` cannot
-pay.** rsemu 0.0.29, `stm32h753` with the Passport's wiring
-(machines/passport-founders.board: `sharp.memlcd` on SPI1 with EXTCOMIN
-from TIM1, ADP5587 on I2C2, `atmel.atecc` on a UART single wire clocked
-at 1 GHz, SPI NOR). Foundation's v2.4.0 image, 2 s of virtual time from
-power-on: 234 s on `engine = "interp"`, 252 s on `engine = "jit-host"`
-(aarch64 macOS; identical final state). The core is not the cost: in the
-150-400 ms stretch it retires about 21 M instructions per 100 ms of
-virtual time (`jit_stats`), which either engine runs in well under a
-second, yet the stretch takes about 15 s per 100 ms. A host profile
-(`sample`, interpreter) puts about 70 % of the time in
-`Scheduler::run_quantum_bounded` (804 of ~3 000 samples at the top of the
-stack), `Scheduler::visit_lazy` (426), `Scheduler::turn_line` (345),
-`LazySlot::disarm`, `Scheduler::stop_view`, `publish_lazy_positions`,
-`LazySlot::sync`, `LazyAdapter::next_event_tick`, `ClockForest::units_at_global`,
-with `Exec::execute_one` at 97. So rounds are very short (something on
-the board has an event every few core cycles: the SPI's `publish_lines`
-and `current_tick`, TIM's `advance_to`, the I2C v2 controller's
-`next_event_tick` show up), and the translated engine's per-round cost
-(entering `advance`, the block chain cut at every round end) then makes
-`jit-host` slower than the interpreter, against `Engine::effective`'s
-promise of never being slower. Wanted: longer rounds where no device needs
-the core (or a cheaper round), and a JIT entry that costs nothing on a
-round of a few instructions.
+**Scheduler overhead dominated the STM32H753 board, so `jit-host` could
+not pay.** Filed on rsemu 0.0.29: 2 s of virtual time from power-on took
+234 s on `engine = "interp"` and 252 s on `engine = "jit-host"` (aarch64
+macOS; identical final state), about 70 % of it in the scheduler's round
+handling (`run_quantum_bounded`, `visit_lazy`, `turn_line`, ...) with
+`Exec::execute_one` at 97 of ~3 000 samples: rounds of a few core cycles,
+on each of which the translated engine paid its entry. 0.0.30 let TIM3's
+PWM end no round; rsemu-dev-stm32 69c5fa0 and 62853e7 then had SPI4's
+wired link to the NOR end about 94 % fewer rounds, and rsemu-core 72fde6c
+cut the scheduler's work per round, all in the locked releases
+(rsemu-core 0.2.7, rsemu-dev-stm32 0.3.3). Measured here on those
+(*Speed* above): 2 s from power-on in 14.3 s (interp) and 12.8 s (jit),
+x86-64 Linux; the JIT a little faster on every scenario but one, never
+by much.
 
 ## Open questions
 
