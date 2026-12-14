@@ -47,9 +47,7 @@ use super::super::GlyphReads;
 use super::super::proto::{Fields, Schema, Value};
 use super::super::trezor::Session;
 use super::{Command, DriveError, Driver, Scenario, State, StepResult};
-use crate::wallet::state::{
-    FORMAT, RSEMU_VERSION, Reader, StateFile, WLTEMU_VERSION, Writer, fnv128,
-};
+use crate::wallet::state::{FORMAT, Reader, StateFile, WLTEMU_VERSION, Writer, fnv128};
 
 /// The `script` section's layout version.
 const LAYOUT: u32 = 2;
@@ -453,8 +451,10 @@ pub(super) fn key(s: &Scenario, upto: usize, d: &Driver, from: Option<u128>) -> 
         return None;
     }
     let mut t = format!(
-        "wltemu prefix state {LAYOUT}.{PREFIX_LAYOUT}\nstate format {FORMAT}\nwltemu {WLTEMU_VERSION}\nrsemu {RSEMU_VERSION}\nmodel {}\n{}\n",
-        id.model, id.image
+        "wltemu prefix state {LAYOUT}.{PREFIX_LAYOUT}\nstate format {FORMAT}\nwltemu {WLTEMU_VERSION}\nrsemu {}\nmodel {}\n{}\n",
+        crate::wallet::state::rsemu_version(),
+        id.model,
+        id.image
     );
     // The font's templates are not in the key: the prefix section's glyph
     // reads stand for them (module documentation). What else decides a

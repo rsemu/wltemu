@@ -72,18 +72,23 @@ pub const EXTENSION: &str = "wltstate";
 /// The wltemu version written into a state file.
 pub const WLTEMU_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The rsemu version written into a state file: every rsemu crate in the
-/// build, with its version, since a board's state is spread over all of
-/// them.
-///
-/// STOP-GAP (rsemu#254): the 0.2 crates export no version of their own
-/// (0.0.33 had `rsemu::core::build::VERSION`), so this is written by hand,
-/// and a test holds it to `Cargo.lock`.
-pub const RSEMU_VERSION: &str = "rsemu-bus 0.2.1, rsemu-core 0.2.1, rsemu-cpu-arm 0.2.2, \
-     rsemu-cpu-riscv 0.2.0, rsemu-cpu-z80 0.2.1, rsemu-dev-display 0.2.1, rsemu-dev-k210 0.2.1, rsemu-dev-nrf52 0.2.1, \
-     rsemu-dev-periph 0.2.1, rsemu-dev-platform 0.2.1, rsemu-dev-samd51 0.2.1, \
-     rsemu-dev-secure 0.2.1, rsemu-dev-stm32 0.2.1, rsemu-dev-storage 0.2.1, \
-     rsemu-dev-usb 0.2.1, rsemu-float 0.2.1, rsemu-ir 0.2.1, rsemu-jit 0.2.1";
+/// The rsemu version written into a state file: rsemu-core's, then every
+/// family the build registers with its own version (rsemu#254), since a
+/// board's state is spread over all of them.
+pub fn rsemu_version() -> String {
+    // STOP-GAP (rsemu#254): rsemu-dev-stm32 0.2.3 registers its family
+    // without a version and exports no `VERSION`; its locked version,
+    // held to `Cargo.lock` by a test.
+    const UNVERSIONED: &[(&str, &str)] = &[("dev-stm32", "0.2.3")];
+    let mut v = alloc::format!("rsemu-core {}", rsemu_core::VERSION);
+    if let Ok(c) = crate::emu::catalog() {
+        for (key, ver) in c.family_versions() {
+            let ver = ver.or_else(|| UNVERSIONED.iter().find(|(k, _)| *k == key).map(|(_, v)| *v));
+            v += &alloc::format!(", {key} {}", ver.unwrap_or("?"));
+        }
+    }
+    v
+}
 
 /// What a state belongs to: the model and the exact image it was built from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,7 +161,7 @@ impl StateFile {
         StateFile {
             identity,
             wltemu: WLTEMU_VERSION.into(),
-            rsemu: RSEMU_VERSION.into(),
+            rsemu: rsemu_version(),
             sections: Vec::new(),
         }
     }
@@ -237,9 +242,10 @@ impl StateFile {
                 or_unknown(&identity.image)
             )));
         }
-        if self.wltemu != WLTEMU_VERSION || self.rsemu != RSEMU_VERSION {
+        let rsemu = rsemu_version();
+        if self.wltemu != WLTEMU_VERSION || self.rsemu != rsemu {
             return Err(Error::State(format!(
-                "this save state was written by wltemu {} on rsemu {}; this is wltemu {WLTEMU_VERSION} on rsemu {RSEMU_VERSION}, and states do not cross versions",
+                "this save state was written by wltemu {} on rsemu {}; this is wltemu {WLTEMU_VERSION} on rsemu {rsemu}, and states do not cross versions",
                 self.wltemu, self.rsemu
             )));
         }
@@ -610,25 +616,23 @@ fn emulator(e: rsemu_core::Error) -> Error {
 mod tests {
     use super::*;
 
-    /// [`RSEMU_VERSION`] names exactly the rsemu crates `Cargo.lock` holds,
-    /// at their locked versions (a bump that forgets it fails here).
+    /// Every family the build registers reports its version, so a state
+    /// written on one rsemu release is refused on another.
     #[test]
-    fn the_rsemu_version_is_the_locked_one() {
+    fn the_rsemu_version_names_every_family() {
+        let v = rsemu_version();
+        assert!(v.starts_with("rsemu-core "), "{v}");
+        assert!(!v.contains(" ?"), "a family without a version: {v}");
+        // The stop-gap's versions are the locked ones.
         let lock = include_str!("../../Cargo.lock");
-        let mut found = Vec::new();
-        let mut name = None;
-        for line in lock.lines() {
-            if let Some(n) = line.strip_prefix("name = \"") {
-                name = n.strip_suffix('"');
-            } else if let (Some(n), Some(v)) = (name, line.strip_prefix("version = \"")) {
-                if n.starts_with("rsemu-") {
-                    found.push(alloc::format!("{n} {}", v.trim_end_matches('"')));
-                }
-                name = None;
-            }
+        for part in v.split(", ") {
+            let (key, ver) = part.split_once(' ').unwrap();
+            let name = alloc::format!(
+                "name = \"rsemu-{}\"\nversion = \"{ver}\"",
+                key.trim_start_matches("rsemu-")
+            );
+            assert!(lock.contains(&name), "{part} is not the locked version");
         }
-        found.sort();
-        assert_eq!(RSEMU_VERSION, found.join(", "));
     }
 
     #[test]
