@@ -920,7 +920,7 @@ impl Session {
     }
 
     /// `trezorSchema`, `trezorStart`, `trezorStop`, `trezorSend`,
-    /// `trezorHistory`: [`live::call`] on the wallet. The arguments are read
+    /// `trezorCode`, `trezorHistory`: [`live::call`] on the wallet. The arguments are read
     /// again from the request's text with the library's JSON reader, the one
     /// the browser build's `wltemu_trezor` uses.
     fn trezor(&mut self, call: &str, text: &str) -> Result<String, String> {
@@ -929,6 +929,7 @@ impl Session {
             "trezorStart" => "start",
             "trezorStop" => "stop",
             "trezorSend" => "send",
+            "trezorCode" => "code",
             "trezorHistory" => "history",
             _ => return Err(format!("unknown call {call:?}")),
         };

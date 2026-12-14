@@ -9,8 +9,9 @@
 # (touch on PC3), and its close button goes back home. Then the host: the
 # device enumerates on USB (OTG_HS, rsemu#270) and answers a plain
 # `Initialize` with `Failure` `InvalidProtocol`: every Safe 7 release
-# speaks only the Trezor Host Protocol (THP), which wltemu's host does not
-# speak yet (docs/wallets/trezor.md, *Safe 7: round 10*).
+# speaks only the Trezor Host Protocol (THP; the old framing is refused
+# whatever is sent; pair.wlt and the wire-protocol scenarios speak THP:
+# docs/wallets/trezor.md, *Safe 7: THP*).
 
 model      trezor-t3w1
 image      fw:2.13.1

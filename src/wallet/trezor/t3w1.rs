@@ -40,7 +40,7 @@
 //! reaches its home screen on the bootloader it names (2.1.14, 2.1.15 and
 //! 2.1.17 taken from the copy a release carries, [`carried_bootloader`]);
 //! its menu opens by touch, and it enumerates on USB (OTG_HS, rsemu#270),
-//! where it speaks only THP, which wltemu's host does not yet. The earlier loops
+//! where it speaks only THP (the host side: [`crate::drive::trezor::thp`]). The earlier loops
 //! are gone: the ~150 ms restart loop was the monitor giving up on the OPTIGA (not on I2C4 then), and the ~280 ms one
 //! after it a `NOCP` fault, the Non-secure FPU left off (see [`HANDOFF`]).
 //!

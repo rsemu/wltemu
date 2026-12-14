@@ -1204,7 +1204,8 @@ Load a firmware image (the firmware panel), and the panel appears.
 | call (server) | `call` (wasm) | args | answer |
 |---|---|---|---|
 | `trezorSchema` | `schema` | | `{messages: [{name, wireId, fields: [{name, tag, type, ref?, repeated}]}], enums: [{name, values: [[NAME, n], ...]}]}`; `type` is `uint`, `sint`, `bool`, `string`, `bytes`, `enum` or `message`, `ref` the enum's or message's name, `wireId` `null` for a message that only travels inside another. Needs no wallet |
-| `trezorStart` | `start` | `{autoAck?, passphrase?}` | attaches a session to the open wallet, or changes the running one's settings (`passphrase: null`: do not answer `PassphraseRequest`); answers as `trezorHistory` from its end |
+| `trezorStart` | `start` | `{autoAck?, passphrase?, thp?}` | attaches a session to the open wallet, or changes the running one's settings (`passphrase: null`: do not answer `PassphraseRequest`; `thp: true` on a new session: speak THP, the Safe 7, as `trezor start thp`); answers as `trezorHistory` from its end |
+| `trezorCode` | `code` | `{code}` | THP code-entry pairing: the CPace answer for the six digits on the device's screen (as `trezor code`); `{index}` |
 | `trezorStop` | `stop` | | `{session: false}` |
 | `trezorSend` | `send` | `{name, fields?}` | `{index}`: the message's place in the history. It goes out at the next 1 ms slice once the device's USB is configured |
 | `trezorHistory` | `history` | `{from?}` | `{session: true, autoAck, passphrase, next, entries: [...]}` from entry `from` on (`next` is where the next call starts), or `{session: false}` |

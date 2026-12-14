@@ -381,8 +381,27 @@ pub fn call(d: Option<&mut Driver>, call: &str, args: &Json) -> Result<String, S
                     _ => return Err(String::from("passphrase: a string or null")),
                 };
             }
+            // `"thp": true`: speak THP (the Safe 7), a channel and the
+            // handshake by itself; pairing is then `send` of the `Thp*`
+            // messages and `code`.
+            if args.get("thp").truthy() && s.history.is_empty() {
+                #[cfg(feature = "trezor")]
+                s.start_thp(b"wltemu");
+                #[cfg(not(feature = "trezor"))]
+                return Err(String::from("thp: built without the `trezor` feature"));
+            }
             let n = s.history.len();
             Ok(history_json(s, n))
+        }
+        #[cfg(feature = "trezor")]
+        "code" => {
+            let s = d
+                .attachment_mut::<Session>()
+                .ok_or("no trezor session (start one first)")?;
+            let code = args.get("code").str().ok_or("code: the six digits")?;
+            let index = s.history.len();
+            s.thp_code(code)?;
+            Ok(format!("{{\"index\":{index}}}"))
         }
         "stop" => {
             d.detach::<Session>();
