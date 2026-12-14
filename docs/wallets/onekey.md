@@ -1103,6 +1103,18 @@ What differs between releases, as the scenarios see it:
   fonts would be our pairing, not OneKey's, and the scenarios, written
   for 4.x's set-up, do not drive its first UI.
 
+  Checked again on the rsemu 0.2 crates (2026-12-13), to learn its
+  glyphs: what the glyph font lacked on that screen were the language
+  names ("English", "简体中文", "Français", "Deutsch", "Italiano", 3.4.0's
+  face, not 4.x's), now learned from its first screen into the local
+  `onekey-touch.glyphs`, so the list reads. The title and the button
+  stay unreadable because the *device* draws them as boxes: 29 and 9
+  missing-glyph rectangles, its LVGL's placeholder for a character no
+  loaded font holds. No glyph template can turn those into "Language" or
+  "Continue"; only the device's own fonts on its eMMC can (above). So
+  learning glyphs does not let 3.4.0's scenarios run, and it stays out of
+  the matrix.
+
 
 **Touch application, direct-booted** (no bootloader): it waits in `WFI` with
 only the QUADSPI interrupt enabled after setting QUADSPI to memory-mapped

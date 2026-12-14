@@ -278,7 +278,9 @@ all five on 0.0.32.
 **Re-run on rsemu 0.0.33** (2026-12-13): the same single matrix
 (`--versions all --jobs 3`, 7130 s on a loaded shared host): **280 of
 280** on the 56 releases with boot code; the 25 runs of 5.1.0 - 5.4.1 are
-refused for want of a bootloader as before.
+refused for want of a bootloader as before. **Re-run on the rsemu 0.2
+crates** (2026-12-13/14, the same matrix, 4783 s, after a first attempt
+cut short): **280 of 280** again, the same 25 refused.
 
 **Why 1.2 s passed on 0.0.30 and not on 0.0.32: an rsemu change in
 0.0.31, filed as [rsemu#244](https://github.com/rsemu/rsemu/issues/244)**
