@@ -636,7 +636,7 @@ impl Ble {
 
 static CLASS: DeviceClass = DeviceClass {
     name: CLASS_NAME,
-    version: 2,
+    version: 3,
     summary: "the Trezor Safe 7's BLE co-processor as its board sees it (pins, USART link; bootloader stand-in)",
     properties: &[
         PropertySpec {
@@ -729,6 +729,7 @@ impl Device for Ble {
             w.write_bytes(&tx)?;
             let to_app: Vec<u8> = s.to_app.iter().copied().collect();
             w.write_bytes(&to_app)?;
+            w.write_bytes(&edges_bytes(&s.edges))?;
         }
         self.line.save_in_flight(w)
     }
@@ -744,6 +745,7 @@ impl Device for Ble {
         let packet = r.read_bytes()?.to_vec();
         let tx = r.read_bytes()?.iter().copied().collect();
         let to_app = r.read_bytes()?.iter().copied().collect();
+        let edges = bytes_edges(r.read_bytes()?);
         self.line.load_in_flight(r)?;
         let mut s = self.state.lock();
         s.mode = mode;
@@ -754,6 +756,7 @@ impl Device for Ble {
         s.packet = packet;
         s.tx = tx;
         s.to_app = to_app;
+        s.edges = edges;
         Ok(())
     }
 }
@@ -825,8 +828,10 @@ impl WireSink for Pins {
     }
 }
 
-/// The device wrapper of [`Pins`] (no state of its own to save: the levels
-/// are the GPIO's, re-sent on every change).
+/// The device wrapper of [`Pins`]. Its levels are saved: they are what each
+/// change of the GPIO is compared with, so a state loaded with them at zero
+/// lost the next falling edge of a pin the application held high (found by
+/// `tests/save_state.rs`, the Safe 7 across both machines).
 struct PinsDevice(Arc<Pins>);
 
 impl fmt::Debug for PinsDevice {
@@ -837,7 +842,7 @@ impl fmt::Debug for PinsDevice {
 
 static PINS: DeviceClass = DeviceClass {
     name: PINS_CLASS,
-    version: 1,
+    version: 2,
     summary: "the nRF52's end of the Safe 7's board wiring (wltemu's bridge between two machines)",
     properties: &[],
     construct: |_| {
@@ -876,16 +881,35 @@ impl Device for PinsDevice {
         Ok(())
     }
 
-    fn save(&self, _w: &mut ChunkWriter<'_>) -> rsemu_core::Result<()> {
-        Ok(())
+    fn save(&self, w: &mut ChunkWriter<'_>) -> rsemu_core::Result<()> {
+        w.write_u32(*self.0.levels.lock())?;
+        w.write_bytes(&edges_bytes(&self.0.edges.lock()))
     }
 
-    fn load(&self, _r: &mut ChunkReader<'_>) -> rsemu_core::Result<()> {
+    fn load(&self, r: &mut ChunkReader<'_>) -> rsemu_core::Result<()> {
+        let levels = r.read_u32()?;
+        let edges = bytes_edges(r.read_bytes()?);
+        *self.0.levels.lock() = levels;
+        *self.0.edges.lock() = edges;
         Ok(())
     }
 }
 
 impl Instance for PinsDevice {}
+
+/// Pin changes as a save state keeps them: a line and a level per pair.
+fn edges_bytes(edges: &[(u8, bool)]) -> Vec<u8> {
+    edges.iter().flat_map(|&(n, h)| [n, u8::from(h)]).collect()
+}
+
+/// What [`edges_bytes`] wrote.
+fn bytes_edges(b: &[u8]) -> Vec<(u8, bool)> {
+    b.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[n, h]| (n, h != 0))
+        .collect()
+}
 
 /// What the application clocks out of SPIM0 (its chip select 0 on bus
 /// `spi0`): the U5's SPI1, a slave ([`super::spi_slave`], a stop-gap), takes

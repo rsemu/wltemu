@@ -166,6 +166,46 @@ mod trezor {
         );
     }
 
+    /// A Safe 7 is two machines, the STM32U5G9 and the nRF52832 its BLE
+    /// application runs on (`wallet::trezor::ble`); a state taken at 2 s,
+    /// with that application up, holds both, and a fresh wallet loaded with
+    /// it goes through the BLE exchange and on to the screen the straight
+    /// run shows. Runs only when `WLTEMU_T3W1_BIN` names a published image
+    /// (e.g. 2.13.1) and `WLTEMU_T3W1_BOOTLOADER` its bootloader (vendor
+    /// firmware is never committed).
+    #[test]
+    fn a_safe_7_forks_identically_across_both_machines() {
+        let (Some(fw), Some(bl)) = (
+            std::env::var_os("WLTEMU_T3W1_BIN"),
+            std::env::var_os("WLTEMU_T3W1_BOOTLOADER"),
+        ) else {
+            return;
+        };
+        let img = std::fs::read(fw).unwrap();
+        let bl = std::fs::read(bl).unwrap();
+        let mk = || wltemu::wallet::open_with("trezor-t3w1", &img, Some(&bl)).unwrap();
+        let mut a = mk();
+        a.run_for(2_000_000_000).unwrap();
+        let state = a.save_state().expect("saves");
+        a.run_for(3_000_000_000).unwrap();
+        let mut b = mk();
+        b.load_state(&state).expect("loads");
+        b.run_for(3_000_000_000).unwrap();
+        assert_eq!(
+            frame_hash(&b.frame()),
+            frame_hash(&a.frame()),
+            "the screen after the BLE exchange"
+        );
+        assert_eq!(b.diag(), a.diag(), "the diagnostics line");
+        // Not compared: the whole state. One bit differs, in the nRF52
+        // GPIO's `wired` mask (which pins something outside has ever
+        // driven): the bridge's wire sources, on the second machine, keep
+        // no level in the state, so after a load one more pin is marked
+        // driven. Its level reads the same (a pull-down), and the bridge
+        // goes away with rsemu#252's `nrf52832-chip` template (one machine).
+        assert_eq!(b.save_state().unwrap().len(), a.save_state().unwrap().len());
+    }
+
     #[test]
     fn a_state_is_refused_where_it_does_not_belong() {
         let img = trzf();
