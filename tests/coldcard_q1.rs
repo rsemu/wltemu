@@ -158,8 +158,35 @@ fn a_stock_q_programs_and_starts_its_gpu() {
 #[cfg(feature = "btc")]
 #[test]
 fn the_q_catcard_psbt_fixture_is_the_generated_psbt() {
+    check_psbt_fixture(
+        "custom obscure among trigger blanket engage pig yard decrease fury surround ridge",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scenarios/coldcard-q1-catcard-unsigned.psbt"
+        ),
+    );
+}
+
+/// `scenarios/coldcard-q1-catcard-ckcc-unsigned.psbt`: the same PSBT for
+/// the wallet `coldcard-q1-catcard-ckcc.wlt` makes after its factory reset
+/// (its 12 words read off the LCD), which it signs over ckcc.
+#[cfg(feature = "btc")]
+#[test]
+fn the_q_catcard_ckcc_psbt_fixture_is_the_generated_psbt() {
+    check_psbt_fixture(
+        "outdoor course endorse occur agent exotic leopard bus advance vibrant donor sort",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scenarios/coldcard-q1-catcard-ckcc-unsigned.psbt"
+        ),
+    );
+}
+
+/// The PSBT `psbt::unsigned` makes from `words` (the shape above), as
+/// Base64, is `file`'s text; `WLTEMU_WRITE_FIXTURES=1` rewrites it.
+#[cfg(feature = "btc")]
+fn check_psbt_fixture(words: &str, file: &str) {
     use wltemu::drive::btc::{Network, outscript::psbt::Psbt, psbt};
-    let words = "custom obscure among trigger blanket engage pig yard decrease fury surround ridge";
     let u = psbt::unsigned(
         words,
         "",
@@ -179,10 +206,6 @@ fn the_q_catcard_psbt_fixture_is_the_generated_psbt() {
     let mut b64 = vec![0u8; u.psbt.len() * 2 + 8];
     let n = p.encode_base64_to_slice(&mut b64).unwrap();
     let text = format!("{}\n", std::str::from_utf8(&b64[..n]).unwrap());
-    let file = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/scenarios/coldcard-q1-catcard-unsigned.psbt"
-    );
     if std::env::var_os("WLTEMU_WRITE_FIXTURES").is_some() {
         std::fs::write(file, &text).unwrap();
     }

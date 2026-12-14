@@ -209,9 +209,10 @@ rsemu 0.0.25, as of 2026-12-05:
 - **From the factory to a wallet, on every fetchable Mk3 release** (first
   on 4.2.0 and 4.1.9 on rsemu 0.0.27/0.0.28, 2026-12-06/07). The eight
   scenarios in `scenarios/coldcard-mk3/` run end to end; their README has
-  what each proves and how it is checked. **rsemu 0.0.33, 2026-12-13**,
+  what each proves and how it is checked. **rsemu 0.2, 2026-12-14** (master's split crates),
   `wltemu matrix --model coldcard-mk3 --versions all` (prefix states, 3
-  jobs, 8,591 s of host time): **120 of 120**, as on 0.0.32 (9,533 s),
+  jobs, 9,761 s of host time, on a busy machine): **120 of 120**, as on
+  0.0.33 (8,591 s), 0.0.32 (9,533 s),
   0.0.31 (9,114 s) and 0.0.30 (10,428 s), on the fifteen releases that
   can be fetched, 3.0.6 to 4.2.0, 4.0.1 and 4.0.2 included (the other 24
   of the 144 are the three releases the archive does not have):
@@ -1530,7 +1531,60 @@ time from the wallet's prefix state (the whole scenario from reset about
 went from 5 to 8 (the 7x14 face's word gaps are 8 columns, the 10x20
 face's letters sit up to 7 apart: "prefi x" and "Col l ecti ng" before);
 what it does not read are pictures (the status bar's USB mark, the menu's
-icons).
+icons), nor a list's highlighted row (dark on a white bar): menus are
+walked by counting rows.
+
+**"Allow during session" on the Q** (2026-12-13, rsemu 0.2):
+`scenarios/coldcard-q1-catcard-allow.wlt` passes (184.5 s of virtual
+time, 984 s of host time from the wallet's prefix state; the wallet is
+`coldcard-q1-catcard.wlt`'s, through `coldcard-q1-catcard-wallet.inc`,
+itself `-pin.inc` and `-new.inc`). The Mk3 scenario's six steps on the
+Q board: paired (the code read off the LCD), `HostInfo` 01 07 00
+(features 07: typed data too on the Q, session 00); `HostAddressAt
+m/84'/0'/0'/0/5` read to "Share address", up to "Allow during session",
+ENTER ticks it, down to "Share it": the words' address, session byte 03;
+m/84'/0'/0'/0/7, m/49'/0'/0'/0/2 and m/86'/0'/0'/0/1 answered with
+nothing pressed, each the words'; a BIP-137 message by a shared key
+still asked and verified; `show` still asked (`HostResult` `NotNow`
+until ENTER); a new pairing drops the allowance (00 again), and the next
+address is a question, declined with CANCEL: `Declined`.
+
+**The settings volume on a Q only CatCard has run.** On the emulated
+board CatCard runs on blank flash (the factory bootloader, no stock
+firmware before it), and its settings volume (a LittleFS in the internal
+flash, docs/SECRETS-AND-SETTINGS.md in CatCard) does not exist: CatCard
+mounts it but formats it only in a factory reset (`settings.rs
+factory_wipe`). The log says "nick: no settings store" at boot, and a
+pre-login setting (Settings -> Hardware On/Off -> USB mode) answers "not
+saved" ("prelogin: mount for writing failed"). A real Q leaves the
+factory under stock firmware, which formats it, so this is the emulated
+board's history, not a device fault; `coldcard-q1-catcard-ckcc.wlt` gets
+a volume the way a CatCard owner would, with Settings -> Debug ->
+Factory Reset ("PIN and ALL settings are ERASED", "Really reset?", "Keep
+this firmware", the current PIN; then "Power Off" from the bootloader,
+and after a power cycle "No PIN set").
+
+**ckcc mode on the Q** (2026-12-14, rsemu 0.2):
+`scenarios/coldcard-q1-catcard-ckcc.wlt` passes (237 s of virtual time;
+about 2,400 s of host time from reset, 981 s from its prefix state
+`catcard-q1-ckcc-wallet`). After the factory reset above, PIN 12-3456
+again and a new wallet (`coldcard-q1-catcard-new.inc`; on this machine
+seed "outdoor course endorse occur agent exotic leopard bus advance
+vibrant donor sort", B5EF334D). Settings -> Hardware On/Off -> USB mode
+("now CatCard") -> "ckcc (Coldcard tools)", "computers will see it as a
+Coldcard", "saved": the device comes back as `d13e:cc10`. wltemu's ckcc
+host then runs the **v3** link (HKDF over the transcript, per-direction
+AES-CTR and HMAC tags; the Mk3 scenario runs v1): `mypb` (fingerprint
+b5ef334d and the master xpub are the words'), `mitm` verified, `vers`
+("2026-11-13 / 7.0.0b1 / 1.1.0 ... / q1"), `blkc` BTC, the BIP-84
+account xpub; `show` puts m/84'/0'/0'/0/0 on the LCD (read there, the
+words' address); `coldcard-q1-catcard-ckcc-unsigned.psbt` (made from
+these words by `drive::btc::psbt::unsigned`, kept so by
+tests/coldcard_q1.rs) uploaded with `stxn` and finalize: "Computer asks
+you to sign a Bitcoin transaction", the review ("0.00060000 BTC"),
+ENTER; the finished transaction verifies and pays the 60,000 sat; and a
+`smsg` message, accepted on the device, whose signature verifies for
+the address.
 
 **CatCard Mk3 on the stock Mk3 bootloader** (2026-12-05). A CatCard `.dfu`
 carries no bootloader, so it runs on the bootloader element (`0x08000000`,
