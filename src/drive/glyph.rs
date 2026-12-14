@@ -542,12 +542,14 @@ fn split_beside_tall(
     ranges.extend(cur);
     // Stacked text is lines of letters; marks of two rows or fewer (a
     // closing quote over a full stop, after a tall letter: KeepKey's
-    // `word "sheriff".`) are punctuation on one line.
+    // `word "sheriff".`) are punctuation on one line, and so is a mark
+    // under a fifth of the band (an `i`'s dot over lower case beside a
+    // large `d`: the Safe 7's backup word "wisdom").
     let stacked = ranges.iter().any(|&(a, b, n)| {
         (n > 1 || b - a >= h)
             && bands(bm, a, b, top, bottom)
                 .iter()
-                .filter(|(t, e)| e - t > 2)
+                .filter(|(t, e)| e - t > 2 && (e - t) * 5 >= h)
                 .count()
                 > 1
     });
@@ -1744,6 +1746,33 @@ pub(crate) mod tests {
             read[3].starts_with("OK") && read[3].ends_with("HI"),
             "{read:?}"
         );
+    }
+
+    #[test]
+    fn an_i_dot_beside_a_large_tall_letter_is_one_line() {
+        // A large `d` (as tall as the band, solid, wide) between x-height
+        // letters, one of them an `i` whose dot is a band of its own: one
+        // line of six glyphs, not an icon beside two lines ("wisdom").
+        let (w, h) = (60, 22);
+        let mut px = render(w, h, &[]);
+        let mut ink = |x0: usize, y0: usize, x1: usize, y1: usize| {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = (y * w + x) * 4;
+                    px[i..i + 3].copy_from_slice(&[255, 255, 255]);
+                }
+            }
+        };
+        ink(1, 8, 7, 21); // w
+        ink(9, 1, 11, 4); // the i's dot
+        ink(9, 8, 11, 21); // the i
+        ink(13, 8, 19, 21); // s
+        ink(21, 1, 33, 21); // d
+        ink(35, 8, 41, 21); // o
+        ink(43, 8, 51, 21); // m
+        let lines = segment(&Bitmap::from_rgba(w, h, &px));
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].glyphs.len(), 6);
     }
 
     #[test]
