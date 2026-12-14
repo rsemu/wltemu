@@ -525,6 +525,7 @@ fn build(
         mcu: MCU,
         edits: EDITS,
         fragment: v.fragment,
+        prelude: "",
         media: vec![("firmware", flash)],
         entropy: ENTROPY,
         touch: v.touch,

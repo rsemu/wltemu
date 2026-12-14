@@ -139,40 +139,11 @@ const EDITS: &[Edit] = &[
     // rsemu's zeros [?] (battery-backed: a unit's holds what it held when
     // the supply last dropped). Not modelled: RAMECC's error flags on reads
     // of never-written ECC RAM.
+    // Since rsemu-dev-stm32 0.3 one machine parameter for them all.
     Edit {
-        find: "object itcm    \"ram\" { size = 64K }",
-        replace: "object itcm    \"ram\" { size = 64K, power-on = \"pattern\", seed = seed }",
-        why: "ITCM's power-on content",
-    },
-    Edit {
-        find: "object dtcm    \"ram\" { size = 128K }",
-        replace: "object dtcm    \"ram\" { size = 128K, power-on = \"pattern\", seed = seed }",
-        why: "DTCM's power-on content",
-    },
-    Edit {
-        find: "object axisram \"ram\" { size = 512K }",
-        replace: "object axisram \"ram\" { size = 512K, power-on = \"pattern\", seed = seed }",
-        why: "the AXI SRAM's power-on content",
-    },
-    Edit {
-        find: "object sram1   \"ram\" { size = 128K }",
-        replace: "object sram1   \"ram\" { size = 128K, power-on = \"pattern\", seed = seed }",
-        why: "SRAM1's power-on content",
-    },
-    Edit {
-        find: "object sram2   \"ram\" { size = 128K }",
-        replace: "object sram2   \"ram\" { size = 128K, power-on = \"pattern\", seed = seed }",
-        why: "SRAM2's power-on content",
-    },
-    Edit {
-        find: "object sram3   \"ram\" { size = 32K }",
-        replace: "object sram3   \"ram\" { size = 32K, power-on = \"pattern\", seed = seed }",
-        why: "SRAM3's power-on content",
-    },
-    Edit {
-        find: "object sram4   \"ram\" { size = 64K }",
-        replace: "object sram4   \"ram\" { size = 64K, power-on = \"pattern\", seed = seed }",
-        why: "SRAM4's power-on content",
+        find: "param sram-power-on = \"zero\"",
+        replace: "param sram-power-on = \"pattern\"",
+        why: "the SRAMs' power-on content",
     },
     Edit {
         find: "object adc3  \"st.adc\" { variant = \"h7\", first = 3 }",

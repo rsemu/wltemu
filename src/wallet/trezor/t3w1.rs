@@ -21,47 +21,44 @@
 //!   (Non-secure alias, `0x0805E000`) of 2.11.1 land on string starts with
 //!   that base.
 //!
-//! # How far it gets (rsemu 0.0.33)
+//! # How far it gets
 //!
 //! With rsemu's nPM1300 on I2C1 (rsemu#239) bootloader 2.1.16 passes its
 //! power check and hands over to the firmware after about 1 s, and direct
 //! boot enters the firmware's secure monitor (its vectors past the `TSEC`
 //! header). The monitor opens the OPTIGA (I2C4) and the TROPIC01 (SPI2,
 //! chip select PI0), then starts the Non-secure firmware, which talks to
-//! the PMIC, a wireless-charging receiver at 0x61 on I2C2, the haptic
-//! driver at 0x5A on I2C3 and the touch controller at 0x38 on I2C5, sets up
-//! the LTDC and sends its DSI panel an ST7701S-class init sequence, and
-//! then talks to its BLE co-processor: the nRF52832 application the
-//! firmware carries, run beside it on its own machine ([`super::ble`]),
-//! over SPI1 (a slave, [`super::spi_slave`], a stop-gap) and five GPIOs,
-//! its bootloader a protocol-level stand-in on USART3. They exchange
-//! version, hash and state; then the firmware stops on "Bluetooth
-//! authentication failed" (on 2.1.16, 2.13.1 asks its monitor for a plain
-//! reboot instead), and bootloader 2.1.17, the one 2.13.1 carries
-//! ([`carried_bootloader`]), draws its red error screen. USB stays off.
-//! The earlier loops are gone:
-//! the ~150 ms restart loop was the monitor giving up on the OPTIGA (not on
-//! I2C4 then), and the ~280 ms one after it a `NOCP` fault, the Non-secure
-//! FPU left off (see [`HANDOFF`]).
+//! the PMIC, the STWLC32 wireless-power receiver at 0x61 on I2C2, the
+//! DRV2624 haptic driver at 0x5A on I2C3 and the touch controller at 0x38
+//! on I2C5, sets up the LTDC and its ST7701S DSI panel, and then talks to
+//! its BLE co-processor: the nRF52832 application the firmware carries,
+//! on the same board (rsemu's `nrf52832-chip`, [`nrf_template`],
+//! [`super::ble`]), over SPI1 (the slave of its SPIM0), USART3 and five
+//! GPIOs. They exchange version, hash and state; then the firmware stops on
+//! "Bluetooth authentication failed" (on 2.1.16, 2.13.1 asks its monitor
+//! for a plain reboot instead), and bootloader 2.1.17, the one 2.13.1
+//! carries ([`carried_bootloader`]), draws its red error screen. USB stays
+//! off. The earlier loops are gone: the ~150 ms restart loop was the
+//! monitor giving up on the OPTIGA (not on I2C4 then), and the ~280 ms one
+//! after it a `NOCP` fault, the Non-secure FPU left off (see [`HANDOFF`]).
 //!
 //! Bring-up knobs (native builds): `WLTEMU_T3W1_BOARD=<file>` reads the
 //! board file from there instead of the built-in one, so wiring can be
 //! tried without a rebuild; `WLTEMU_I2C=<bus>[:<hex>]` prints the addresses
 //! offered on a bus (and answers one, printing what it is told);
-//! `WLTEMU_DSI=1` prints the packets an `orise.otm8009a` named as the DSI
-//! panel is sent (`super::tap`); `WLTEMU_UART=usart3` prints what the
-//! firmware sends the BLE part (an MCUmgr SMP image-state read, every
-//! second or so, unanswered).
+//! `WLTEMU_UART=usart3` prints what the firmware sends the BLE part's
+//! bootloader; `WLTEMU_SPI=ble-spi` the frames the BLE part answers on
+//! SPI1; `WLTEMU_BLE=1` the BLE core's registers and pins,
+//! `WLTEMU_BLE_PEEK=<hex>,...` words of its map.
 //!
 //! # What is not modelled
 //!
 //! The boardloader (not published: the stand-in leaves only what is listed
-//! in [`HANDOFF`]), the DSI panel (an ST7701S-class controller: rsemu#248;
-//! the picture is the LTDC's scan-out), the touch controller's own part (a
-//! FocalTech-class stand-in, its INT on PG15 [?]), the haptic driver
-//! (rsemu#249), the STWLC32 wireless-charging receiver (rsemu#250), the BLE
-//! co-processor's bootloader (a stand-in) and radio's air, NFC, and I2C5/I2C6 as rsemu's own (stop-gap in the board
-//! file, rsemu#247): see docs/wallets/trezor.md, *Safe 7*.
+//! in [`HANDOFF`]), the touch controller's own part (a FocalTech-class
+//! stand-in, its INT on PG15 [?]), the interrupt lines of the haptic driver
+//! and the STWLC32 (not identified), a Qi pad, the BLE co-processor's
+//! bootloader (a stand-in for its hand-over, [`super::ble`]) and radio's
+//! air, NFC: see docs/wallets/trezor.md, *Safe 7*.
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -74,12 +71,14 @@ use crate::catalog::Model;
 use crate::firmware::trezor::TrezorImage;
 use crate::wallet::{EntropyCount, Frame, InputEvent, Wallet};
 use crate::{Error, Result};
+use purecrypto::cipher::{Aes256, BlockCipher};
+use purecrypto::hash::{Digest, HmacSha256, Sha256};
 
 /// The MCU: rsemu's STM32U5G9 with TZEN = 1 (rsemu#229).
 const MCU: &str = "stm32u5g9-tz";
 /// The TRNGs' device paths, in the catalog's order (the MCU's RNG, the
-/// OPTIGA, the TROPIC01, the BLE part); only the RNG exists on the board yet.
-const ENTROPY: &[&str] = &["rng", "optiga", "tropic01", "ble"];
+/// OPTIGA, the TROPIC01, the BLE part's).
+const ENTROPY: &[&str] = &["rng", "optiga", "tropic01", "ble.rng"];
 /// The wiring.
 const FRAGMENT: &str = include_str!("../../../machines/trezor-t3w1.board");
 /// The model tag in every header.
@@ -178,6 +177,37 @@ const EDITS: &[crate::board::Edit] = &[
     },
 ];
 
+/// rsemu's nRF52832 chip template, the Safe 7's BLE part (`instance ble`
+/// in the board file), with one edit.
+///
+/// STOP-GAP (rsemu#265): the template maps nothing at the Cortex-M4's
+/// ROM table (`0xF0000000`), and the application's start-up (Nordic's MDK
+/// errata checks, from the image's code: `0x34E8A`) reads its PID0 at
+/// `0xF0000FE0` to tell the part whatever FICR says; the read bus-faults
+/// into a halt. A ROM page there, [`super::ble::romtable`], as media
+/// `ble-romtable`.
+fn nrf_template() -> Result<alloc::string::String> {
+    let cat = crate::emu::catalog().map_err(super::board::rs)?;
+    let text = cat.template("nrf52832-chip").ok_or(Error::Unimplemented(
+        "rsemu's nrf52832 chip template is not compiled in",
+    ))?;
+    let at = "  map mem 0x00000000 size 512K = nvmc.flash";
+    if text.matches(at).count() != 1 {
+        return Err(Error::Emulator(alloc::string::String::from(
+            "rsemu's nrf52832 chip template no longer matches the ROM-table edit",
+        )));
+    }
+    Ok(text.replacen(
+        at,
+        concat!(
+            "  object romtab \"rom\" { size = 4K, image = \"ble-romtable\" }\n",
+            "  map mem 0xf0000000 size 4K = romtab\n",
+            "  map mem 0x00000000 size 512K = nvmc.flash"
+        ),
+        1,
+    ))
+}
+
 /// How the board was started.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Boot {
@@ -247,7 +277,110 @@ fn secure_vectors(bytes: &[u8], img: &TrezorImage) -> u32 {
     }
 }
 
-fn flash_image(bytes: &[u8], bootloader_image: Option<&[u8]>, vectors: u32) -> Result<Vec<u8>> {
+/// The BLE pairing secret of the emulated device: 32 bytes minted from its
+/// seed (never a real unit's), as a factory's prodtest mints one per unit
+/// and gives it to both chips.
+pub fn pairing_secret(seed: u64) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(b"wltemu trezor-t3w1 BLE pairing secret");
+    h.update(&seed.to_le_bytes());
+    let d = h.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(d.as_ref());
+    out
+}
+
+/// What the BLE part keeps for the pairing secret `secret`: the key the
+/// U5's check derives from it. From the image's code (2.13.1's secure
+/// monitor): the verifier (`0x0C064990`) reads the secret (its backup
+/// record 1, [`pairing_record`]), derives a key with HMAC-SHA-256 over the
+/// 5-byte label `00 06 00 00 00` (`0x0C0646E0`: usage 6, big-endian, then
+/// zeros; the HMAC at `0x0C07E4E4`), and compares the first 32 bytes of the
+/// part's answer with HMAC-SHA-256 of the challenge under that key. The
+/// application (`0x1E9EA`, command 6) answers HMAC-SHA-256 of the
+/// challenge under the 32 bytes of its `prodtest/pairing_secret` setting,
+/// as they are: so that setting holds the derived key.
+pub fn ble_pairing_key(secret: &[u8; 32]) -> [u8; 32] {
+    let d = HmacSha256::new(secret).chain(&[0, 6, 0, 0, 0]).finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(d.as_ref());
+    out
+}
+
+/// The secret area's records, in the first 8 KiB page of flash
+/// (`0x0C000000`), as bootloader 2.1.17 reads them (from the image's code,
+/// its `secret.c`): a header whose first four bytes are `TRZS`
+/// (`0x0C035D10`), then records 0, 1 and 2 at offsets `0x10`, `0x830` and
+/// `0x850`, 32 bytes each (tables at `0x0C04C83C` and `0x0C04C830`), a
+/// record present when not all its bytes are `0x00`/`0xFF` (`0x0C035CC8`).
+/// The boot hardware key is at `0x2000` (generated there on first boot
+/// when absent, `0x0C035FEC`). At every start the bootloader clears the
+/// TAMP backup registers' records and copies each present record, as it
+/// is, into them (`0x0C035F20`): record 1 into `BKP16R`-`BKP23R` (past the
+/// boot hardware key's eight words and record 0's). The pairing secret is
+/// record 1: the firmware's monitor reads it back from there (`0x0C064578`,
+/// `0x0C0645CC`).
+const SECRET_MAGIC: &[u8; 4] = b"TRZS";
+const PAIRING_RECORD: u32 = FLASH_BASE + 0x830;
+
+/// The pairing secret as record 1 holds it, as words in memory order:
+/// wrapped under the DHUK.
+///
+/// From the image's code (2.13.1's secure monitor, `0x0C064BE8`): the
+/// record is read word by word into memory and decrypted with ST's HAL
+/// CRYP on the SAES (`0x520C0C00`): AES-256 (`KEYSIZE`), ECB, no data swap
+/// (`DATATYPE` 0), the key `KEYSEL` = DHUK (`0x10000000`, the first entry
+/// of its key-select table `0x0C08830C`, the one record reads use), in the
+/// normal key mode. With no swap each 32-bit word enters the block most
+/// significant byte first (RM0456 §50.4.11), so in byte terms the engine
+/// decrypts the record with every 4-byte group reversed.
+///
+/// The DHUK is rsemu's `st.saes`'s (rsemu-dev-stm32 0.3, `Saes::dhuk`):
+/// SHA-256 of `"rsemu st.saes DHUK"`, the RHUK (SHA-256 of `"rsemu st.saes
+/// RHUK"` and the board seed, little-endian) and the context: Secure,
+/// privileged (the monitor's SMC handler), `KMOD` 0, `KEYSEL` 1, `CHMOD` 0
+/// (ECB), `KSHAREID` 0, 256 bits. Nothing wrapped by a real part unwraps
+/// here; this one is wrapped for the emulated part, as a factory wraps a
+/// unit's for that unit's DHUK.
+pub fn pairing_record(seed: u64, secret: &[u8; 32]) -> [u32; 8] {
+    let rhuk = {
+        let mut h = Sha256::new();
+        h.update(b"rsemu st.saes RHUK");
+        h.update(&seed.to_le_bytes());
+        h.finalize()
+    };
+    let mut h = Sha256::new();
+    h.update(b"rsemu st.saes DHUK");
+    h.update(rhuk.as_ref());
+    h.update(&[1, 1, 0, 1, 0, 0, 1]);
+    let dhuk = h.finalize();
+    let mut key = [0u8; 32];
+    key.copy_from_slice(dhuk.as_ref());
+    let aes = Aes256::new(&key);
+    let mut out = [0u32; 8];
+    for (b, block) in secret.chunks(16).enumerate() {
+        // Each word as the engine takes it: its bytes most significant
+        // first, the word loaded little-endian from memory.
+        let mut state = [0u8; 16];
+        for w in 0..4 {
+            let word = u32::from_le_bytes(block[w * 4..w * 4 + 4].try_into().unwrap_or([0; 4]));
+            state[w * 4..w * 4 + 4].copy_from_slice(&word.to_be_bytes());
+        }
+        aes.encrypt_block(&mut state);
+        for w in 0..4 {
+            out[b * 4 + w] =
+                u32::from_be_bytes(state[w * 4..w * 4 + 4].try_into().unwrap_or([0; 4]));
+        }
+    }
+    out
+}
+
+fn flash_image(
+    bytes: &[u8],
+    bootloader_image: Option<&[u8]>,
+    vectors: u32,
+    seed: u64,
+) -> Result<Vec<u8>> {
     let mut flash = vec![0xFFu8; FLASH_SIZE];
     boot::place(&mut flash, FLASH_BASE, FIRMWARE_BASE, bytes)?;
     if let Some(bl) = bootloader_image {
@@ -267,6 +400,16 @@ fn flash_image(bytes: &[u8], bootloader_image: Option<&[u8]>, vectors: u32) -> R
         CAPABILITIES,
         &boot::capabilities(TAG),
     )?;
+    // The secret area as the factory leaves it: its header, and the unit's
+    // pairing secret, wrapped, as record 1 ([`PAIRING_RECORD`]). Only a
+    // stock bootloader copies records into the backup registers; on direct
+    // boot nothing does and the BLE check fails.
+    boot::place(&mut flash, FLASH_BASE, FLASH_BASE, SECRET_MAGIC)?;
+    let record: Vec<u8> = pairing_record(seed, &pairing_secret(seed))
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect();
+    boot::place(&mut flash, FLASH_BASE, PAIRING_RECORD, &record)?;
     Ok(flash)
 }
 
@@ -280,15 +423,23 @@ pub(crate) fn open(
     seed: Option<u64>,
     engine: crate::wallet::Engine,
 ) -> Result<Box<dyn Wallet>> {
+    // The board's seed, the machine's `seed` parameter (1 when none is
+    // given): the pairing secret is minted from it.
+    let unit = seed.unwrap_or(1);
     let (flash, how) = match bootloader_image {
         Some(bl) if !bl.is_empty() => {
             let (hdr, version) =
                 bootloader(bl).ok_or(Error::BadImage("not a Safe 7 bootloader (TRZQ, T3W1)"))?;
-            let flash = flash_image(bytes, Some(bl), BOOTLOADER_BASE + hdr)?;
+            let flash = flash_image(bytes, Some(bl), BOOTLOADER_BASE + hdr, unit)?;
             (flash, Boot::Stock { version })
         }
         _ => (
-            flash_image(bytes, None, FIRMWARE_BASE + secure_vectors(bytes, img))?,
+            flash_image(
+                bytes,
+                None,
+                FIRMWARE_BASE + secure_vectors(bytes, img),
+                unit,
+            )?,
             Boot::Direct,
         ),
     };
@@ -300,33 +451,30 @@ pub(crate) fn open(
     let fragment = bring_up.as_deref().unwrap_or(FRAGMENT);
     #[cfg(not(feature = "std"))]
     let fragment = FRAGMENT;
-    // The BLE part holds the application this firmware carries (an
-    // up-to-date device; `super::ble`).
-    let carried = super::ble::carried_image(bytes);
-    let (ble_version, ble_hash) = carried
-        .as_ref()
-        .map(|(_, _, v, h)| {
-            (
-                v.clone(),
-                h.iter().map(|b| alloc::format!("{b:02x}")).collect(),
-            )
-        })
-        .unwrap_or_else(|| {
-            (
-                alloc::string::String::from("0.0.0"),
-                alloc::string::String::new(),
-            )
-        });
-    let fragment = fragment
-        .replace("@BLE_VERSION@", &ble_version)
-        .replace("@BLE_HASH@", &ble_hash);
-    let fragment = fragment.as_str();
+    // The BLE part's flash: the application this firmware carries in slot
+    // 0 (an up-to-date device), behind the stand-in for its bootloader's
+    // hand-over, and the key derived from the unit's pairing secret in its
+    // settings, as the factory leaves them (`super::ble`). A firmware that
+    // carries none leaves it erased.
+    let key = ble_pairing_key(&pairing_secret(unit));
+    let ble_flash = match super::ble::carried_image(bytes) {
+        Some((at, len, _, _)) => super::ble::flash(
+            &bytes[at..at + len],
+            &[("prodtest/pairing_secret", &key[..])],
+        )?,
+        None => vec![0xff; super::ble::FLASH_SIZE],
+    };
     let board = Board::build(Spec {
         name: model.id,
         mcu: MCU,
         edits: EDITS,
         fragment,
-        media: vec![("firmware", flash)],
+        prelude: &nrf_template()?,
+        media: vec![
+            ("firmware", flash),
+            ("ble-fw", ble_flash),
+            ("ble-romtable", super::ble::romtable()),
+        ],
         entropy: ENTROPY,
         touch: Some("touch"),
         usb: Some("usb"),
@@ -335,16 +483,6 @@ pub(crate) fn open(
         optiga: Some("i2c4"),
         buttons: true,
     })?;
-    let mut board = board;
-    // The BLE part's application, the one this firmware carries, on its
-    // own nRF52 (`super::ble`).
-    if let Some((at, len, _, _)) = carried {
-        board.attach_radio(super::ble::Radio::build(
-            &bytes[at..at + len],
-            seed,
-            engine,
-        )?)?;
-    }
     Ok(Box::new(Safe7 { model, board, how }))
 }
 
@@ -435,10 +573,14 @@ mod tests {
     }
 
     #[test]
-    fn the_layout_leaves_the_secret_area_erased() {
-        let flash = flash_image(&[0u8; 0x1000], None, FIRMWARE_BASE + 0x800).unwrap();
+    fn the_layout_leaves_the_secret_area_as_the_factory_does() {
+        let flash = flash_image(&[0u8; 0x1000], None, FIRMWARE_BASE + 0x800, 1).unwrap();
         assert_eq!(flash.len(), 4 << 20);
-        assert!(flash[..0x4000].iter().all(|&b| b == 0xff));
+        // The secret area: erased but for its header and record 1.
+        assert_eq!(&flash[..4], b"TRZS");
+        assert!(flash[4..0x830].iter().all(|&b| b == 0xff));
+        assert!(flash[0x830..0x850].iter().any(|&b| b != 0xff));
+        assert!(flash[0x850..0x4000].iter().all(|&b| b == 0xff));
         let stub = (STUB_BASE - FLASH_BASE) as usize;
         assert_eq!(&flash[stub + 4..stub + 8], &0x0c00_4009u32.to_le_bytes());
         let caps = (CAPABILITIES - FLASH_BASE) as usize;

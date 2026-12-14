@@ -144,9 +144,18 @@ trezor = [
     "rsemu-dev-stm32/machine-stm32u5g9-tz",
     "rsemu-dev-secure/dev-tropic01",
     "rsemu-dev-periph/dev-npm1300",
+    # Its haptic driver and wireless-power receiver (rsemu#249, #250).
+    "rsemu-dev-periph/dev-drv2624",
+    "rsemu-dev-periph/dev-stwlc32",
     # Its BLE co-processor, an nRF52832 running the application the firmware
     # carries (src/wallet/trezor/ble.rs).
     "rsemu-dev-nrf52/machine-nrf52832",
+    # The pairing secret its two chips share, minted per emulated unit:
+    # SHA-256 and HMAC-SHA-256, and AES-256 to wrap it for the U5's backup
+    # registers (src/wallet/trezor/t3w1.rs).
+    "dep:purecrypto",
+    "purecrypto/hash",
+    "purecrypto/cipher",
     # A Safe 5 release keeps the bootloader it carries DEFLATE-compressed;
     # `bootloader auto` inflates the 2.1.6 that 2.7.2 - 2.8.1 carry, which
     # Trezor does not publish (src/wallet/trezor/t3.rs `carried_bootloader`).
@@ -159,7 +168,8 @@ trezor = [
     "rsemu-bus/bus-usb",
     "rsemu-bus/bus-dsi",
     "rsemu-dev-storage/dev-sd-card",
-    # The `WLTEMU_DSI` trace wraps the OTM8009A (src/wallet/trezor/tap.rs).
+    # The Safe 7's ST7701S panel (rsemu#248); the `WLTEMU_DSI` trace wraps
+    # the OTM8009A (src/wallet/trezor/tap.rs).
     "rsemu-dev-display/dev-dsi-panel",
 ]
 
@@ -398,7 +408,7 @@ rsemu-dev-samd51 = { version = "0.2.5", default-features = false, optional = tru
 rsemu-dev-secure = { version = "0.2.5", default-features = false, optional = true }
 # The STM32 families and their chip descriptions (every wallet MCU but the
 # SAMD51 and the K210).
-rsemu-dev-stm32 = { version = "0.2.3", default-features = false, optional = true }
+rsemu-dev-stm32 = { version = "0.3.2", default-features = false, optional = true }
 # Storage: SPI NOR flash, SD cards, eMMC.
 rsemu-dev-storage = { version = "0.2.3", default-features = false, optional = true }
 # USB controllers: the Synopsys DWC2 OTG core.

@@ -39,6 +39,9 @@ pub(crate) struct Spec<'a> {
     pub edits: &'a [Edit],
     /// Our wiring, `machines/<board>.board`.
     pub fragment: &'a str,
+    /// Text before the machine block: the chip templates the fragment's
+    /// `instance`s name (the Safe 7's nRF52832), or empty.
+    pub prelude: &'a str,
     /// Media the machine file names (`firmware`, ...), with their bytes.
     pub media: Vec<(&'a str, Vec<u8>)>,
     /// Device paths of the TRNGs, in [`crate::catalog::Model::entropy_sources`] order.
@@ -76,15 +79,11 @@ pub(crate) struct Board {
     /// to `optiga.rst` in the board file; the diagnostics say when the part
     /// is held in reset.
     optiga: Option<Arc<Optiga>>,
-    /// The Safe 7's BLE co-processor stand-in, when the fragment has one
-    /// (`super::ble`); `WLTEMU_BLE=1` adds its trace to the diagnostics.
-    ble: Option<Arc<super::ble::Ble>>,
-    /// The application on the BLE part's own machine, stepped beside this
-    /// one every [`super::ble::QUANTUM_NS`] (the Safe 7).
-    radio: Option<super::ble::Radio>,
-    /// The stop-gap SPI slave the fragment puts in place of an SPI, if any
-    /// (`super::spi_slave`).
-    spi_slave: Option<Arc<super::spi_slave::SpiSlave>>,
+    /// A second chip's Cortex-M4F core on the board (the Safe 7's BLE
+    /// part, `instance ble`); `WLTEMU_BLE=1` adds its state to the
+    /// diagnostics.
+    #[cfg_attr(not(feature = "std"), allow(dead_code))]
+    ble: Option<Arc<ArmV7m>>,
     /// `WLTEMU_UART=<port>`: a character port whose output is printed as
     /// it comes (a bring-up trace of a link to a part not modelled).
     #[cfg(feature = "std")]
@@ -140,28 +139,32 @@ impl Board {
             fragment.replace_range(*b..*e, tap::TOUCH_BUS);
         }
         let source = crate::board::compose_with(entry.source, spec.edits, spec.name, &fragment)?;
+        // A second chip's template the fragment instantiates goes before
+        // the machine block.
+        let source = if spec.prelude.is_empty() {
+            source
+        } else {
+            alloc::format!("{}\n{source}", spec.prelude)
+        };
 
         let engine = spec.engine;
         let cores: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let kept = Arc::clone(&cores);
-        let mut registry = cat.registry().clone();
+        let registry = cat.registry().clone();
         let mut bindings = cat.bindings().clone();
-        let mut classes = cat.classes().clone();
-        let bles: Arc<Captured<super::ble::Ble>> = Arc::new(Captured::new());
+        let classes = cat.classes().clone();
+        let bles: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let kept_ble = Arc::clone(&bles);
-        super::ble::install(&mut registry, &mut classes, &mut bindings, move |d| {
-            kept_ble.push(d);
-        })
-        .map_err(rs)?;
-        let slaves: Arc<Captured<super::spi_slave::SpiSlave>> = Arc::new(Captured::new());
-        let kept_slave = Arc::clone(&slaves);
-        super::spi_slave::install(&mut registry, &mut classes, &mut bindings, move |d| {
-            kept_slave.push(d);
-        })
-        .map_err(rs)?;
+        // A board with a second chip (the Safe 7's nRF52832, a Cortex-M4F
+        // beside its Cortex-M33) keeps that chip's core apart.
+        let second_chip = !spec.prelude.is_empty();
         bindings.replace("cpu.arm.v7m", move |props| {
             let cpu = Arc::new(crate::board::cortex_m(props, engine)?);
-            kept.push(&cpu);
+            if second_chip && props.get("part").and_then(|v| v.as_str()) == Some("cortex-m4f") {
+                kept_ble.push(&cpu);
+            } else {
+                kept.push(&cpu);
+            }
             Ok(cpu)
         });
         let optiga: Arc<Captured<dyn I2cSlave>> = Arc::new(Captured::new());
@@ -300,24 +303,11 @@ impl Board {
             usb,
             optiga: part.last(),
             ble: bles.last(),
-            radio: None,
-            spi_slave: slaves.last(),
             #[cfg(feature = "std")]
             uart_log,
         };
         b.refresh();
         Ok(b)
-    }
-
-    /// Run the BLE part's application on its own machine beside this one
-    /// (the board file has a `trezor.ble`).
-    pub fn attach_radio(&mut self, radio: super::ble::Radio) -> Result<()> {
-        if self.ble.is_none() {
-            return Err(Error::Unimplemented("the board has no trezor.ble"));
-        }
-        radio.set_slave(self.spi_slave.clone());
-        self.radio = Some(radio);
-        Ok(())
     }
 
     /// Re-capture the panel if its content changed since the last capture.
@@ -356,27 +346,10 @@ impl Board {
             } else {
                 left
             };
-            r = match (&mut self.radio, &self.ble) {
-                // The BLE part's machine meets this one every quantum.
-                (Some(radio), Some(ble)) => {
-                    let mut done = 0;
-                    let mut r = Ok(());
-                    while done < step && r.is_ok() {
-                        let q = (step - done).min(super::ble::QUANTUM_NS);
-                        r = self
-                            .machine
-                            .run_for(GlobalTime::from_nanos(q))
-                            .map_err(rs)
-                            .and_then(|()| radio.sync(ble, self.machine.now().as_nanos()));
-                        done += q;
-                    }
-                    r
-                }
-                _ => self
-                    .machine
-                    .run_for(GlobalTime::from_nanos(step))
-                    .map_err(rs),
-            };
+            r = self
+                .machine
+                .run_for(GlobalTime::from_nanos(step))
+                .map_err(rs);
             if let Some(u) = self.usb.as_mut() {
                 u.frame();
             }
@@ -510,10 +483,9 @@ impl Board {
             if let Some(u) = &self.usb {
                 u.save(w)?;
             }
-            w.bool(self.radio.is_some());
-            if let Some(r) = &self.radio {
-                r.save(w)?;
-            }
+            // Was: the Safe 7's BLE part on a machine of its own (before
+            // rsemu#252 put it on the board); never again.
+            w.bool(false);
             Ok(())
         })
     }
@@ -521,7 +493,6 @@ impl Board {
     /// Load what [`Board::save`] wrote.
     pub fn load(&mut self, tag: &str, bytes: &[u8]) -> Result<()> {
         let usb = &mut self.usb;
-        let radio = &mut self.radio;
         crate::wallet::state::load_board_section(tag, bytes, &mut self.machine, |r| {
             if r.bool()? != usb.is_some() {
                 return Err(Error::State(
@@ -531,13 +502,11 @@ impl Board {
             if let Some(u) = usb.as_mut() {
                 u.load(r)?;
             }
-            if r.bool()? != radio.is_some() {
+            if r.bool()? {
                 return Err(Error::State(
-                    "the save state's board has another BLE part".into(),
+                    "a save state of the two-machine Safe 7 (before the BLE part joined its board)"
+                        .into(),
                 ));
-            }
-            if let Some(b) = radio.as_mut() {
-                b.load(r)?;
             }
             Ok(())
         })?;
@@ -645,54 +614,39 @@ impl Board {
         if let Some(u) = &self.usb {
             s += &u.describe();
         }
-        // WLTEMU_BLE=1: what the BLE co-processor stand-in was told and
-        // said since the last line.
+        // WLTEMU_BLE=1: the BLE part's core and pins; WLTEMU_BLE_PEEK=<hex>,...
+        // words of its map (`ble.mem`), read as a debugger reads them. Its
+        // SPI frames: WLTEMU_SPI=ble-spi.
         #[cfg(feature = "std")]
         if std::env::var_os("WLTEMU_BLE").is_some()
             && let Some(ble) = &self.ble
         {
-            for l in ble.take_log() {
-                s += &alloc::format!(" [ble {l}]");
-            }
-            if let Some(r) = &self.radio {
-                s += &alloc::format!(
-                    " ble-app={} ble-pc={:#x} ble-pins={:08x}",
-                    r.running(),
-                    r.pc(),
-                    r.levels()
-                );
-                if let Some(sl) = &self.spi_slave {
-                    s += &alloc::format!(" spi1=[{}]", sl.describe());
-                }
-                for (mosi, miso) in r.take_spi() {
-                    let hex = |b: &[u8]| -> String {
-                        // Trailing zeros cut: the frames are fixed-size.
-                        let end = b.iter().rposition(|&x| x != 0).map_or(0, |e| e + 1);
-                        b[..end].iter().map(|x| alloc::format!("{x:02x}")).collect()
+            use rsemu_core::space::MemAttrs;
+            use rsemu_core::value::Width;
+            let mem = self.machine.space("ble.mem");
+            let peek = |a: u64| {
+                mem.as_ref()
+                    .and_then(|m| m.read(a, Width::U32, MemAttrs::DEBUG).ok())
+            };
+            s += &alloc::format!(
+                " ble-pc={:#x} ble-lr={:#x} ble-sp={:#x} ble-r0={:#x} ble-asleep={} ble-out={:08x} ble-in={:08x}",
+                ble.pc(),
+                ble.reg(14),
+                ble.reg(13),
+                ble.reg(0),
+                ble.is_asleep(),
+                peek(0x5000_0504).unwrap_or(0),
+                peek(0x5000_0510).unwrap_or(0)
+            );
+            if let Ok(list) = std::env::var("WLTEMU_BLE_PEEK") {
+                for a in list.split(',') {
+                    let Ok(addr) = u64::from_str_radix(a.trim().trim_start_matches("0x"), 16)
+                    else {
+                        continue;
                     };
-                    s += &alloc::format!(
-                        " [ble spi {} > {} < {}]",
-                        mosi.len(),
-                        hex(&mosi),
-                        hex(&miso)
-                    );
-                }
-                // WLTEMU_BLE_PEEK=<hex>,...: words of the nRF52's map.
-                if let Ok(list) = std::env::var("WLTEMU_BLE_PEEK") {
-                    use rsemu_core::space::MemAttrs;
-                    use rsemu_core::value::Width;
-                    if let Some(mem) = r.machine().space("mem") {
-                        for a in list.split(',') {
-                            let Ok(addr) =
-                                u64::from_str_radix(a.trim().trim_start_matches("0x"), 16)
-                            else {
-                                continue;
-                            };
-                            match mem.read(addr, Width::U32, MemAttrs::DEBUG) {
-                                Ok(v) => s += &alloc::format!(" [ble:{addr:x}]={v:08x}"),
-                                Err(_) => s += &alloc::format!(" [ble:{addr:x}]=-"),
-                            }
-                        }
+                    match peek(addr) {
+                        Some(v) => s += &alloc::format!(" [ble:{addr:x}]={v:08x}"),
+                        None => s += &alloc::format!(" [ble:{addr:x}]=-"),
                     }
                 }
             }

@@ -166,15 +166,17 @@ mod trezor {
         );
     }
 
-    /// A Safe 7 is two machines, the STM32U5G9 and the nRF52832 its BLE
-    /// application runs on (`wallet::trezor::ble`); a state taken at 2 s,
-    /// with that application up, holds both, and a fresh wallet loaded with
-    /// it goes through the BLE exchange and on to the screen the straight
-    /// run shows. Runs only when `WLTEMU_T3W1_BIN` names a published image
-    /// (e.g. 2.13.1) and `WLTEMU_T3W1_BOOTLOADER` its bootloader (vendor
-    /// firmware is never committed).
+    /// A Safe 7 is two chips with their own cores on one board, the
+    /// STM32U5G9 and the nRF52832 its BLE application runs on
+    /// (`wallet::trezor::ble`); a state taken at 2 s, with that
+    /// application up, holds both, and a fresh wallet loaded with it goes
+    /// through the BLE exchange and on to the screen and the diagnostics
+    /// the straight run has. Runs only when
+    /// `WLTEMU_T3W1_BIN` names a published image (e.g. 2.13.1) and
+    /// `WLTEMU_T3W1_BOOTLOADER` its bootloader (vendor firmware is never
+    /// committed).
     #[test]
-    fn a_safe_7_forks_identically_across_both_machines() {
+    fn a_safe_7_forks_identically_across_both_chips() {
         let (Some(fw), Some(bl)) = (
             std::env::var_os("WLTEMU_T3W1_BIN"),
             std::env::var_os("WLTEMU_T3W1_BOOTLOADER"),
@@ -190,6 +192,10 @@ mod trezor {
         a.run_for(3_000_000_000).unwrap();
         let mut b = mk();
         b.load_state(&state).expect("loads");
+        assert!(
+            b.save_state().unwrap() == state,
+            "a reloaded state saves the same bytes"
+        );
         b.run_for(3_000_000_000).unwrap();
         assert_eq!(
             frame_hash(&b.frame()),
@@ -197,13 +203,12 @@ mod trezor {
             "the screen after the BLE exchange"
         );
         assert_eq!(b.diag(), a.diag(), "the diagnostics line");
-        // Not compared: the whole state. One bit differs, in the nRF52
-        // GPIO's `wired` mask (which pins something outside has ever
-        // driven): the bridge's wire sources, on the second machine, keep
-        // no level in the state, so after a load one more pin is marked
-        // driven. Its level reads the same (a pull-down), and the bridge
-        // goes away with rsemu#252's `nrf52832-chip` template (one machine).
-        assert_eq!(b.save_state().unwrap().len(), a.save_state().unwrap().len());
+        // Not compared: the whole state. A state reloaded saves the same
+        // bytes, and both runs stay byte-identical until the U5 restarts the
+        // nRF52 (2.15 s); then rsemu's `nrf.rng` rewinds a loaded stream to
+        // seed 0 (rsemu#264) and the BLE part's random bytes, its RAM and
+        // the U5's timing after them differ, though not the screen or the
+        // diagnostics line.
     }
 
     #[test]

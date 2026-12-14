@@ -263,6 +263,7 @@ pub(crate) fn open(
         mcu: MCU,
         edits: EDITS,
         fragment: FRAGMENT,
+        prelude: "",
         media: vec![("firmware", flash)],
         entropy: ENTROPY,
         touch: Some(TOUCH),

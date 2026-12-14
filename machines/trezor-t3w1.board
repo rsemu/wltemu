@@ -19,15 +19,19 @@
   #   bus 0: I2C1, SCL PG14 / SDA PG13 [?], AF4: the nPM1300 PMIC at 0x6B
   #          (its interrupt, GPIO0, on PH13), below
   #   bus 1: I2C2 on PF0/PF1 [?]: 0x61, the STWLC32 wireless-charging
-  #          receiver [?] (not modelled, rsemu#250)
+  #          receiver [?], below
   #   bus 2: I2C3 on PC0/PC1 [?]: 0x5A, a DRV2624/2625-class haptic driver
-  #          [?] (not modelled, rsemu#249)
+  #          [?], below
   #   bus 3: I2C4 on PD12/PD13 [?]: 0x30, the OPTIGA Trust M, below
   #   bus 4: I2C5 on PD0/PD1 [?]: 0x38, the touch controller, below
   #
-  # Not wired yet: the DSI panel (an ST7701S-class controller from its init
-  # sequence, rsemu#248; the picture is the LTDC's scan-out), the haptic
-  # driver and the STWLC32 (above), NFC. The BLE co-processor: below.
+  # Not wired yet: NFC; the interrupt lines of the haptic driver and the
+  # STWLC32 (not identified). The BLE co-processor: below.
+  #
+  # Two chips with their own cores (the U5 and the BLE part's nRF52832) take
+  # turns every 50 us of virtual time: five characters of their 1 Mbaud
+  # USART link, the lockstep the two-machine bridge they replace kept.
+  quantum = 50us
 
   # -- the power button: a switch to ground [?] on PE5 ------------------------
   #
@@ -45,29 +49,6 @@
   }
   wire gnd          -> buttons.row0
   wire buttons.col0 -> gpioe.in5 { pull = "up" }
-
-  # -- STOP-GAP (rsemu#247): I2C5 and I2C6, which the U5G9 machine lacks ----
-  #
-  # The firmware's Non-secure side (2.13.1) touches I2C5 (0x40009800) 1.4 s
-  # in and bus-faults without it. The same I2C v2 block as I2C1-I2C4 (RM0456
-  # Rev 7 §65); base, IRQs and RCC bits from ST's CMSIS stm32u5g9xx.h
-  # (v1.4.3): I2C5 at APB1 + 0x9800, ER/EV IRQ 127/128, APB1ENR2/APB1RSTR2
-  # bit 6; I2C6 at + 0x9C00, IRQ 129/130, bit 7. Mapped straight, not behind
-  # GTZC1 (TZSC1_SECCFGR1 bits 22/23); no DMA requests.
-  object i2c5 "st.i2c-v2" { clock = pclk1, variant = "u5", link = "transactional", bus = "i2c5" }
-  object i2c6 "st.i2c-v2" { clock = pclk1, variant = "u5", link = "transactional", bus = "i2c6" }
-  map mem 0x40009800 size 0x30 = i2c5
-  map mem 0x50009800 size 0x30 = i2c5
-  map mem 0x40009c00 size 0x30 = i2c6
-  map mem 0x50009c00 size 0x30 = i2c6
-  wire i2c5.er        -> cpu.irq127
-  wire i2c5.ev        -> cpu.irq128
-  wire i2c6.er        -> cpu.irq129
-  wire i2c6.ev        -> cpu.irq130
-  wire rcc.apb1enb6   -> i2c5.enable
-  wire rcc.apb1rstb6  -> i2c5.reset
-  wire rcc.apb1enb7   -> i2c6.enable
-  wire rcc.apb1rstb7  -> i2c6.reset
 
   # -- the nPM1300 PMIC on I2C1 at 0x6B ---------------------------------------
   #
@@ -89,6 +70,31 @@
   # by 4 s, RTSR1 bit 13), which is PH13, the pin the bootloader reads.
   wire pmic.gpio0 -> gpioh.in13
 
+  # -- the STWLC32 wireless-power receiver on I2C2 at 0x61 -------------------
+  #
+  # Black-box: the firmware's Non-secure side (2.13.1) reads 16-bit
+  # registers 0x0092-0x009C (two bytes each) and 0x008C at 0x61 on I2C2 and
+  # writes 0x0090 = 01, polled; the bootloader names the STWLC32 [?].
+  # rsemu's model (rsemu#250, ST's STWLC38 register map, DS14078). No Qi pad
+  # is under the emulated device: `pad-present` is left low, so the receiver
+  # is idle and its measurements read zero, a device on a USB cable.
+  # Its INTB and ENB lines are not identified [?] and stay unwired.
+  object wlc "st.stwlc32" { bus = "i2c2" }
+
+  # -- the haptic driver on I2C3 at 0x5A --------------------------------------
+  #
+  # Black-box: the firmware's Non-secure side (2.13.1) reads 0x00 at 0x5A
+  # on I2C3, writes 0x08, 0x1F, 0x20, 0x23, 0x27-0x29, then a waveform into
+  # its RAM through 0xFD/0xFE/0xFF: a TI DRV2624-class part [?] (the DRV2624
+  # has the RAM interface, TI SLOS893D §8). rsemu's model (rsemu#249). Its
+  # TRIG/INTZ line is not identified [?] and stays unwired.
+  object haptic "ti.drv2624" {
+    bus      = "i2c3"
+    variant  = "drv2624"
+    clock    = hse * 1000000 / hse-hz
+    clock-hz = 1000000
+  }
+
   # -- the OPTIGA Trust M on I2C4 at 0x30 -------------------------------------
   #
   # Black-box: the firmware's secure monitor (2.13.1, direct boot) offers
@@ -97,6 +103,18 @@
   # in 40 ms before it gives up and restarts. rsemu's model, its secrets
   # from the machine seed, as on the Safe 5.
   object optiga "infineon.optiga" { bus = "i2c4", seed = seed }
+
+  # -- the DSI panel: an ST7701S-class controller [?] -------------------------
+  #
+  # Black-box: firmware 2.13.1 programs the LTDC for 380 x 520 and sends its
+  # DSI panel `FF 77 01 00 00 13`, `EF 08`, `FF 77 01 00 00 10`, `C0 40 00`,
+  # ... `11`, `29`, then video mode: Sitronix ST7701S's Command2 bank
+  # selects, and `LNESET` (`C0 40`) = (0x40 + 1) x 8 = 520 lines (ST7701S
+  # v1.1 §12.3.2.7). It reads no ID. rsemu's model (rsemu#248), its 380
+  # bonded columns Trezor's published glass width. The picture is the
+  # panel's: what the DSI host streams in video mode.
+  object lcd "sitronix.st7701s" { columns = 380 }
+  replace object dsi "st.dsi" { clock = laneclk, variant = "u5", ltdc = ltdc, panel = lcd }
 
   # -- the touch controller on I2C5 at 0x38 ----------------------------------
   #
@@ -138,39 +156,41 @@
 
   # -- the BLE co-processor: an nRF52832 [?] on USART3, SPI1 and five GPIOs ---
   #
-  # Its application (Trezor's "BLE Gateway", Zephyr) is the one the firmware
-  # carries, run on a second rsemu machine (machines/trezor-t3w1-ble.board)
-  # that src/wallet/trezor/ble.rs steps beside this one; `ble` is its end on
-  # this board: its reset and strap inputs, its output pins, the USART3 link.
-  # Its bootloader (MCUboot serial recovery, not published) is a
-  # protocol-level stand-in there. docs/wallets/trezor.md, *Safe 7: the BLE
+  # rsemu's nRF52832 chip template (rsemu#252), on this board: its flash
+  # `ble-fw` holds the application the firmware carries in slot 0 and, at
+  # 0, our stand-in for its bootloader's hand-over
+  # (src/wallet/trezor/ble.rs). docs/wallets/trezor.md, *Safe 7: the BLE
   # co-processor*.
   #
   # From the firmware (2.13.1, running here, and its code read as data): it
   # configures PE7, PE11 (inputs), PE13, PE15 and PG0 (outputs) beside USART3
   # and SPI1, and de-initialises the same set together; it reads PE11 before
-  # it starts a receive. Run against the application:
+  # it starts a receive. From the application (the registers it leaves
+  # programmed, and its send path driving P0.29, from the image's code):
   #
   #   PG0  -> nRESET, active low [?]: pulsed 50 ms to restart the part
-  #   PE15 -> held high across that pulse to keep it in its bootloader [?];
-  #           to P0.14 as well [?] (the application senses P0.14 high)
+  #   PE15 -> P0.14 [?]: held high across that pulse when the firmware then
+  #           speaks SMP to the bootloader (its serial recovery strap); the
+  #           application senses it too (PIN_CNF SENSE high)
   #   PE13 -> P0.12: a pulse there and the application clocks one SPI
   #           transfer (it watches P0.12 rising on GPIOTE channel 7)
   #   P0.29 -> PE11 [?]: the application drives P0.29 from its send queue
-  #           (from the image's code)
   #   P0.25 -> PE7 [?]: the one pair left
   #
-  # USART3 (1 Mbaud, RTS/CTS; flow control not modelled) is a link to it.
+  # USART3 (1 Mbaud, RTS/CTS) and UARTE0 (TXD P0.06, RTS P0.07, CTS P0.08,
+  # RXD P0.09) are the two ends of the `ble` link, flow control as the
+  # link's backpressure. SPI1 is the slave (`SPI1_CFG2.MASTER` clear, DMA
+  # both ways, 254-byte frames) of SPIM0 (SCK P0.03, MOSI P0.01, MISO P0.02;
+  # its select a GPIO, P0.00 [?], which the bus does not see: the transfer
+  # is the select) on the `ble-spi` bus (rsemu#251).
+  #
+  # The template comes from src/wallet/trezor/t3w1.rs (`nrf_template`):
+  # rsemu's `nrf52832-chip` with a STOP-GAP for its ROM table (rsemu#265).
+  instance ble = nrf52832(firmware = "ble-fw", seed = seed, link = "ble", side = "b", spi0 = "ble-spi", air = "ble-air")
   replace object usart3 "st.usart" { clock = uartclk, variant = "u5", link = "ble" }
-  object ble "trezor.ble" { clock = hse * 1000000 / hse-hz, link = "ble", version = "@BLE_VERSION@", hash = "@BLE_HASH@" }
-  wire gpiog.p0  -> ble.reset { pull = "up" }
-  wire gpioe.p15 -> ble.boot
-  wire gpioe.p15 -> ble.in0_14
-  wire gpioe.p13 -> ble.in0_12
-  wire ble.p0_29 -> gpioe.in11
-  wire ble.p0_25 -> gpioe.in7
-
-  # STOP-GAP (rsemu#251): SPI1 is the slave of the nRF's SPIM0, and rsemu's
-  # `stm32.spi-h7` does not clock a slave; src/wallet/trezor/spi_slave.rs
-  # stands in for it (what it models and where it departs: there).
-  replace object spi1 "trezor.spi-slave" { clock = pclk2 }
+  replace object spi1 "stm32.spi-h7" { clock = pclk2, variant = "u5", fifo = 16, link = "transactional", bus = "ble-spi", slave = true }
+  wire gpiog.p0      -> ble.power.nreset { pull = "up" }
+  wire gpioe.p15     -> ble.gpio.in0_14
+  wire gpioe.p13     -> ble.gpio.in0_12
+  wire ble.gpio.p0_29 -> gpioe.in11
+  wire ble.gpio.p0_25 -> gpioe.in7

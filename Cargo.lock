@@ -297,9 +297,9 @@ dependencies = [
 
 [[package]]
 name = "rsemu-dev-stm32"
-version = "0.2.3"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1b6cc3b20058a91ea2daf3c96efee49e032c3a96dacf6bb9fcb35008280d085"
+checksum = "9497b7a1edfa6237d13fe200c0f24c0b907d613681229900602a131cbfa9771d"
 dependencies = [
  "purecrypto",
  "rsemu-bus",

@@ -2339,30 +2339,40 @@ table has 16 + 39 entries and its stack top is `0x20007680`, an
 release assets hold no image of the bootloader (MCUboot, by the SMP it
 speaks [?]).
 
-**What runs now.** `src/wallet/trezor/ble.rs` builds rsemu's `nrf52832`
-(plus `machines/trezor-t3w1-ble.board`) with the carried image in slot 0
-and, where MCUboot would be, a copy of its vector table (the stand-in for
-the hand-over), and steps it in lockstep with the U5's machine every 50 µs
-of virtual time. Its UARTE0 port is bridged to USART3 (a `bus::uart` link
-on the U5's side, `trezor.ble`), its pins to the U5's GPIOs (changes passed
-on in order, so a pulse shorter than a step arrives), and its SPIM0 clocks
-the U5's SPI1 frame by frame. When the U5 resets the part with its strap
-high, the bootloader is the **protocol-level stand-in**: MCUmgr SMP over
-the serial console (`06 09` framing, Base64, CRC-16/XMODEM), *image state
-read* answered with slot 0 holding the carried image (an up-to-date
-device), nothing else (no upload). Three stop-gaps, each with its issue:
+**What runs now** (since round 7, 2026-12-14). The nRF52832 is on the U5's
+own board: rsemu's `nrf52832-chip` template (rsemu#252),
+`instance ble` in `machines/trezor-t3w1.board`, the two cores taking
+turns every 50 µs (`quantum = 50us`, the lockstep the old bridge kept).
+Its UARTE0 and the U5's USART3 are the two ends of one `bus::uart` link
+(flow control as the link's backpressure), its SPIM0 (`paced`) clocks the
+U5's SPI1 as a real slave (`stm32.spi-h7` with `slave = true`, rsemu#251),
+and its pins are board wires. Its flash (`src/wallet/trezor/ble.rs`)
+holds the carried image in slot 0 and, at 0, **our stand-in for MCUboot's
+hand-over**: a few Thumb instructions that sample P0.14 (the strap the U5
+drives from PE15 [?]) and, low, set VTOR, the stack and jump to slot 0;
+high, wait (a bootloader in serial recovery that answers nothing). The
+earlier protocol-level SMP stand-in is gone with the second machine: the
+firmware asks for SMP only when the application does not answer, which
+it now always does. One stop-gap is left there:
 
-- the two machines and the bridge: an `nrf52832-chip` template and
-  `nrf.serial` on a uart link would put the part on the U5's own board
-  ([rsemu#252](https://github.com/rsemu/rsemu/issues/252));
 - the application's start-up (Nordic's MDK errata checks, from the image's
-  code) reads FICR `0x10000130`, erased in rsemu's `nrf.ficr`, then the ROM
-  table's PID0 at `0xF0000FE0`, unmapped: it bus-faulted and halted. A
-  4 KiB `rom` there with PID0 = 0x06 (rsemu#252);
-- SPI1 is a slave and `stm32.spi-h7` clocks none: `trezor.spi-slave`
-  (`src/wallet/trezor/spi_slave.rs`) stands in, its transmit FIFO a whole
-  transfer deep because the other machine's master clocks a transfer at
-  once ([rsemu#251](https://github.com/rsemu/rsemu/issues/251)).
+  code: `0x34E8A`) reads the Cortex-M4 ROM table's PID0 at `0xF0000FE0`
+  unconditionally, not only when FICR's `0x10000130` reads erased (which
+  rsemu#252 fixed); the template maps nothing there and the read
+  bus-faults into `k_fatal_halt`. `t3w1::nrf_template` adds a 4 KiB `rom`
+  page with PID0 = 0x06 to the template's text,
+  [rsemu#265](https://github.com/rsemu/rsemu/issues/265).
+
+The rest of the board moved to rsemu's own parts the same day: I2C5/I2C6
+are the machine's (rsemu-dev-stm32 0.3, rsemu#247), the panel is rsemu's
+`sitronix.st7701s` with 380 columns behind the DSI host (rsemu#248; the
+picture is the panel's), the haptic driver `ti.drv2624` on I2C3 (rsemu#249)
+and the wireless-power receiver `st.stwlc32` on I2C2 (rsemu#250, no Qi pad
+under it: idle, its measurements zero); their interrupt lines are not
+identified and stay unwired. With these models and no pairing secret yet,
+the 5 s run of 2.13.1 on 2.1.17 ended on the same red screen with the
+same hash as before (`12ff843d07f819eb`), in 14 s of host time instead of
+22; with the secret provisioned (below) it no longer does, rightly.
 
 **The wiring**, from the firmware (its GPIO set-up and tear-down of PE7,
 PE11, PE13, PE15, PG0 beside USART3 and SPI1, from the image's code, and
@@ -2446,13 +2456,16 @@ monitor's SVC back into the Non-secure caller; its BLE driver is around
 `0x080A0B00`-`0x080A1A00`, its "BLE command failed" errors around
 `0x080F76AC`-`0x080F7DC0`, from the image's code).
 
-Bring-up knobs: `WLTEMU_BLE=1` adds to the diagnostics line what the part
-was told and said (SMP, pin changes, each SPI frame both ways: `[ble spi
-254 > <nRF to U5> < <U5 to nRF>]`), whether its application runs, its PC
-and pins, and SPI1's state; `WLTEMU_BLE_PEEK=<hex>,...` words of the
-nRF52's map.
+Bring-up knobs: `WLTEMU_BLE=1` adds the BLE core's PC, LR, SP, r0,
+whether it sleeps and its `OUT`/`IN` pins to the diagnostics line;
+`WLTEMU_BLE_PEEK=<hex>,...` words of its map (`ble.mem`);
+`WLTEMU_SPI=ble-spi` prints each frame the part answers on SPI1.
 
 #### Where each side keeps the secret, and the answer's shape (2026-12-13, round 6)
+
+(Round 7 corrected the U5's half: the backup registers are loaded by the
+bootloader from the flash secret area at each start; *Safe 7: the pairing
+secret*, below.)
 
 Read black-box from the published images' machine code (marked "from the
 image's code"; the Trezor source is GPL-3.0 and is **not** read). The whole
@@ -2525,7 +2538,9 @@ of the GFXMMU virtual buffer (`0x24000000`) against the TZSC's
 `GFXMMUSEC`/`GFXMMUPRIV` gate. Which master's security attribute trips the
 gate, and whether rsemu's `st.gtzc`/`st.gfxmmu` over-reports it, is to be
 pinned down in a run; the screen is already the device's own RSOD, so the
-IA is a late, benign consequence, not the cause of the stop.
+IA is a late, benign consequence, not the cause of the stop. (Round 7: not so once the authentication passes; the IA then stops the
+bootloader after the firmware's first restart, and it is rsemu's LTDC,
+rsemu#267: *Safe 7: the pairing secret*.)
 
 **Plain reboot on 2.1.16: not the authentication.** Run with `WLTEMU_BLE=1`
 (2.13.1 on bootloader 2.1.16, 3 s, `wltemu run` with `WLTEMU_BOOTLOADER`),
@@ -2562,13 +2577,99 @@ marks one more pin as driven from outside (the bridge's wire sources keep
 no level in the state); the pin reads the same through its pull-down, and
 the bridge itself goes when the board takes the `nrf52832-chip` template.
 
-**rsemu#247 – #252 are all closed and released** (I2C5/6 in
-`stm32u5g9-tz`; ST7701S in `rsemu-dev-display` 0.2.2; DRV2624 and STWLC32 in
-`rsemu-dev-periph` 0.2.2; SPI slave mode in `rsemu-dev-stm32` 0.2.3; the
-`nrf52832-chip` template in `rsemu-dev-nrf52` 0.2.5). wltemu's lockfile
-still pins the 0.2.1 crates, so the board keeps its stop-gaps until the
-crates are bumped (a change to every wallet's dependency tree, with every
-matrix re-run after it).
+**Round 7: on the crates' releases.** rsemu#247 – #252 are closed;
+#247 and #251 shipped in rsemu-dev-stm32 **0.3** (0.3.2; its 0.2.3 has
+neither), so wltemu now takes that crate at 0.3.2 (its only other change
+to a machine wltemu builds: the H7s' SRAM power-on content became the one
+parameter `sram-power-on`, which the Passport's edit now sets). The
+two-machine bridge, its pin state and the `wired`-mask bit are gone with
+it. A state saved at 2 s and loaded saves the same bytes again, and the
+two runs stay byte-identical until the U5 restarts the nRF52 at 2.15 s;
+from there rsemu's `nrf.rng` rewinds a loaded stream to seed 0
+([rsemu#264](https://github.com/rsemu/rsemu/issues/264): its `load`
+keeps the position and not the seed), so the BLE part's random bytes and
+what follows them differ, though the screen and the diagnostics at 5 s do
+not (`tests/save_state.rs`).
+
+#### Safe 7: the pairing secret (2026-12-14, round 7)
+
+Round 6's reading of where the U5 keeps the secret was half the story.
+From bootloader 2.1.17's code (its `secret.c`, by the strings, read as
+machine code; the Trezor source is not read): the secret lives in the
+**secret area**, the first 8 KiB page of flash (`0x0C000000`), and the
+bootloader copies it into the TAMP backup registers at every start:
+
+- the area is valid when its first four bytes read `TRZS` (`0x0C035D10`);
+- records 0, 1 and 2 sit at offsets `0x10`, `0x830` and `0x850`, 32 bytes
+  each (tables `0x0C04C83C`, `0x0C04C830`); a record is present when its
+  bytes are not all `0x00`/`0xFF` (`0x0C035CC8`); the boot hardware key is
+  at `0x2000` and is generated there on first boot when absent
+  (`0x0C035FEC`), then copied into `BKP0R`-`BKP7R`;
+- the bootloader clears the records' backup registers and copies each
+  present record into them as it is (`0x0C035F20`): record 1 lands in
+  `BKP16R`-`BKP23R`, where the firmware's monitor reads it (round 6).
+
+Writing `BKPxR` directly, as round 6 proposed, is undone by the bootloader
+at the next start (seen running: the registers read zero by 1.32 s).
+
+The check itself, from the monitor's code (2.13.1): the record is
+decrypted with ST's HAL on the SAES (`0x0C064BE8`): AES-256, ECB, no data
+swap, the key the **DHUK** (the first entry of its key-select table
+`0x0C08830C`, the one record reads take); the verifier (`0x0C064990`)
+derives `K = HMAC-SHA-256(secret, 00 06 00 00 00)` (`0x0C0646E0`, usage 6)
+and compares the first 32 bytes of the BLE part's answer with
+`HMAC-SHA-256(K, challenge)`. The NS side (`0x080A1678`) sends the
+32-byte challenge, waits up to 100 ms for an answer whose first byte is 1
+(`0x080A0AD8`) and hands both to the monitor. The application's command 6
+(`0x1E9EA`) answers `HMAC-SHA-256` of the challenge under its
+`prodtest/pairing_secret` setting **as it is**: so the factory gives the
+BLE part `K`, not the secret. Its prodtest channel (channel 3,
+`0x1EA94`) stores the 32 bytes it is sent under that name
+(`settings_save_one`, `0x1EA5C`).
+
+**What the emulator now does** (`t3w1::pairing_secret`,
+`pairing_record`, `ble_pairing_key`; `ble::nvs_sector`), as a factory's
+prodtest would:
+
+- mints the unit's secret from the board seed
+  (`SHA-256("wltemu trezor-t3w1 BLE pairing secret" ‖ seed)`), never a
+  real unit's;
+- wraps it for this unit's DHUK, rsemu's `st.saes` derivation (Secure,
+  privileged, `KMOD` 0, `KEYSEL` DHUK, ECB, 256 bits, from the board
+  seed), each 32-bit word taken most significant byte first as the SAES
+  does with no swap (RM0456 §50.4.11), and writes the secret area's header
+  and record 1 into the flash image;
+- writes `K` into the nRF's settings partition (`0x7A000`, 24 KiB, id 6
+  of the application's flash-area table at `0x3685C`) as one Zephyr NVS
+  setting: the sector layout is what the application itself writes on an
+  erased partition, read back with a debugger read (data up from the
+  sector start padded to 4 bytes; 8-byte ATEs down from its end with a
+  CRC-8, poly 0x07, init 0xFF, over their first seven bytes; the
+  "GC done" ATE before the empty close slot; name count `0x8000`, value
+  `0x4000 + id`, name `0x8001 + n`); a test checks it against those bytes.
+
+**Result: the authentication passes.** The application loads `K` (read
+back at `0x2000352F`), the backup registers hold the record when the
+firmware asks, and 2.13.1 on 2.1.17 goes past "Bluetooth authentication
+failed": at 5 s it runs in its Non-secure firmware, no error record.
+Only with a stock bootloader: on direct boot nothing copies the record
+and the check fails as before.
+
+**Where it stops now: a restart, then the bootloader's IA.** About 7.1 s
+in the firmware restarts the MCU plainly (no error record at
+`0x30000000`), bootloader 2.1.17 starts again, and about 0.35 s later it
+takes a TrustZone illegal-access interrupt in its idle loop and draws
+"Failure / Internal error / IA @ 0x0C0337B8": `GTZC1_TZIC_SR3` bit 24,
+the GFXMMU. This **is** an rsemu over-report: the bootloader makes the
+LTDC (`SECCFGR2` bit 9) and the GFXMMU (`SECCFGR3` bit 24) Secure, but
+rsemu's LTDC sends its once-a-frame transfer-error probe (`Ltdc::probe`)
+as a Non-secure access whatever the TZSC says, and the probe through the
+Secure GFXMMU gate is illegal
+([rsemu#267](https://github.com/rsemu/rsemu/issues/267)). A trial
+stop-gap, the LTDC on a bus of its own holding only the virtual buffers,
+cleared the flag but blanked the picture, so it is not in the board. What
+the firmware restarts for at 7.1 s is not established yet; USB stays
+off, so no scenario runs, and the Safe 7 matrix waits on both.
 
 ## Wire protocol
 

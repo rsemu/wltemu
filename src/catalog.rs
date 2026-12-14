@@ -641,8 +641,8 @@ pub static MODELS: &[Model] = &[
         ],
         other: &[
             // Its application runs, the one the firmware carries, on
-            // rsemu's nRF52832 beside the U5; its bootloader (MCUboot serial
-            // recovery, not published) is a protocol-level stand-in
+            // rsemu's nRF52832 on the U5's board; its bootloader (MCUboot,
+            // not published) is a stand-in for its hand-over
             // (src/wallet/trezor/ble.rs).
             Chip {
                 part: "nRF52832 [?]",
