@@ -282,6 +282,18 @@ refused for want of a bootloader as before. **Re-run on the rsemu 0.2
 crates** (2026-12-13/14, the same matrix, 4783 s, after a first attempt
 cut short): **280 of 280** again, the same 25 refused.
 
+**rsemu#244 closed, re-tested on its release** (2026-12-15, rsemu-core
+0.2.7 with the fix's `Scheduler::reopen_declined`, rsemu-dev-stm32
+0.3.3): the same matrix with every hold back at 1.2 s (`--versions all
+--jobs 3`, 5749 s alongside other runs) passed **279 of 280**; the one
+failure was 7.4.0's onboarding again, stuck on its backup intro. Probed
+on 7.4.0: a release 1150, 1199.0, 1200.1, 1201 or 1250 ms after the
+press goes on, one 1199.5, 1199.9 or 1200.0 ms after it does not, the
+same window as on 0.0.32. So the artefact is still in the release
+(reported on the issue, 2026-12-15) and `onboarding.wlt` keeps its 1.5 s
+holds; with them 7.4.0's onboarding passes (83.8 s), so **280 of 280**
+on these crates.
+
 **Why 1.2 s passed on 0.0.30 and not on 0.0.32: an rsemu change in
 0.0.31, filed as [rsemu#244](https://github.com/rsemu/rsemu/issues/244)**
 (2026-12-10). 7.4.0's button is edge-driven (from the image's code:
