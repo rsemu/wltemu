@@ -385,12 +385,12 @@ web = ["wasm", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "sp
 # (CLAUDE.md). Every family is optional: a wallet feature names the components
 # it needs on the crate that owns them, which turns that crate on, and
 # `src/emu.rs` registers the ones this build has into one catalog.
-rsemu-core = { version = "0.2.6", default-features = false }
+rsemu-core = { version = "0.2.7", default-features = false }
 # Bus models: I2C, SPI, UART, USB, DSI, the single-wire bus, the APB bridge.
 rsemu-bus = { version = "0.2.4", default-features = false, optional = true }
 # The Cortex-M cores (ARMv6-M, v7-M with its FPU, v8-M Mainline) and their
 # translated engine.
-rsemu-cpu-arm = { version = "0.4.4", default-features = false, optional = true }
+rsemu-cpu-arm = { version = "0.4.5", default-features = false, optional = true }
 # The K210's RV64 harts (Krux).
 rsemu-cpu-riscv = { version = "0.2.5", default-features = false, optional = true }
 # Display controllers and panels: SSD1306/SSD1322, ST77xx, the Sharp memory
@@ -399,22 +399,22 @@ rsemu-dev-display = { version = "0.2.3", default-features = false, optional = tr
 # Kendryte K210 and its boards (M5StickV, Maix Amigo): Krux.
 rsemu-dev-k210 = { version = "0.2.3", default-features = false, optional = true }
 # Nordic nRF52832/52840 (the Trezor Safe 7's BLE co-processor).
-rsemu-dev-nrf52 = { version = "0.2.5", default-features = false, optional = true }
+rsemu-dev-nrf52 = { version = "0.2.6", default-features = false, optional = true }
 # Small board parts: the keypad matrix, touch controllers, cameras, PMICs,
 # the ADP5587, the GM65 scanner, the I2C bridge.
 rsemu-dev-periph = { version = "0.2.3", default-features = false, optional = true }
 # The ATSAMD51 and the BitBox02 board.
-rsemu-dev-samd51 = { version = "0.2.5", default-features = false, optional = true }
+rsemu-dev-samd51 = { version = "0.2.6", default-features = false, optional = true }
 # Secure elements and NFC: ATECC608, DS28C36, OPTIGA Trust M, TROPIC01,
 # ST25DV and the ST31H320.
-rsemu-dev-secure = { version = "0.2.5", default-features = false, optional = true }
+rsemu-dev-secure = { version = "0.2.6", default-features = false, optional = true }
 # The STM32 families and their chip descriptions (every wallet MCU but the
 # SAMD51 and the K210).
-rsemu-dev-stm32 = { version = "0.3.2", default-features = false, optional = true }
+rsemu-dev-stm32 = { version = "0.3.3", default-features = false, optional = true }
 # Storage: SPI NOR flash, SD cards, eMMC.
 rsemu-dev-storage = { version = "0.2.3", default-features = false, optional = true }
 # USB controllers: the Synopsys DWC2 OTG core.
-rsemu-dev-usb = { version = "0.2.3", default-features = false, optional = true }
+rsemu-dev-usb = { version = "0.2.4", default-features = false, optional = true }
 
 # `cli` names the part it needs itself: the check of Coinkite's PGP-signed
 # release list (RSA PKCS#1 v1.5 over SHA-2; src/bin/wltemu/pgp.rs). (The

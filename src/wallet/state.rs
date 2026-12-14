@@ -76,14 +76,9 @@ pub const WLTEMU_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// family the build registers with its own version (rsemu#254), since a
 /// board's state is spread over all of them.
 pub fn rsemu_version() -> String {
-    // STOP-GAP (rsemu#254): rsemu-dev-stm32 0.2.3 registers its family
-    // without a version and exports no `VERSION`; its locked version,
-    // held to `Cargo.lock` by a test.
-    const UNVERSIONED: &[(&str, &str)] = &[("dev-stm32", "0.2.3")];
     let mut v = alloc::format!("rsemu-core {}", rsemu_core::VERSION);
     if let Ok(c) = crate::emu::catalog() {
         for (key, ver) in c.family_versions() {
-            let ver = ver.or_else(|| UNVERSIONED.iter().find(|(k, _)| *k == key).map(|(_, v)| *v));
             v += &alloc::format!(", {key} {}", ver.unwrap_or("?"));
         }
     }
@@ -623,7 +618,7 @@ mod tests {
         let v = rsemu_version();
         assert!(v.starts_with("rsemu-core "), "{v}");
         assert!(!v.contains(" ?"), "a family without a version: {v}");
-        // The stop-gap's versions are the locked ones.
+        // Each family reports the version Cargo.lock holds.
         let lock = include_str!("../../Cargo.lock");
         for part in v.split(", ") {
             let (key, ver) = part.split_once(' ').unwrap();

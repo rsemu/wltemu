@@ -169,15 +169,15 @@ dependencies = [
 
 [[package]]
 name = "rsemu-core"
-version = "0.2.6"
+version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf8ae5a96d28b6c19366049bbdf84090d1feaa8e93cb2af5998bc3d3b2365dd7"
+checksum = "51a5dd77a34365fffdb3a72e4c088e690b852280d95272a5725109a9d888c823"
 
 [[package]]
 name = "rsemu-cpu-arm"
-version = "0.4.4"
+version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b07cf2939225ede0dbb9a778b9e9b169993cfb08bbd45380ce462ea20bd61a8"
+checksum = "2dd6ae4276e073e93fd81da9aaa884bfa67d2b4dccafc9221a85882bdb0c91c4"
 dependencies = [
  "rsemu-core",
  "rsemu-float",
@@ -234,9 +234,9 @@ dependencies = [
 
 [[package]]
 name = "rsemu-dev-nrf52"
-version = "0.2.5"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8864b6c1a83491364b034e427ed2f90fccf7a9bca4e2746ad9ad73d3e61885b3"
+checksum = "0caafbf22b81b7b10c7e5990f686e1ddedc65d4faa8d0db948b9ea2e4d006f51"
 dependencies = [
  "purecrypto",
  "rsemu-bus",
@@ -270,9 +270,9 @@ dependencies = [
 
 [[package]]
 name = "rsemu-dev-samd51"
-version = "0.2.5"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c753a0497dc8bf52989727b9964b0c6c6f5229aed720576585155058e9bfd3a"
+checksum = "b19f6fa549d626153602175706441df8b7905cd341708d5e0edf1d9f3ff19e68"
 dependencies = [
  "purecrypto",
  "rsemu-bus",
@@ -285,9 +285,9 @@ dependencies = [
 
 [[package]]
 name = "rsemu-dev-secure"
-version = "0.2.5"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "58d3ca137d52183d52f35a02e42496b6e17996938cc9f890b108a146a704132c"
+checksum = "42f4060f7e108ee0a3ec99d37afe3d1bd9b80519174cd36e50abd02ed6d126bb"
 dependencies = [
  "purecrypto",
  "rsemu-bus",
@@ -297,9 +297,9 @@ dependencies = [
 
 [[package]]
 name = "rsemu-dev-stm32"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9497b7a1edfa6237d13fe200c0f24c0b907d613681229900602a131cbfa9771d"
+checksum = "0d28c04114ce312ac8865dc43e1b34e658df06c8466176f8a6892d5cdeb0e681"
 dependencies = [
  "purecrypto",
  "rsemu-bus",
@@ -325,9 +325,9 @@ dependencies = [
 
 [[package]]
 name = "rsemu-dev-usb"
-version = "0.2.3"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dd898b992d9a11bb31436bb08e8176702b5d4798f9e16ffd920b4933dd8197a"
+checksum = "09aec4d7735afd71cdd2bb7f625d938af134be2cbae5e5970f7813abbfc0417a"
 dependencies = [
  "rsemu-bus",
  "rsemu-core",
@@ -337,9 +337,9 @@ dependencies = [
 
 [[package]]
 name = "rsemu-float"
-version = "0.2.3"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ca8ae292bca329184aee624efa407696e97934f4227f77a25f87782533a80d5"
+checksum = "a0d43d037910ae9e8d6a5beeef50ea6dc5745cd80e9dd87ba44abd3c129ac5d8"
 
 [[package]]
 name = "rsemu-ir"
