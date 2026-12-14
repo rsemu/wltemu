@@ -89,4 +89,4 @@ six passing on 4.21.0). Re-run on rsemu 0.0.30 with no stop-gap
 8.0 s virtual (76 s host), onboarding 53 s virtual, the import 76 s
 virtual (6.4 minutes host), signing and passphrase 22-85 s host each
 from `pro-restored`. The prefix states are about 7 MiB each. On rsemu
-0.0.32 (2026-12-10) all six pass again (`wltemu matrix --jobs 2`, 657 s), and on 0.0.33 (2026-12-13) all seven with `wallpaper.wlt` (670 s).
+0.0.32 (2026-12-10) all six pass again (`wltemu matrix --jobs 2`, 657 s), and on 0.0.33 (2026-12-13) all seven with `wallpaper.wlt` (670 s); on the rsemu 0.2 crates (2026-12-14) all seven again (581 s).

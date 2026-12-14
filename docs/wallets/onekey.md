@@ -554,7 +554,8 @@ pass, **6 of 6** (`wltemu matrix --versions 4.21.0 --jobs 2`, 657 s, the
 prefix cache filled as it went); 0.0.31 passed them too. The seventh,
 `wallpaper.wlt` (below), passes on 0.0.32 (80 s virtual, 7.3 min with
 the restore from power-on). On rsemu 0.0.33 (2026-12-13) all seven pass
-in one matrix (`--versions 4.21.0 --jobs 2`, 670 s).
+in one matrix (`--versions 4.21.0 --jobs 2`, 670 s), and on the rsemu 0.2
+crates (2026-12-14) again, 7 of 7 (581 s).
 
 **Pro: onboarding** (`scenarios/onekey-pro/onboarding.wlt`, 2026-12-09):
 English, "Set a PIN" (1234 twice: `E5 00 01` in the master SE), the
