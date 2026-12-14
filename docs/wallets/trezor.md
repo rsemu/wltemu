@@ -3229,9 +3229,8 @@ in `thp.rs` run each path against a model of the device's side, and
 The host's randomness (keys, nonces, challenge) and its static key come
 from a fixed seed, so runs are deterministic; the device's code still
 differs per release and seed (its RNG), and is read off the screen as a
-user would. Not done: reconnecting with the credential, autoconnect, QR
-and NFC pairing (no release offers them over USB), the device's
-retransmission and transport-busy paths, and BLE.
+user would. Not done: QR and NFC pairing (no release offers them over
+USB), and BLE.
 
 **Which models speak THP.** Only the Safe 7. No Safe 3 (rev. A or B) or
 Safe 5 release image carries THP code (no `trezor/wire/thp` module, no
@@ -3242,13 +3241,20 @@ T2B1, T3B1 and T3T1 image, 2.6.3 – 2.13.1), and their scenarios keep the
 **Scenarios** (`scenarios/trezor-t3w1/`): `pair.wlt`, and the five the
 Safe 5 has, each pairing first (`pair.inc`): `onboarding.wlt`,
 `restore.wlt` (`recover-abandon.inc`), `passphrase.wlt`,
-`sign-message.wlt`, `sign-btc.wlt`. What the Safe 7's screens need:
+`sign-message.wlt`, `sign-btc.wlt`; and THP's own: `reconnect.wlt` (the
+credential, autoconnect), `retransmit.wlt` (lost ACKs both ways) and
+`unlock.wlt` (a PIN-protected device unlocked in the handshake). What the
+Safe 7's screens need:
 
 - the pairing dialog's Confirm and the code's six digits, read in the
   light face of the word pages;
 - the restore's multi-tap keyboard (abc/def/ghi at 67, 190, 312 by 148,
   250, 352): four letters, the check mark (312, 453) completes the word
-  in green, a tap on it (190, 52) takes it;
+  in green, a tap on it (190, 52) takes it; the word asked for read off
+  the screen ("Word N", 260 25 120 25);
+- the PIN keypad: the same nine places and (190, 453), its digits
+  shuffled each time and read off the screen (`pin.inc`), the check mark
+  at (312, 453);
 - the backup's words one to a page, the down arrow (273, 475) to the next;
   the check's "Select word N from your wallet backup" ("#N" on the
   older releases, 2.9.3 – 2.12.0 at least) among three answers;
@@ -3269,19 +3275,40 @@ a line of only unknown glyphs). Re-run with those: onboarding 10 of 10
 every scenario passes on all 14 releases (2.9.3 – 2.13.1) but
 `first-screen.wlt` on 2.12.1 (its menu tap, round 9): **111 of 112**.
 
+Round 12 (2026-12-15, `--versions all --jobs 3`, the eleven Safe 7
+scenarios with `reconnect.wlt`, `retransmit.wlt` and `unlock.wlt`):
+**153 of 154** in one run (7296 s): the three new scenarios pass on all 14
+releases (2.9.3 – 2.13.1), and so do the eight earlier ones, restore now
+reading "Word N" off the screen; the one failure is again `first-screen.wlt`
+on 2.12.1 (its menu tap, round 9).
+
 Glyphs learned into `trezor-t3w1.glyphs` (local glyph repository): the
 pairing dialog and code screen, the recovery and onboarding screens, the
-word pages (lower-case letters of the light face: still missing f, j, q,
-v, w, x, z, which no release's backup has shown yet), the backup check's
-two faces, the passphrase, message and transaction screens, and the
-monospace faces of addresses and amounts.
+word pages, the backup check's two faces, the passphrase, message and
+transaction screens, the PIN entry and THP's connection dialogs, and the
+monospace faces of addresses and amounts. Round 12 completed the word
+pages' lower case (f, j, q, v, w, x, z) with a backup chosen for them:
+`ResetDevice entropy_check=true` reveals a round's internal entropy in the
+next round's `EntropyRequest` (`prev_entropy`, committed to as
+HMAC-SHA-256(entropy, "") in the round before), and the secret is
+SHA-256(internal ‖ host entropy) cut to the strength (image:
+`apps/management/reset_device/__init__.py`, `_compute_secret_from_entropy`;
+the commitment checked). The emulator's RNG being deterministic, a second
+run takes the same internal entropy, and a host entropy found offline gave
+"foot just frozen cancel wisdom pumpkin explain office avoid drip fit
+equal". The restore's "Word N" digits are all learned (restore reads N
+off the screen), the check's bold digits 0 – 9 (onboarding run with
+machine seeds 2 – 16 until each had been asked), and its answers' face
+(n, v, w, and j, q, x from the chosen backup's check).
 
-**Left:** reconnecting with a pairing credential and autoconnect; QR and
-NFC pairing (no release offers them on USB); the device's retransmission
-and busy paths (the host never needed them); THP over BLE (the radio is
-not modelled); a PIN-protected device's handshake unlock (`try to unlock`
-is always 0); the web panel's page does not yet offer THP (the server and
-browser calls do: `trezorStart {thp}`, `trezorCode`).
+The web page's Trezor panel speaks THP too (round 12): a THP switch, on
+for the Safe 7, "unlock", the pairing messages, the code read off the
+screen, the credential (with autoconnect), the end of pairing, a new
+session and "reconnect" (`trezorStart {thp, unlock, reconnect}`,
+`trezorCode`; web/e2e "the THP controls").
+
+**Left:** QR and NFC pairing (no release offers them on USB); THP over BLE
+(the radio is not modelled).
 
 ## Wire protocol
 
