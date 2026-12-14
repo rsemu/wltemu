@@ -1058,6 +1058,11 @@ minutes on a loaded shared host, 5.5 GB resident at `--jobs 3`): **84 of
 84** on 4.0.0 - 4.12.0; 3.4.0 stops at its first screen as before (its
 glyphs, unread, now read as `�`).
 
+**Re-run on the rsemu 0.2 crates** (2026-12-14, the same single matrix,
+7412 s on a loaded shared host): **84 of 84** on 4.0.0 - 4.12.0; 3.4.0
+stops at its first screen as before (below: its language names now
+read, its title and button are the device's own boxes).
+
 Host time per run (the prefix states cached as the matrix goes): the
 factory flow and first screen 2.6 minutes, onboarding 3.1 and restore 3.7
 from `touch-language`, sign-btc 30 s, sign-message 16-19 s, passphrase
