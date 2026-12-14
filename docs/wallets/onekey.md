@@ -1647,7 +1647,8 @@ file OneKey itself serves.
   here); whether its SE wipes at the fifth wrong PIN, what `EB 00 01`
   (FIDO's SLIP-21 node) derives from; the co-processor's real name form
   ("Pro XXXX" here, unpadded).
-- The Pro's wallpaper once rsemu#234 and #235 are fixed: whether the
+- The Pro's wallpaper (it draws since rsemu#234 and #235 were fixed in
+  0.0.32; `scenarios/onekey-pro/wallpaper.wlt`): whether the
   application draws the converted buffer as the device does (step 3 in
   *Pro application 4.21.0*), and how the Pro's icons are decoded (in
   software, from the traces [?]).
