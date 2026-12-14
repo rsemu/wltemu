@@ -2774,8 +2774,17 @@ fn step(
             let mut seen = Vec::new();
             let mut hit = None;
             for r in rects {
+                // A line of nothing but unknown glyphs is no word: the dot
+                // of an `i` over a word with no ascender, in a face large
+                // enough to leave it a line of its own (the Safe 7's
+                // backup check, "surprise").
                 let t: String = read_text(d, Some(*r), None)?
-                    .chars()
+                    .split('|')
+                    .filter(|l| {
+                        l.chars()
+                            .any(|c| !c.is_whitespace() && c != super::glyph::UNKNOWN)
+                    })
+                    .flat_map(|l| l.chars())
                     .filter(|c| !c.is_whitespace())
                     .collect();
                 if t == want {
