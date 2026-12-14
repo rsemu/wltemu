@@ -1198,6 +1198,93 @@ impl Link {
         }
     }
 
+    /// The link as bytes, for a run state: only an idle, open (or never
+    /// started) link can be kept; `None` otherwise.
+    pub fn save(&self) -> Option<Vec<u8>> {
+        if !self.is_idle() || !matches!(self.state, State::Open | State::Idle) {
+            return None;
+        }
+        let mut w = Vec::new();
+        let put = |w: &mut Vec<u8>, b: &[u8]| {
+            w.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            w.extend_from_slice(b);
+        };
+        w.push(u8::from(self.state == State::Open));
+        w.extend_from_slice(&self.cid.to_le_bytes());
+        put(&mut w, &self.properties);
+        match &self.keys {
+            Some(k) => {
+                w.push(1);
+                w.extend_from_slice(&k.send);
+                w.extend_from_slice(&k.recv);
+                w.extend_from_slice(&k.h);
+            }
+            None => w.push(0),
+        }
+        for v in [self.send_nonce, self.recv_nonce, self.rng_n, self.now_ns] {
+            w.extend_from_slice(&v.to_le_bytes());
+        }
+        w.extend_from_slice(&[self.send_seq, self.recv_seq, u8::from(self.unlock)]);
+        w.extend_from_slice(&self.alloc_nonce);
+        w.extend_from_slice(&self.static_key);
+        w.extend_from_slice(&self.rng_seed);
+        put(&mut w, self.credential.as_deref().unwrap_or(&[]));
+        w.push(u8::from(self.credential.is_some()));
+        Some(w)
+    }
+
+    /// A link from [`Link::save`]'s bytes.
+    pub fn load(b: &[u8]) -> Option<Link> {
+        struct Cur<'a>(&'a [u8], usize);
+        impl<'a> Cur<'a> {
+            fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+                let s = self.0.get(self.1..self.1 + n)?;
+                self.1 += n;
+                Some(s)
+            }
+            fn u8(&mut self) -> Option<u8> {
+                Some(self.take(1)?[0])
+            }
+            fn u32(&mut self) -> Option<usize> {
+                Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?) as usize)
+            }
+            fn u64(&mut self) -> Option<u64> {
+                Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
+            }
+            fn arr(&mut self) -> Option<[u8; 32]> {
+                self.take(32)?.try_into().ok()
+            }
+        }
+        let mut c = Cur(b, 0);
+        let mut l = Link::new(&[]);
+        l.state = if c.u8()? == 1 {
+            State::Open
+        } else {
+            State::Idle
+        };
+        l.cid = u16::from_le_bytes(c.take(2)?.try_into().ok()?);
+        let n = c.u32()?;
+        l.properties = c.take(n)?.to_vec();
+        if c.u8()? == 1 {
+            l.keys = Some(Keys {
+                send: c.arr()?,
+                recv: c.arr()?,
+                h: c.arr()?,
+            });
+        }
+        (l.send_nonce, l.recv_nonce, l.rng_n, l.now_ns) = (c.u64()?, c.u64()?, c.u64()?, c.u64()?);
+        (l.send_seq, l.recv_seq, l.unlock) = (c.u8()?, c.u8()?, c.u8()? == 1);
+        l.alloc_nonce = c.take(8)?.try_into().ok()?;
+        l.static_key = c.arr()?;
+        l.rng_seed = c.arr()?;
+        let n = c.u32()?;
+        let cred = c.take(n)?.to_vec();
+        if c.u8()? == 1 {
+            l.credential = Some(cred);
+        }
+        (c.1 == b.len()).then_some(l)
+    }
+
     fn credential_payload(&self) -> Vec<u8> {
         // ThpHandshakeCompletionReqNoisePayload: field 1, bytes.
         let mut out = Vec::new();
@@ -1284,6 +1371,26 @@ mod tests {
         let (rx, tx, p) = dev.th2(&comp);
         assert!(p.is_empty());
         assert_eq!((keys.send, keys.recv, keys.h), (rx, tx, dev.h));
+    }
+
+    #[test]
+    fn a_link_saves_and_loads() {
+        let mut l = Link::new(b"x");
+        l.state = State::Open;
+        l.cid = 0x1234;
+        l.properties = alloc::vec![1, 2, 3];
+        l.keys = Some(Keys {
+            send: [1; 32],
+            recv: [2; 32],
+            h: [3; 32],
+        });
+        l.send_nonce = 5;
+        l.recv_seq = 1;
+        l.credential = Some(alloc::vec![9; 40]);
+        let b = l.save().unwrap();
+        let m = Link::load(&b).unwrap();
+        assert_eq!(m.save().unwrap(), b);
+        assert_eq!((m.cid, m.send_nonce, m.recv_seq), (0x1234, 5, 1));
     }
 
     #[test]

@@ -239,7 +239,9 @@ impl Session {
             .thp_pairing
             .trezor_cpace
             .ok_or("no ThpCodeEntryCpaceTrezor from the device yet")?;
-        let code = code.trim();
+        // As read off the screen: "267 051".
+        let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        let code = code.as_str();
         if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
             return Err(format!("{code:?} is not a six-digit code"));
         }
@@ -504,6 +506,67 @@ impl Session {
         }
     }
 
+    /// The THP state a run state keeps: the link (channel, keys, nonces,
+    /// sequence bits), the session id in use and the pairing's exchange;
+    /// empty when the session does not speak THP.
+    pub fn thp_save(&self) -> Vec<u8> {
+        #[cfg(feature = "trezor")]
+        if let Some(b) = self.thp.as_ref().and_then(thp::Link::save) {
+            let p = &self.thp_pairing;
+            let mut out = alloc::vec![1, self.thp_sid, self.thp_next_sid];
+            for v in [&p.commitment, &p.challenge] {
+                let v = v.as_deref().unwrap_or(&[]);
+                out.push(v.len() as u8);
+                out.extend_from_slice(v);
+            }
+            out.extend_from_slice(&p.trezor_cpace.unwrap_or([0; 32]));
+            let c = p.code.as_deref().unwrap_or("");
+            out.push(c.len() as u8);
+            out.extend_from_slice(c.as_bytes());
+            out.extend_from_slice(&b);
+            return out;
+        }
+        Vec::new()
+    }
+
+    /// Restore what [`Session::thp_save`] kept.
+    pub fn thp_load(&mut self, b: &[u8]) -> Result<(), String> {
+        if b.is_empty() {
+            return Ok(());
+        }
+        #[cfg(feature = "trezor")]
+        {
+            let bad = || String::from("a THP state that does not read");
+            let mut at = 3usize;
+            let (sid, next) = (*b.get(1).ok_or_else(bad)?, *b.get(2).ok_or_else(bad)?);
+            let mut field = |n: usize| -> Result<Vec<u8>, String> {
+                let v = b.get(at..at + n).ok_or_else(bad)?.to_vec();
+                at += n;
+                Ok(v)
+            };
+            let n = usize::from(field(1)?[0]);
+            let commitment = field(n)?;
+            let n = usize::from(field(1)?[0]);
+            let challenge = field(n)?;
+            let cp: [u8; 32] = field(32)?.try_into().map_err(|_| bad())?;
+            let n = usize::from(field(1)?[0]);
+            let code = String::from_utf8(field(n)?).map_err(|_| bad())?;
+            let link = thp::Link::load(&b[at..]).ok_or_else(bad)?;
+            self.thp = Some(link);
+            self.thp_sid = sid;
+            self.thp_next_sid = next;
+            self.thp_pairing = ThpPairing {
+                commitment: (!commitment.is_empty()).then_some(commitment),
+                challenge: (!challenge.is_empty()).then_some(challenge),
+                trezor_cpace: (cp != [0; 32]).then_some(cp),
+                code: (!code.is_empty()).then_some(code),
+            };
+            Ok(())
+        }
+        #[cfg(not(feature = "trezor"))]
+        Err("a THP state, and this build has no `trezor` feature".into())
+    }
+
     /// A message about to go on a THP channel: a new session gets a
     /// session id of its own (and the messages after it go with it); a
     /// credential request without the host's key gets it.
@@ -679,8 +742,10 @@ impl Session {
             return Some("log lines not given out".into());
         }
         #[cfg(feature = "trezor")]
-        if self.thp.is_some() {
-            return Some("a THP channel open (its keys are not kept in a run state)".into());
+        if let Some(l) = &self.thp
+            && l.save().is_none()
+        {
+            return Some("a THP message in flight".into());
         }
         None
     }

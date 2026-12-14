@@ -49,8 +49,8 @@ use super::super::trezor::Session;
 use super::{Command, DriveError, Driver, Scenario, State, StepResult};
 use crate::wallet::state::{FORMAT, Reader, StateFile, WLTEMU_VERSION, Writer, fnv128};
 
-/// The `script` section's layout version.
-const LAYOUT: u32 = 2;
+/// The `script` section's layout version (3: the THP state).
+const LAYOUT: u32 = 3;
 /// The `prefix` section's layout version (2: the glyph reads).
 const PREFIX_LAYOUT: u32 = 2;
 /// The run state's own section.
@@ -137,6 +137,7 @@ fn encode_script(d: &Driver, st: &State) -> Vec<u8> {
             w.bool(s.passphrase.is_some());
             w.str(s.passphrase.as_deref().unwrap_or(""));
             w.u64(s.clock_ns());
+            w.bytes(&s.thp_save());
         }
     }
     w.u32(st.snapshots.len() as u32);
@@ -182,8 +183,8 @@ struct Script {
     key_settle_ns: u64,
     poll_ns: u64,
     mark: Vec<u8>,
-    /// Auto-ack, passphrase, clock.
-    session: Option<(bool, Option<String>, u64)>,
+    /// Auto-ack, passphrase, clock, THP state.
+    session: Option<(bool, Option<String>, u64, Vec<u8>)>,
     snapshots: Vec<(String, Vec<u8>)>,
 }
 
@@ -214,7 +215,8 @@ fn decode_script(b: &[u8]) -> crate::Result<Script> {
         let ack = r.bool()?;
         let has = r.bool()?;
         let p = r.str()?;
-        Some((ack, has.then_some(p), r.u64()?))
+        let clock = r.u64()?;
+        Some((ack, has.then_some(p), clock, r.bytes()?.to_vec()))
     } else {
         None
     };
@@ -337,11 +339,13 @@ pub(super) fn load(
         if !s.mark.is_empty() {
             d.set_marked_screen(s.mark);
         }
-        if let Some((ack, pass, clock)) = s.session {
+        if let Some((ack, pass, clock, thp)) = s.session {
             let mut sess = Session::new(session_schema(d));
             sess.auto_button_ack = ack;
             sess.passphrase = pass;
             sess.set_clock_ns(clock);
+            sess.thp_load(&thp)
+                .map_err(|e| DriveError::Wallet(crate::Error::State(e)))?;
             d.attach(alloc::boxed::Box::new(sess));
         }
     }
