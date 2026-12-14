@@ -112,6 +112,8 @@ async function restart() {
 const model = computed(() => models.value.find((m) => m.id === selectedId.value) ?? null);
 // Wallets that speak the Trezor wire protocol (OneKey's derives from it).
 const speaksTrezor = computed(() => ["satoshilabs", "onekey"].includes(model.value?.vendor));
+// The Safe 7 speaks only the Trezor Host Protocol (docs/wallets/trezor.md, *Safe 7: THP*).
+const speaksThp = computed(() => model.value?.id === "trezor-t3w1");
 
 function say(text, kind = "info") {
   log.value.unshift({ at: new Date().toLocaleTimeString(), text, kind });
@@ -318,7 +320,7 @@ function onInput(ev) {
           <DeviceFace :model="model" :frame="frame" @input="onInput" />
           <EntropyLeds :key="model.id" :sources="model.entropy" :counts="entropy" />
           <CameraPanel v-if="live" :key="model.id" :model="model" :backend="backend" @log="say" />
-          <TrezorPanel v-if="live && speaksTrezor" :key="opened" :backend="backend" @log="say" />
+          <TrezorPanel v-if="live && speaksTrezor" :key="opened" :backend="backend" :thp="speaksThp" @log="say" />
           <div class="console">
             <div v-for="(l, i) in log" :key="i" class="line" :class="l.kind">
               <span class="t">{{ l.at }}</span>{{ l.text }}

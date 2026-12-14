@@ -222,6 +222,14 @@ export function gist(entry) {
       return f("message");
     case "Success":
       return f("message");
+    case "ThpHandshakeCompletion":
+      return [["not paired", "paired", "paired, autoconnect"][f("state")] ?? `state ${f("state")}`, f("credential") && (f("trezor_static") ? "credential: the device's key checks" : "credential: a different device key")].filter(Boolean).join(" · ");
+    case "ThpCodeEntrySecret":
+      return f("verified") ? "code verified" : "the code does NOT verify";
+    case "ThpCredentialResponse":
+      return "pairing credential kept for the next connection";
+    case "ThpTransportError":
+      return ({ 1: "transport busy", 2: "unallocated channel", 3: "decryption failed", 5: "device locked" })[f("code")] ?? `error ${f("code")}`;
     default:
       return "";
   }
@@ -257,7 +265,7 @@ export class TrezorHost {
     return indexSchema(await this.#b.trezor("trezorSchema"));
   }
 
-  /** Attach (or reconfigure): `{autoAck, passphrase}`. */
+  /** Attach (or reconfigure): `{autoAck, passphrase, thp, unlock, reconnect}`. */
   async start(opts) {
     const h = await this.#b.trezor("trezorStart", opts);
     this.onState(h);
@@ -273,6 +281,13 @@ export class TrezorHost {
   /** Send `name` with `fields` (the JSON a send takes); its history index. */
   async send(name, fields) {
     const r = await this.#b.trezor("trezorSend", { name, fields });
+    if (this.#b.kind !== "server") await this.refresh();
+    return r.index;
+  }
+
+  /** THP code-entry pairing: the six digits read off the device's screen. */
+  async code(code) {
+    const r = await this.#b.trezor("trezorCode", { code });
     if (this.#b.kind !== "server") await this.refresh();
     return r.index;
   }

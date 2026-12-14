@@ -483,6 +483,32 @@ const TESTS = [
     },
   ],
   [
+    "trezor host: the THP controls (pairing messages, the code, reconnect)",
+    async (t) => {
+      // The controls' wiring through each backend; the Safe 7 itself runs
+      // them in scenarios/trezor-t3w1/ (a synthetic image does not answer).
+      await t.open("?model=trezor-t1b1");
+      await t.firmware(file("synthetic-t1b1.bin", fx.trzf()));
+      await t.logged("running synthetic-t1b1.bin");
+      await t.until(`!!document.querySelector(".trezor input.thp")`, "the THP switch");
+      await t.eval(`document.querySelector(".trezor input.thp").click()`);
+      await t.until(`!!document.querySelector(".trezor .thp-pair")`, "the pairing controls");
+      await t.click(".trezor .thp-pair button", "pair");
+      const outs = `__t.all(".trezor .history .msg.out .name").map((n) => n.textContent)`;
+      await t.until(`${outs}.includes("ThpPairingRequest")`, "ThpPairingRequest in the history");
+      await t.until(`!!document.querySelector(".trezor button.reconnect")`, "reconnect, on a session speaking THP");
+      // A code before the device's CPace key: the host's refusal is shown.
+      await t.fill(".trezor input.thp-code", "123 456");
+      await t.click(".trezor button", "send code");
+      await t.until(`document.querySelector(".trezor .err")?.textContent.includes("handshake")`, "the code refused before the handshake");
+      await t.click(".trezor button.reconnect");
+      await t.click(".trezor .quick button", "end pairing");
+      await t.until(`${outs}.includes("ThpEndRequest")`, "ThpEndRequest in the history");
+      const err = await t.eval(`document.querySelector(".trezor .err")?.textContent ?? ""`);
+      assert(!err, `the panel shows no error after the reconnect: ${err}`);
+    },
+  ],
+  [
     "trezor host on a published Model One (cached image)",
     async (t) => {
       const fw = cached("trezor", "trezor-t1b1-1.12.1.bin");

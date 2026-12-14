@@ -250,8 +250,9 @@ export class WasmBackend {
   // -- the Trezor host panel (src/drive/trezor/live.rs) ----------------------
 
   /**
-   * `trezorSchema`, `trezorStart {autoAck, passphrase}`, `trezorStop`,
-   * `trezorSend {name, fields}`, `trezorHistory {from}`: the server's call
+   * `trezorSchema`, `trezorStart {autoAck, passphrase, thp, unlock,
+   * reconnect}`, `trezorStop`, `trezorSend {name, fields}`, `trezorCode
+   * {code}`, `trezorHistory {from}`: the server's call
    * names, answered here by `wltemu_trezor` in the tab.
    */
   async trezor(call, args = {}) {

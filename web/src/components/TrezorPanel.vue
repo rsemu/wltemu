@@ -10,12 +10,12 @@ import { PATHS, TrezorHost, emptyState, gist, scriptTypeFor, stateFrom, toFields
 // watch both directions; the device keeps running and takes button presses
 // and touches as usual meanwhile.
 
-const props = defineProps({ backend: Object });
+const props = defineProps({ backend: Object, thp: Boolean });
 const emit = defineEmits(["log"]);
 
 const schema = shallowRef(null);
 const error = ref("");
-const state = ref({ session: false, autoAck: true, passphrase: null });
+const state = ref({ session: false, autoAck: true, passphrase: null, thp: false, credential: false });
 const entries = ref([]);
 const autoAck = ref(true);
 const usePass = ref(false);
@@ -28,6 +28,14 @@ const path = ref("m/84'/0'/0'/0/0");
 const show = ref(true);
 const message = ref("hello from wltemu");
 const coin = ref("Bitcoin");
+// THP (the Safe 7): the channel and handshake happen by themselves at the
+// start; pairing is the Thp* messages below, the code read off the screen.
+const useThp = ref(props.thp);
+const unlock = ref(false);
+const hostName = ref("wltemu");
+const appName = ref("wltemu");
+const code = ref("");
+const autoconnect = ref(false);
 
 const MAX = 3000;
 const host = new TrezorHost(props.backend, {
@@ -37,7 +45,7 @@ const host = new TrezorHost(props.backend, {
     if (entries.value.length > MAX) entries.value.splice(0, entries.value.length - MAX);
   },
   onState(h) {
-    state.value = { session: !!h.session, autoAck: h.autoAck ?? true, passphrase: h.passphrase ?? null };
+    state.value = { session: !!h.session, autoAck: h.autoAck ?? true, passphrase: h.passphrase ?? null, thp: !!h.thp, credential: !!h.credential };
   },
 });
 
@@ -79,9 +87,17 @@ onMounted(() =>
 onBeforeUnmount(() => host.dispose());
 
 function opts() {
-  return { autoAck: autoAck.value, passphrase: usePass.value ? passphrase.value : null };
+  return { autoAck: autoAck.value, passphrase: usePass.value ? passphrase.value : null, thp: useThp.value, unlock: unlock.value };
 }
 const start = () => guard(() => host.start(opts()));
+// A new THP connection on the open session: a new channel, the pairing
+// credential the device gave presented, so pairing is skipped.
+const reconnect = () => guard(() => host.start({ ...opts(), reconnect: true }));
+const sendCode = () =>
+  guard(async () => {
+    await host.code(code.value);
+    code.value = "";
+  });
 const stop = () => guard(() => host.stop());
 // Settings apply to a running session at once.
 watch([autoAck, usePass, passphrase], () => state.value.session && start());
@@ -137,6 +153,16 @@ function quick(kind) {
     }
     case "SignMessage":
       return send("SignMessage", { ...base, coin_name: coin.value, script_type: scriptType.value, message: { text: message.value } });
+    case "ThpPairingRequest":
+      return send(kind, { host_name: hostName.value, app_name: appName.value });
+    case "ThpSelectMethod":
+      return send(kind, { selected_pairing_method: 2 });
+    case "ThpCredentialRequest":
+      return send(kind, autoconnect.value ? { autoconnect: true } : {});
+    case "ThpEndRequest":
+      return send(kind, {});
+    case "ThpCreateNewSession":
+      return send(kind, usePass.value ? { passphrase: passphrase.value } : {});
   }
 }
 
@@ -153,7 +179,11 @@ function clear() {
       <label class="opt" title="answer ButtonRequest with ButtonAck by itself; the device then waits for its own button"><input v-model="autoAck" type="checkbox" /> auto ButtonAck</label>
       <label class="opt" title="answer PassphraseRequest with this passphrase"><input v-model="usePass" type="checkbox" /> passphrase</label>
       <input v-if="usePass" v-model="passphrase" class="pass mono" placeholder="(empty)" spellcheck="false" />
+      <label class="opt" title="speak the Trezor Host Protocol (the Safe 7): a channel and the Noise handshake, then pairing"><input v-model="useThp" class="thp" type="checkbox" :disabled="state.session" /> THP</label>
+      <label v-if="useThp" class="opt" title="the handshake asks a locked device for its PIN (otherwise: device locked)"><input v-model="unlock" type="checkbox" /> unlock</label>
+      <span v-if="state.thp && state.credential" class="state on" title="presented at the next connection">credential</span>
       <span class="grow"></span>
+      <button v-if="state.session && state.thp" class="act reconnect" title="a new channel, presenting the pairing credential" @click="reconnect">reconnect</button>
       <button v-if="!state.session" class="go" @click="start">start session</button>
       <button v-else class="stop" @click="stop">end session</button>
     </header>
@@ -161,6 +191,33 @@ function clear() {
 
     <div class="cols">
       <div class="compose">
+        <template v-if="useThp">
+          <div class="sub">thp pairing</div>
+          <div class="qform">
+            <label>host</label>
+            <div class="pathrow">
+              <input v-model="hostName" class="mono" spellcheck="false" />
+              <input v-model="appName" class="mono" spellcheck="false" title="app name" />
+            </div>
+          </div>
+          <div class="quick thp-pair">
+            <button class="act" :disabled="sending" title="the device asks to allow this host" @click="quick('ThpPairingRequest')">pair</button>
+            <button class="act" :disabled="sending" title="code entry: the device shows a six-digit code" @click="quick('ThpSelectMethod')">code entry</button>
+          </div>
+          <div class="qform">
+            <label>code</label>
+            <div class="pathrow">
+              <input v-model="code" class="mono thp-code" placeholder="6 digits off the screen" spellcheck="false" @keyup.enter="sendCode" />
+              <button class="act" :disabled="sending || !code.trim()" @click="sendCode">send code</button>
+            </div>
+          </div>
+          <div class="quick">
+            <button class="act" :disabled="sending" title="a pairing credential for the next connection" @click="quick('ThpCredentialRequest')">credential</button>
+            <label class="opt" title="ask for an autoconnect credential (only on a connection made with a credential)"><input v-model="autoconnect" type="checkbox" /> autoconnect</label>
+            <button class="act" :disabled="sending" title="end pairing: the channel then takes every message" @click="quick('ThpEndRequest')">end pairing</button>
+            <button class="act" :disabled="sending" title="a session with the seed (the passphrase above, when set)" @click="quick('ThpCreateNewSession')">new session</button>
+          </div>
+        </template>
         <div class="sub">quick</div>
         <div class="quick">
           <button class="act" :disabled="sending" @click="quick('Initialize')">Initialize</button>
