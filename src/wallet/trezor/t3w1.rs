@@ -34,12 +34,13 @@
 //! its BLE co-processor: the nRF52832 application the firmware carries,
 //! on the same board (rsemu's `nrf52832-chip`, [`nrf_template`],
 //! [`super::ble`]), over SPI1 (the slave of its SPIM0), USART3 and five
-//! GPIOs. They exchange version, hash and state; then the firmware stops on
-//! "Bluetooth authentication failed" (on 2.1.16, 2.13.1 asks its monitor
-//! for a plain reboot instead), and bootloader 2.1.17, the one 2.13.1
-//! carries ([`carried_bootloader`]), draws its red error screen. USB stays
-//! off. The earlier loops are gone: the ~150 ms restart loop was the
-//! monitor giving up on the OPTIGA (not on I2C4 then), and the ~280 ms one
+//! GPIOs. With the unit's pairing secrets provisioned on both chips and on
+//! its TROPIC01 ([`pairing_secret`], [`tropic_object`]), the BLE
+//! authentication passes, the TROPIC01 session opens, and every release
+//! reaches its home screen on the bootloader it names (2.1.14, 2.1.15 and
+//! 2.1.17 taken from the copy a release carries, [`carried_bootloader`]);
+//! its menu opens by touch. USB stays off (rsemu#270). The earlier loops
+//! are gone: the ~150 ms restart loop was the monitor giving up on the OPTIGA (not on I2C4 then), and the ~280 ms one
 //! after it a `NOCP` fault, the Non-secure FPU left off (see [`HANDOFF`]).
 //!
 //! Bring-up knobs (native builds): `WLTEMU_T3W1_BOARD=<file>` reads the
@@ -55,7 +56,7 @@
 //!
 //! The boardloader (not published: the stand-in leaves only what is listed
 //! in [`HANDOFF`]), the touch controller's own part (a FocalTech-class
-//! stand-in, its INT on PG15 [?]), the interrupt lines of the haptic driver
+//! stand-in, its INT on PC3 [?]), the interrupt lines of the haptic driver
 //! and the STWLC32 (not identified), a Qi pad, the BLE co-processor's
 //! bootloader (a stand-in for its hand-over, [`super::ble`]) and radio's
 //! air, NFC: see docs/wallets/trezor.md, *Safe 7*.
@@ -72,6 +73,7 @@ use crate::firmware::trezor::TrezorImage;
 use crate::wallet::{EntropyCount, Frame, InputEvent, Wallet};
 use crate::{Error, Result};
 use purecrypto::cipher::{Aes256, BlockCipher};
+use purecrypto::ec::X25519PrivateKey;
 use purecrypto::hash::{Digest, HmacSha256, Sha256};
 
 /// The MCU: rsemu's STM32U5G9 with TZEN = 1 (rsemu#229).
@@ -162,20 +164,28 @@ const EDITS: &[crate::board::Edit] = &[
         replace: "  param hse-hz = 32000000",
         why: "the board's 32 MHz HSE [?]",
     },
-    // The glass: 380 x 520 (Trezor's published specification), and what
-    // firmware 2.13.1 programs the LTDC for: layer 1 380 pixels of 32 bits
-    // a line (`L1CFBLR` = 0x0C0005F3), 520 lines (`L1CFBLNR` = 0x208).
-    crate::board::Edit {
-        find: "  param lcd-width  = 480",
-        replace: "  param lcd-width  = 380",
-        why: "the Safe 7's 380-pixel-wide glass",
-    },
+    // The lines: what firmware 2.13.1 programs the LTDC for, 520 active
+    // lines (`AWCR` = 0x01E70223: AAH 547 less AVBP 27). Its lines are 480
+    // pixels (AAW 487 less AHBP 7), the ST7701S's 480 source columns, the
+    // MCU file's `lcd-width` already: see [`GLASS`].
     crate::board::Edit {
         find: "  param lcd-height = 800",
         replace: "  param lcd-height = 520",
         why: "the Safe 7's 520-line glass",
     },
 ];
+
+/// The glass: 380 x 520 (Trezor's published specification), in the
+/// middle of the 480 columns the panel drives. Black-box, the registers
+/// firmware 2.13.1 leaves programmed (read with `WLTEMU_PEEK`): the LTDC's
+/// active width is 480 (`BPCR` = 0x0007001B, `AWCR` = 0x01E70223) and its
+/// layer 1 a window of 380 pixels from column 50 (`L1WHPCR` = 0x01B5003A:
+/// 58 - 8 to 437 - 7; `L1CFBLR` = 0x0C0005F3, 380 pixels of 32 bits), so
+/// the picture it draws is centred, (480 - 380) / 2 = 50. Which 380 of the
+/// ST7701S's columns the module bonds to its glass is not documented [?];
+/// the firmware's window says the middle ones. The bootloader's screens
+/// take the same window.
+const GLASS: (u32, u32) = (50, 380);
 
 /// rsemu's nRF52832 chip template, the Safe 7's BLE part (`instance ble`
 /// in the board file), with one edit.
@@ -281,13 +291,7 @@ fn secure_vectors(bytes: &[u8], img: &TrezorImage) -> u32 {
 /// seed (never a real unit's), as a factory's prodtest mints one per unit
 /// and gives it to both chips.
 pub fn pairing_secret(seed: u64) -> [u8; 32] {
-    let mut h = Sha256::new();
-    h.update(b"wltemu trezor-t3w1 BLE pairing secret");
-    h.update(&seed.to_le_bytes());
-    let d = h.finalize();
-    let mut out = [0u8; 32];
-    out.copy_from_slice(d.as_ref());
-    out
+    minted(b"wltemu trezor-t3w1 BLE pairing secret", seed)
 }
 
 /// What the BLE part keeps for the pairing secret `secret`: the key the
@@ -301,10 +305,84 @@ pub fn pairing_secret(seed: u64) -> [u8; 32] {
 /// challenge under the 32 bytes of its `prodtest/pairing_secret` setting,
 /// as they are: so that setting holds the derived key.
 pub fn ble_pairing_key(secret: &[u8; 32]) -> [u8; 32] {
-    let d = HmacSha256::new(secret).chain(&[0, 6, 0, 0, 0]).finalize();
+    derive(secret, 6)
+}
+
+/// The emulated unit's record-0 secret: 32 bytes minted from its seed
+/// (never a real unit's), as a factory mints one per unit.
+///
+/// What the firmware does with it, from the image's code (2.13.1's secure
+/// monitor; the Trezor source is GPL-3.0 and is not read): the TROPIC01
+/// session code (`0x0C068A0C`) takes its X25519 private key for pairing
+/// slot 2 from `0x0C064944`, which derives it from record 0 with the
+/// monitor's KDF (`0x0C0646E0`, [`derive`], usage 4), and for slot 1 from
+/// `0x0C0648F8`, from record 1 (the BLE pairing secret, [`pairing_secret`])
+/// with usage 3; both then clamped as RFC 7748 §5 says (`byte0 &= 0xF8`,
+/// `byte31 = (byte31 & 0x7F) | 0x40`). Slot 0 uses a constant key in the
+/// image (`0x0C088021`). It tries slot 2 first, then slot 1 (`0x0C0694E4`).
+pub fn tropic_secret(seed: u64) -> [u8; 32] {
+    minted(b"wltemu trezor-t3w1 secret record 0", seed)
+}
+
+/// The TROPIC01's static X25519 private key (`ST_PRIV`, TROPIC01 datasheet
+/// Rev. A.11 Table 5), minted from the seed and given to rsemu's part as
+/// its `st-priv`, so that the board knows `ST_PUB` and can put it in the
+/// secret area's record 2: the firmware reads `ST_PUB` from there
+/// (`0x0C0648C4`, record 2, 32 bytes) and hands it to the handshake
+/// (`0x0C06AB60`), as a factory pairs a unit's MCU with its TROPIC01.
+pub fn tropic_st_priv(seed: u64) -> [u8; 32] {
+    minted(b"wltemu trezor-t3w1 TROPIC01 ST_PRIV", seed)
+}
+
+fn minted(label: &[u8], seed: u64) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(label);
+    h.update(&seed.to_le_bytes());
+    let d = h.finalize();
     let mut out = [0u8; 32];
     out.copy_from_slice(d.as_ref());
     out
+}
+
+/// The monitor's KDF (`0x0C0646E0`, from the image's code), for the
+/// arguments its callers here pass: HMAC-SHA-256 keyed with the record's 32
+/// bytes over the 5-byte label `00 usage 00 00 00` (the usage and a second
+/// 16-bit argument big-endian, then a zero byte; two more bytes when a
+/// third argument is non-zero, which no caller here passes).
+pub fn derive(secret: &[u8; 32], usage: u8) -> [u8; 32] {
+    let d = HmacSha256::new(secret)
+        .chain(&[0, usage, 0, 0, 0])
+        .finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(d.as_ref());
+    out
+}
+
+/// The X25519 public key (`SHiPUB`) the TROPIC01's pairing slot must hold
+/// for the firmware's slot key derived from `secret` with `usage` (slot 2:
+/// record 0, usage 4; slot 1: record 1, usage 3; see [`tropic_secret`]).
+pub fn tropic_pairing_pub(secret: &[u8; 32], usage: u8) -> [u8; 32] {
+    let mut k = derive(secret, usage);
+    k[0] &= 0xf8;
+    k[31] = (k[31] & 0x7f) | 0x40;
+    X25519PrivateKey::from_bytes(k).public_key()
+}
+
+/// The `tropic.tropic01` object with this unit's keys: its `ST_PRIV`, and
+/// the public keys of the firmware's pairing slots 1 and 2 (as Trezor's
+/// factory writes them [?]: which slots a shipped part holds, and whether
+/// slot 0's factory key is invalidated, is not established). Slot 0 is
+/// left blank.
+fn tropic_object(seed: u64) -> alloc::string::String {
+    let hex = |b: &[u8; 32]| -> alloc::string::String {
+        b.iter().map(|x| alloc::format!("{x:02x}")).collect()
+    };
+    alloc::format!(
+        "object tropic01 \"tropic.tropic01\" {{ seed = seed, st-priv = \"{}\", pairing-key${{\"-1\"}} = \"{}\", pairing-key${{\"-2\"}} = \"{}\" }}",
+        hex(&tropic_st_priv(seed)),
+        hex(&tropic_pairing_pub(&pairing_secret(seed), 3)),
+        hex(&tropic_pairing_pub(&tropic_secret(seed), 4)),
+    )
 }
 
 /// The secret area's records, in the first 8 KiB page of flash
@@ -321,7 +399,12 @@ pub fn ble_pairing_key(secret: &[u8; 32]) -> [u8; 32] {
 /// record 1: the firmware's monitor reads it back from there (`0x0C064578`,
 /// `0x0C0645CC`).
 const SECRET_MAGIC: &[u8; 4] = b"TRZS";
+/// Record 0: the unit's first secret, from which the firmware derives the
+/// key it opens TROPIC01 sessions with on pairing slot 2 ([`tropic_secret`]).
+const SECRET_RECORD: u32 = FLASH_BASE + 0x10;
 const PAIRING_RECORD: u32 = FLASH_BASE + 0x830;
+/// Record 2: the TROPIC01's static public key, `ST_PUB` ([`tropic_st_priv`]).
+const TROPIC_PUB_RECORD: u32 = FLASH_BASE + 0x850;
 
 /// The pairing secret as record 1 holds it, as words in memory order:
 /// wrapped under the DHUK.
@@ -405,11 +488,29 @@ fn flash_image(
     // stock bootloader copies records into the backup registers; on direct
     // boot nothing does and the BLE check fails.
     boot::place(&mut flash, FLASH_BASE, FLASH_BASE, SECRET_MAGIC)?;
-    let record: Vec<u8> = pairing_record(seed, &pairing_secret(seed))
-        .iter()
-        .flat_map(|w| w.to_le_bytes())
-        .collect();
-    boot::place(&mut flash, FLASH_BASE, PAIRING_RECORD, &record)?;
+    // Record 2, its TROPIC01's `ST_PUB`, wrapped the same way
+    // ([`tropic_st_priv`]).
+    //
+    // STOP-GAP (rsemu#268): record 0 ([`tropic_secret`]) is withheld. With
+    // it present the monitor's main (`0x0C05EF64`, from the image's code)
+    // goes on to resume a TROPIC01 firmware update (`0x0C069AB4`): it reads
+    // user-data slot 8 and takes an OK with no data as "nothing to resume",
+    // where rsemu's part answers an erased slot with FAIL, and the monitor
+    // stops on "Failed to restore FW update in progress". Without record 0
+    // it skips that and the TROPIC01 configuration check, and opens its
+    // sessions on pairing slot 1 (record 1's key) instead of slot 2.
+    let st_pub = X25519PrivateKey::from_bytes(tropic_st_priv(seed)).public_key();
+    let _ = SECRET_RECORD;
+    for (at, data) in [
+        (PAIRING_RECORD, pairing_secret(seed)),
+        (TROPIC_PUB_RECORD, st_pub),
+    ] {
+        let record: Vec<u8> = pairing_record(seed, &data)
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect();
+        boot::place(&mut flash, FLASH_BASE, at, &record)?;
+    }
     Ok(flash)
 }
 
@@ -451,6 +552,14 @@ pub(crate) fn open(
     let fragment = bring_up.as_deref().unwrap_or(FRAGMENT);
     #[cfg(not(feature = "std"))]
     let fragment = FRAGMENT;
+    // The TROPIC01 with this unit's keys ([`tropic_object`]).
+    let plain = "object tropic01 \"tropic.tropic01\" { seed = seed }";
+    if fragment.matches(plain).count() != 1 {
+        return Err(Error::Emulator(alloc::string::String::from(
+            "the Safe 7 board no longer declares its TROPIC01 as the provisioning expects",
+        )));
+    }
+    let fragment = fragment.replacen(plain, &tropic_object(unit), 1);
     // The BLE part's flash: the application this firmware carries in slot
     // 0 (an up-to-date device), behind the stand-in for its bootloader's
     // hand-over, and the key derived from the unit's pairing secret in its
@@ -464,11 +573,11 @@ pub(crate) fn open(
         )?,
         None => vec![0xff; super::ble::FLASH_SIZE],
     };
-    let board = Board::build(Spec {
+    let mut board = Board::build(Spec {
         name: model.id,
         mcu: MCU,
         edits: EDITS,
-        fragment,
+        fragment: &fragment,
         prelude: &nrf_template()?,
         media: vec![
             ("firmware", flash),
@@ -483,6 +592,7 @@ pub(crate) fn open(
         optiga: Some("i2c4"),
         buttons: true,
     })?;
+    board.set_glass(GLASS.0, GLASS.1)?;
     Ok(Box::new(Safe7 { model, board, how }))
 }
 
@@ -561,6 +671,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_tropic01_holds_the_public_halves_of_the_firmwares_slot_keys() {
+        let line = tropic_object(1);
+        // Slot 1: X25519 of record 1's key, usage 3, clamped (RFC 7748 §5).
+        let mut k = derive(&pairing_secret(1), 3);
+        k[0] &= 0xf8;
+        k[31] = (k[31] & 0x7f) | 0x40;
+        let public = X25519PrivateKey::from_bytes(k).public_key();
+        let hex: alloc::string::String = public.iter().map(|b| alloc::format!("{b:02x}")).collect();
+        assert!(line.contains(&alloc::format!("pairing-key${{\"-1\"}} = \"{hex}\"")));
+        // Another seed, other keys.
+        assert_ne!(tropic_object(2), line);
+        assert_eq!(
+            ble_pairing_key(&pairing_secret(1)),
+            derive(&pairing_secret(1), 6)
+        );
+    }
+
+    #[test]
     fn a_bootloader_is_a_trzq_image_for_the_t3w1() {
         let mut bl = vec![0u8; 0x4100];
         bl[..4].copy_from_slice(b"TRZQ");
@@ -576,11 +704,14 @@ mod tests {
     fn the_layout_leaves_the_secret_area_as_the_factory_does() {
         let flash = flash_image(&[0u8; 0x1000], None, FIRMWARE_BASE + 0x800, 1).unwrap();
         assert_eq!(flash.len(), 4 << 20);
-        // The secret area: erased but for its header and record 1.
+        // The secret area: erased but for its header, record 1 (the BLE
+        // pairing secret) and record 2 (the TROPIC01's ST_PUB); record 0
+        // withheld (STOP-GAP, rsemu#268).
         assert_eq!(&flash[..4], b"TRZS");
         assert!(flash[4..0x830].iter().all(|&b| b == 0xff));
         assert!(flash[0x830..0x850].iter().any(|&b| b != 0xff));
-        assert!(flash[0x850..0x4000].iter().all(|&b| b == 0xff));
+        assert!(flash[0x850..0x870].iter().any(|&b| b != 0xff));
+        assert!(flash[0x870..0x4000].iter().all(|&b| b == 0xff));
         let stub = (STUB_BASE - FLASH_BASE) as usize;
         assert_eq!(&flash[stub + 4..stub + 8], &0x0c00_4009u32.to_le_bytes());
         let caps = (CAPABILITIES - FLASH_BASE) as usize;

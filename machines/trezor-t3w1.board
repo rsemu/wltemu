@@ -29,9 +29,22 @@
   # STWLC32 (not identified). The BLE co-processor: below.
   #
   # Two chips with their own cores (the U5 and the BLE part's nRF52832) take
-  # turns every 50 us of virtual time: five characters of their 1 Mbaud
-  # USART link, the lockstep the two-machine bridge they replace kept.
-  quantum = 50us
+  # turns every 5 us of virtual time. The bound is SPI1: the nRF52's SPIM0
+  # clocks the U5's SPI1 slave at 8 MHz (FREQUENCY = 0x80000000, read from
+  # the running application), a byte a microsecond, and the slave's TX and
+  # RX FIFOs hold 16 bytes (RM0456 Rev 7, Table 696) that the U5's GPDMA
+  # refills or drains only while the U5 has its turn. A turn of the nRF52
+  # longer than 16 us empties the TX FIFO mid-frame: the slave underruns and
+  # every byte from the 17th on goes out as the underrun pattern, so the
+  # application drops the frame on its CRC. With 50 us turns (rounds 6 and
+  # 7) that is what happened to most of the U5's frames, and the firmware
+  # waited on answers that never came and restarted at about 7.1 s
+  # (docs/wallets/trezor.md, *Safe 7: round 8*). 5 us, a
+  # third of the FIFO's 16 us, leaves room for the DMA's own latency and
+  # costs little host time (2.13.1 for 7.6 s took 42 s at 50 us; for 8 s,
+  # to its home screen, 45 s at 5 us); on a part the two run side by side.
+  # The USART link at 1 Mbaud takes 10 us a character.
+  quantum = 5us
 
   # -- the power button: a switch to ground [?] on PE5 ------------------------
   #
@@ -106,14 +119,16 @@
 
   # -- the DSI panel: an ST7701S-class controller [?] -------------------------
   #
-  # Black-box: firmware 2.13.1 programs the LTDC for 380 x 520 and sends its
+  # Black-box: firmware 2.13.1 programs the LTDC for 480 x 520, its layer a
+  # 380-pixel window from column 50 (the glass, src/wallet/trezor/t3w1.rs
+  # `GLASS`), and sends its
   # DSI panel `FF 77 01 00 00 13`, `EF 08`, `FF 77 01 00 00 10`, `C0 40 00`,
   # ... `11`, `29`, then video mode: Sitronix ST7701S's Command2 bank
   # selects, and `LNESET` (`C0 40`) = (0x40 + 1) x 8 = 520 lines (ST7701S
-  # v1.1 §12.3.2.7). It reads no ID. rsemu's model (rsemu#248), its 380
-  # bonded columns Trezor's published glass width. The picture is the
-  # panel's: what the DSI host streams in video mode.
-  object lcd "sitronix.st7701s" { columns = 380 }
+  # v1.1 §12.3.2.7). It reads no ID. rsemu's model (rsemu#248), all 480
+  # source columns driven; the board shows the 380 its glass covers. The
+  # picture is the panel's: what the DSI host streams in video mode.
+  object lcd "sitronix.st7701s" { columns = 480 }
   replace object dsi "st.dsi" { clock = laneclk, variant = "u5", ltdc = ltdc, panel = lcd }
 
   # -- the touch controller on I2C5 at 0x38 ----------------------------------
@@ -123,10 +138,15 @@
   # 0x87 = 0A: FocalTech's register set (G_MODE, TH_GROUP, CTRL,
   # TIME_ENTER_MONITOR), at FocalTech's address. The part itself is not
   # identified [?]; rsemu's FT6x06-class model stands in, on the glass's
-  # 380 x 520. Its interrupt: PG15 [?], the one EXTI line the firmware
-  # takes on a falling edge besides the button (EXTICR4, FTSR1 bit 15 by
-  # 4 s), FocalTech's INT being active low; PC3 and PE11 (rising) are
-  # the other two, not identified.
+  # 380 x 520. Its interrupt: PC3 [?]. Of the EXTI lines the firmware
+  # arms (2.13.1 by 6.5 s: EXTICR1-4, RTSR1 = 0x2808, FTSR1 = 0x8020,
+  # IMR1 = 0xA828), only PC3 (line 3, rising) has its interrupt enabled
+  # in the NVIC (EXTI3, ISER0 bit 14) besides the PMIC's PH13 and others
+  # not on EXTI 5, 11 or 15; with INT on PC3 a tap reaches the firmware
+  # (it reads the report at 0x00 and opens its menu), on PG15 (line 15,
+  # falling, EXTI15 never enabled) it does not. In trigger mode
+  # (`G_MODE` = 1, which the firmware writes) INT pulses low per report,
+  # so the pulse's rising edge is the one it takes.
   object tp "focaltech.ft6x06" {
     clock    = hse * 1000000 / hse-hz
     clock-hz = 1000000
@@ -135,7 +155,7 @@
     width    = 380
     height   = 520
   }
-  wire tp.int -> gpiog.in15
+  wire tp.int -> gpioc.in3
 
   # -- the TROPIC01 on SPI2 ---------------------------------------------------
   #

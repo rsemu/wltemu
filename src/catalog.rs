@@ -670,14 +670,13 @@ pub static MODELS: &[Model] = &[
             Input::Buttons(&["power"]),
         ],
         firmware: &[FirmwareSource::TrezorData { slug: "t3w1" }],
-        // The board builds and bootloader 2.1.16 runs through to the
-        // firmware (rsemu 0.0.33's nPM1300), whose secure monitor and
-        // Non-secure side start and exchange their first messages with the
-        // BLE co-processor's application; then the firmware stops on
-        // "Bluetooth authentication failed" and bootloader 2.1.17 draws its
-        // error screen (docs/wallets/trezor.md, *Safe 7: the BLE
-        // co-processor*).
-        status: Status::Boots,
+        // Every published release on the bootloader it names reaches its
+        // home screen, with the BLE part authenticated and the TROPIC01's
+        // session open, and its device menu is driven by touch
+        // (scenarios/trezor-t3w1/first-screen.wlt). USB does not come up
+        // (rsemu#270), so no wire-protocol scenario runs yet
+        // (docs/wallets/trezor.md, *Safe 7: round 8*).
+        status: Status::Runs,
     },
     // ---- OneKey ------------------------------------------------------------
     // Open-source firmware under Trezor's licences: the repos' LICENSE.md is

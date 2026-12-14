@@ -324,6 +324,8 @@ const TREZOR_DERIVED_BOOTLOADERS = {
   },
   t3w1: {
     "2.1.17": { installer: "2.13.1", on: "" },
+    "2.1.15": { installer: "2.10.0", on: "" },
+    "2.1.14": { installer: "2.9.3", on: "" },
   },
 };
 

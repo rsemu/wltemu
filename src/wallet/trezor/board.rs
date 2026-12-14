@@ -71,6 +71,10 @@ pub(crate) struct Board {
     surface: Surface,
     seen: u64,
     generation: u64,
+    /// The glass, when it shows only some of the panel's source columns:
+    /// the first column and how many ([`Board::set_glass`]), and the
+    /// picture cut to them.
+    glass: Option<(u32, u32, Vec<u8>)>,
     meters: Vec<Option<Arc<EntropyMeter>>>,
     touch: Option<Arc<Panel>>,
     keys: Option<Arc<Keys>>,
@@ -297,6 +301,7 @@ impl Board {
             surface,
             seen: u64::MAX,
             generation: 0,
+            glass: None,
             meters,
             touch,
             keys,
@@ -316,7 +321,37 @@ impl Board {
         if now != self.seen {
             self.seen = now;
             self.panel.capture(&mut self.surface);
+            self.cut_glass();
             self.generation += 1;
+        }
+    }
+
+    /// Show only `width` of the panel's source columns, from `first`: a
+    /// module whose glass covers the middle of what its controller drives
+    /// (the Safe 7's). The frame, and so the touch coordinates a scenario
+    /// gives, are then the glass's.
+    pub fn set_glass(&mut self, first: u32, width: u32) -> Result<()> {
+        if first + width > self.surface.width() || width == 0 {
+            return Err(Error::Emulator(alloc::format!(
+                "the glass (columns {first}..{}) is not within the panel's {}",
+                first + width,
+                self.surface.width()
+            )));
+        }
+        self.glass = Some((first, width, Vec::new()));
+        self.cut_glass();
+        Ok(())
+    }
+
+    fn cut_glass(&mut self) {
+        let Some((first, width, out)) = &mut self.glass else {
+            return;
+        };
+        let full = self.surface.width() as usize * 4;
+        let (from, len) = (*first as usize * 4, *width as usize * 4);
+        out.clear();
+        for row in self.surface.pixels().chunks(full) {
+            out.extend_from_slice(&row[from..from + len]);
         }
     }
 
@@ -516,6 +551,14 @@ impl Board {
     }
 
     pub fn frame(&self) -> Frame<'_> {
+        if let Some((_, width, rgba)) = &self.glass {
+            return Frame {
+                width: *width as u16,
+                height: self.surface.height() as u16,
+                rgba,
+                generation: self.generation,
+            };
+        }
         Frame {
             width: self.surface.width() as u16,
             height: self.surface.height() as u16,

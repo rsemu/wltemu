@@ -152,10 +152,12 @@ trezor = [
     "rsemu-dev-nrf52/machine-nrf52832",
     # The pairing secret its two chips share, minted per emulated unit:
     # SHA-256 and HMAC-SHA-256, and AES-256 to wrap it for the U5's backup
-    # registers (src/wallet/trezor/t3w1.rs).
+    # registers (src/wallet/trezor/t3w1.rs); X25519 for the keys it pairs
+    # its TROPIC01 with.
     "dep:purecrypto",
     "purecrypto/hash",
     "purecrypto/cipher",
+    "purecrypto/ec",
     # A Safe 5 release keeps the bootloader it carries DEFLATE-compressed;
     # `bootloader auto` inflates the 2.1.6 that 2.7.2 - 2.8.1 carry, which
     # Trezor does not publish (src/wallet/trezor/t3.rs `carried_bootloader`).

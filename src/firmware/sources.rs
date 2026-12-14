@@ -170,8 +170,13 @@ pub const TREZOR_UNPUBLISHED_BOOTLOADERS: &[(&str, &str)] = &[
 /// device that runs them is on the 2.1.6 they carry. The Safe 3 rev. B's
 /// first releases, 2.8.3 – 2.8.9, carry one and the same 2.1.8, which each
 /// writes at its first start: a device that runs one of them is on it,
-/// whatever its factory wrote before. The Safe 7's 2.12.0 – 2.13.1 name
-/// 2.1.17, which 2.13.1 carries as it is (not compressed). The web page keeps a copy of this
+/// whatever its factory wrote before. The Safe 7's releases each carry
+/// the bootloader they name as it is (a `TRZQ` image, not compressed):
+/// 2.12.0 – 2.13.1 name 2.1.17 (taken from 2.13.1), 2.9.4 – 2.10.0 2.1.15
+/// (from 2.10.0), 2.9.3 2.1.14 (from itself). Borrowing 2.1.16 for the last
+/// two does not work: they install their own bootloader at their first
+/// start and refuse to go below 2.1.16 ("Bootloader downgrade rejected",
+/// `boot_image.c`), a screen that stays dark. The web page keeps a copy of this
 /// list (`web/src/firmware/index.js`; `tests/trezor_web_lists.rs` fails
 /// when the two differ).
 pub const TREZOR_DERIVED_BOOTLOADERS: &[DerivedBootloader] = &[
@@ -211,6 +216,18 @@ pub const TREZOR_DERIVED_BOOTLOADERS: &[DerivedBootloader] = &[
         slug: "t3w1",
         version: "2.1.17",
         installer: "2.13.1",
+        on: "",
+    },
+    DerivedBootloader {
+        slug: "t3w1",
+        version: "2.1.15",
+        installer: "2.10.0",
+        on: "",
+    },
+    DerivedBootloader {
+        slug: "t3w1",
+        version: "2.1.14",
+        installer: "2.9.3",
         on: "",
     },
 ];
@@ -997,8 +1014,8 @@ mod tests {
             "bootloader 2.1.10 (as 2.8.10 names; 2.1.8 is not published)"
         );
         // The Safe 7: 2.1.17 (2.12.0 on) is the one 2.13.1 carries, made by
-        // wltemu; 2.1.14 and 2.1.15 (2.9.3 – 2.10.0) have no earlier release
-        // naming a published one, so they borrow 2.11.0's.
+        // wltemu, and so are 2.1.14 and 2.1.15 (2.9.3 – 2.10.0), which 2.9.3
+        // and 2.10.0 carry.
         let m4 = crate::json::parse(
             br#"[{"version":[2,13,1],"bootloader_version":[2,1,17],"url":"a"},
                  {"version":[2,11,1],"bootloader_version":[2,1,16],"url":"b"},
@@ -1014,9 +1031,9 @@ mod tests {
         );
         assert_eq!(
             r4[4].note(),
-            "bootloader 2.1.16 (as 2.11.0 names; 2.1.14 is not published)"
+            "bootloader 2.1.14 (not published; installed by wltemu)"
         );
-        assert_eq!(r4[3].bootloader, "2.1.16");
+        assert_eq!(r4[3].bootloader, "2.1.15");
         // Elsewhere 2.1.8 is published, and named as it is (on the Model T,
         // 2.1.6 is not).
         assert_eq!(trezor_releases("t2t1", &m)[1].note(), "bootloader 2.1.8");

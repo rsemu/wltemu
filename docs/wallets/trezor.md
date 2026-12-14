@@ -2667,9 +2667,170 @@ as a Non-secure access whatever the TZSC says, and the probe through the
 Secure GFXMMU gate is illegal
 ([rsemu#267](https://github.com/rsemu/rsemu/issues/267)). A trial
 stop-gap, the LTDC on a bus of its own holding only the virtual buffers,
-cleared the flag but blanked the picture, so it is not in the board. What
-the firmware restarts for at 7.1 s is not established yet; USB stays
-off, so no scenario runs, and the Safe 7 matrix waits on both.
+cleared the flag but blanked the picture, so it is not in the board. Round 8
+found the restart at 7.1 s: frames broken on SPI1 by the 50 µs lockstep,
+not the firmware (*Safe 7: round 8*, below).
+
+#### Safe 7: round 8 (2026-12-14): the restart at 7.1 s, the TROPIC01, the glass, touch
+
+**The restart at 7.1 s was the SPI link, not the firmware.** With
+`WLTEMU_SPI=ble-spi` the frames the U5 sent its BLE part came out right for
+16 or 17 bytes and then `FF` to the end. In the last one, the CRC byte was
+`00` where `CA` belonged. The application drops such frames on their CRC
+(round 6). What happened: the nRF52's SPIM0 clocks SPI1 at 8 MHz
+(`FREQUENCY` = `0x80000000`, read from the running part), a byte a
+microsecond. The U5's SPI1 slave holds 16 bytes in its TX FIFO (RM0456
+Rev 7, Table 696), and its GPDMA refills it only while the U5 has its turn.
+With the two chips taking turns every 50 µs, the nRF52 clocked up to 50
+bytes in one turn, the FIFO underran, and the slave sent its underrun
+pattern (rsemu's `stm32.spi-h7`, `UDR`).
+
+The firmware's frames are a CRC-8 over 253 bytes (`0x080A1FE8`, from the
+image's code; its send path `0x080A1BB4`, the transfer kick and its 2 s
+timeout `0x080A1B04`). After the version exchange it asked for the BLE
+part's state (`A1 01 00`) in a frame that arrived broken, so it never got
+an answer. For the next 5 s its main loop rebuilt frames that never went
+out: every 10 ms sample of the PC was in that CRC loop. At about 7.02 s
+its kernel idled (`0x080B4F9C`, `wfi`), and at 7.11 s it entered its
+secure monitor and restarted the MCU with no error record. Which check
+asks for that restart was not traced, because the cause it waited on is
+gone.
+
+The board's `quantum` is now **5 µs**, a third of the FIFO's 16 µs
+(machines/trezor-t3w1.board). Every frame now arrives whole:
+
+- the version, the state;
+- `0A 01` and `0F 64`;
+- the authentication: `A2 21 06` and its 32-byte challenge, answered by
+  `A2 41 01`.
+
+Host time barely moves: 2.13.1 for 7.6 s took 42 s at 50 µs, and for 8 s
+to its home screen took 45 s at 5 µs. A turn that short also keeps the
+1 Mbaud USART link exact, at 10 µs a character. rsemu's `st.gpdma` does
+not serve SPI requests on demand as `st.dma` does (the slave asks only
+`st.dma`/`st.dmamux` request pins, `spi_h7.rs` `claim_on_demand`). If it
+did, the refill would land inside the master's transfer and the quantum
+would stop mattering. Not filed: the quantum is the board's to choose.
+
+**Next stop: "Tropic entropy source failed"** (`rng_strong.c`:62, the
+monitor's strong RNG, `0x0C064330`, mixing the TROPIC01's random bytes,
+`0x0C069CE8`). The TROPIC01 refused every session, because nothing had
+paired it with the MCU. From the image's code (2.13.1's secure monitor):
+
+- **The session** (`0x0C068A0C`, pairing slot `n`):
+  1. Take the slot's X25519 private key:
+     - slot 0: a constant in the image (`0x0C088021`);
+     - slot 1: the monitor's KDF (`0x0C0646E0`) over secret-area record 1
+       (the BLE pairing secret) with usage 3 (`0x0C0648F8`);
+     - slot 2: the same KDF over record 0 with usage 4 (`0x0C064944`).
+     Both derived keys are clamped as RFC 7748 §5 says.
+  2. Read `ST_PUB` from record 2 (`0x0C0648C4`).
+  3. Run the Noise handshake (`0x0C06AB60`).
+
+  The monitor tries slot 2 first, then slot 1 (`0x0C0694E4`).
+- **The KDF** is HMAC-SHA-256 keyed with the record, over `00 usage 00 00
+  00` (round 7's BLE key is usage 6 of record 1).
+- **The secret area's records 0-2** go to `BKP8R`-`BKP31R` as round 7
+  found (sizes `0x0C0882D0`, offsets `0x0C0882DC`).
+
+The emulator now pairs them as a factory would (`t3w1::tropic_object`,
+`tropic_st_priv`, `tropic_secret`, `tropic_pairing_pub`, `derive`):
+
+- the TROPIC01 gets an `ST_PRIV` minted from the seed (`st-priv`), and the
+  public keys of slots 1 and 2 (`pairing-key-1`, `-2`);
+- record 2 holds the matching `ST_PUB`, wrapped like record 1;
+- slot 0 is left blank. Which slots a shipped part holds, and whether its
+  factory key is invalidated, is not established [?].
+
+`pairing-key-1` cannot be written in a machine description: the lexer
+stops a name at `-` followed by a digit. The board writes
+`pairing-key${"-1"}` ([rsemu#269](https://github.com/rsemu/rsemu/issues/269)).
+
+**STOP-GAP, record 0 withheld
+([rsemu#268](https://github.com/rsemu/rsemu/issues/268)).** With record 0
+present, the monitor's main (`0x0C05EF64`) treats the unit as provisioned
+and does two more things:
+
+1. It resumes a TROPIC01 firmware update (`0x0C069AB4`). That reads
+   user-data slot 8 and takes "OK, no data" (libtropic's
+   `LT_L3_R_MEM_DATA_READ_SLOT_EMPTY`, decided at `0x0C06C85C`) as
+   nothing to resume.
+2. It checks the TROPIC01's configuration (`0x0C0696C0`).
+
+rsemu's part answers an erased slot with `FAIL` (DS Rev. A.11 §7.6), so
+2.13.1 stopped on "Failed to restore FW update in progress" (`main.c`:134).
+Real units boot, so their part answers OK. Without record 0 the monitor
+skips both steps and opens its sessions on slot 1. What the configuration
+check expects is therefore not exercised yet.
+
+**Result: the home screen.** 2.13.1 on 2.1.17 shows "Trezor / Safe / 7"
+at 2.0 s, then its home screen at about 4.7 s: the label "Trezor Safe 7"
+alternating with the battery's 100 % in the top bar, and the menu button.
+It writes no error record and does not restart (12 s run).
+
+**The glass.** The picture was 50 pixels to the right of where it belongs.
+2.13.1 programs the LTDC for 480-pixel lines (`BPCR` = `0x0007001B`,
+`AWCR` = `0x01E70223`: the ST7701S's 480 source columns). It draws its
+380 pixels as a layer window from column 50 (`L1WHPCR` = `0x01B5003A`).
+The panel now drives all 480 columns, and the board shows the middle 380,
+the glass (`t3w1::GLASS`, `Board::set_glass`; which 380 columns the module
+bonds is [?], and the firmware's window says the middle ones). Every
+screen hash changes with this.
+
+**Touch: PC3, not PG15.** Of the EXTI lines 2.13.1 arms (`EXTICR1`-`4`,
+`RTSR1` = `0x2808`, `FTSR1` = `0x8020`, `IMR1` = `0xA828`), only PC3 (line
+3, rising) has its interrupt enabled in the NVIC (`ISER0` bit 14). EXTI15
+never is. With the FT6x06's INT on PC3, a tap is read (the report at
+`0x00`) and the device menu opens. In trigger mode, which the firmware
+selects, INT pulses low, and the pulse's rising edge is the one it takes.
+On PG15 nothing happened.
+
+**USB: not yet ([rsemu#270](https://github.com/rsemu/rsemu/issues/270)).**
+At about 4.4 s the firmware brings up OTG_HS with its embedded HS PHY:
+
+- MSP init `0x080A8A8C`: `SYSCFG_OTGHSPHYCR` = `0x2D`, `OTGEN` and
+  `OTGHSPHYEN`;
+- `USB_CoreInit` `0x080B207C`;
+- `USB_DevInit` `0x080B2420`: `GCCFG` bits 24 and 23, the HS core's
+  VBUS-valid override.
+
+It never sets `PWRDWN`, the FS PHY's bit. rsemu models the die's USB as
+the U585's OTG_FS: it drops those `GCCFG` bits and attaches only on
+`PWRDWN`, so the host never sees the device (`usb=detached`). No honest
+stop-gap exists: setting `PWRDWN` for the firmware would be a write the
+firmware never makes.
+
+**rsemu#267 (the IA screen) is off the normal path.** It shows only if the
+firmware restarts into the bootloader. Nothing on the normal path does now.
+A stop-gap that keeps the screen drawn was not found: round 7's own bus for
+the LTDC blanked it.
+
+**First scenario and matrix.**
+`scenarios/trezor-t3w1/first-screen.wlt` covers:
+
+- the welcome screen read;
+- the home screen's top bar read ("Trezor Safe 7");
+- the menu button tapped, the device menu read ("Pair & Connect /
+  Disconnected / Settings / Power"), and closed.
+
+The glyph font `trezor-t3w1.glyphs` (45 glyphs, from these screens) is in
+the local glyph repository. `wltemu matrix --versions all --jobs 3`: **13 of 14** releases pass (2.9.3 – 2.13.1, 238 s). 2.9.3 – 2.10.0 run on the bootloaders they carry, 2.1.14 and 2.1.15, which `bootloader auto` now makes as it makes 2.1.17. Borrowing 2.1.16 left them dark: they install their own bootloader at their first start and refused to go below 2.1.16 ("Bootloader downgrade rejected", `boot_image.c`). The one failure is **2.12.1**. Its touch driver reads every report of the tap (down, contact, up, the same bytes 2.12.0 and 2.12.2 take), but its home screen never opens the menu, even after five taps over 6 s. Why is not established. Taps are 100 ms: a tap that ends within one report (down then up, no contact) is not taken by 2.12.1, or by any release, as a finger's would be.
+
+Run 2026-12-14 on 2.13.1 and the matrix's releases; the save-state test
+(`a_safe_7_forks_identically_across_both_chips`) still passes.
+
+**Left:**
+
+- USB (rsemu#270), and with it every wire-protocol scenario (onboarding,
+  restore, signing);
+- record 0 and the TROPIC01 FW-update and configuration checks
+  (rsemu#268);
+- which pairing slots a shipped TROPIC01 holds [?];
+- the IA screen if the bootloader ever runs again after the firmware
+  (rsemu#267);
+- the nRF52 RNG rewinding on load (rsemu#264);
+- the ROM table (rsemu#265);
+- the radio and NFC.
 
 ## Wire protocol
 
