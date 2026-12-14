@@ -571,13 +571,17 @@ fn split_beside_tall(
     // Stacked text is lines of letters; marks of two rows or fewer (a
     // closing quote over a full stop, after a tall letter: KeepKey's
     // `word "sheriff".`) are punctuation on one line, and so is a mark
-    // under a fifth of the band (an `i`'s dot over lower case beside a
-    // large `d`: the Safe 7's backup word "wisdom").
+    // under a fifth of the tallest run beside it (an `i`'s dot over lower
+    // case beside a large `d`: the Safe 7's backup word "wisdom"). Lines
+    // of text beside an icon are each much shorter than the icon, so the
+    // measure is the runs', not the band's (a KeepKey's backup words).
     let stacked = ranges.iter().any(|&(a, b, n)| {
+        let runs = bands(bm, a, b, top, bottom);
+        let tallest = runs.iter().map(|(t, e)| e - t).max().unwrap_or(0);
         (n > 1 || b - a >= h)
-            && bands(bm, a, b, top, bottom)
+            && runs
                 .iter()
-                .filter(|(t, e)| e - t > 2 && (e - t) * 5 >= h)
+                .filter(|(t, e)| e - t > 2 && (e - t) * 5 >= tallest)
                 .count()
                 > 1
     });
@@ -1777,6 +1781,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn short_lines_beside_a_tall_box_are_lines_of_their_own() {
+        // A KeepKey backup page: three short lines of words at the left, a
+        // solid box as tall as all three at the right (the QR side). Each
+        // line is under a fifth of the band, yet each is a line.
+        let (w, h) = (80, 34);
+        let mut px = render(w, h, &[(1, 2, "HI OK"), (1, 14, "OK"), (1, 26, "HIK")]);
+        for y in 0..34 {
+            for x in 50..78 {
+                let i = (y * w + x) * 4;
+                px[i..i + 3].copy_from_slice(&[255, 255, 255]);
+            }
+        }
+        let read = toy_font().read(&Bitmap::from_rgba(w, h, &px));
+        assert_eq!(read[1..4], ["HI OK", "OK", "HIK"], "{read:?}");
+    }
+
+    #[test]
     fn i_dots_over_lower_case_are_one_line() {
         // "mimic" in a large face: x-height letters only, two `i` dots a
         // band of their own seven rows above them; and a rule across the
@@ -1812,7 +1833,7 @@ pub(crate) mod tests {
         // A large `d` (as tall as the band, solid, wide) between x-height
         // letters, one of them an `i` whose dot is a band of its own: one
         // line of six glyphs, not an icon beside two lines ("wisdom").
-        let (w, h) = (60, 22);
+        let (w, h) = (60, 32);
         let mut px = render(w, h, &[]);
         let mut ink = |x0: usize, y0: usize, x1: usize, y1: usize| {
             for y in y0..y1 {
@@ -1822,13 +1843,13 @@ pub(crate) mod tests {
                 }
             }
         };
-        ink(1, 8, 7, 21); // w
+        ink(1, 8, 7, 31); // w
         ink(9, 1, 11, 4); // the i's dot
-        ink(9, 8, 11, 21); // the i
-        ink(13, 8, 19, 21); // s
-        ink(21, 1, 33, 21); // d
-        ink(35, 8, 41, 21); // o
-        ink(43, 8, 51, 21); // m
+        ink(9, 8, 11, 31); // the i
+        ink(13, 8, 19, 31); // s
+        ink(21, 1, 33, 31); // d
+        ink(35, 8, 41, 31); // o
+        ink(43, 8, 51, 31); // m
         let lines = segment(&Bitmap::from_rgba(w, h, &px));
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].glyphs.len(), 6);
