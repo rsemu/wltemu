@@ -381,7 +381,35 @@ fn bands(bm: &Bitmap, x0: usize, x1: usize, y0: usize, y1: usize) -> Vec<(usize,
         }
         merged.push(r);
     }
-    merged
+    // Dots over a line of lower case with no tall letter (the Safe 7's
+    // backup word "mimic": two `i` dots five rows tall, seven blank rows
+    // above the letters): a run under a fifth of the next one's height,
+    // closer to it than a third of that height, whose every inked column
+    // is within two of one the next run inks, belongs to it. A rule across
+    // the line's gaps does not.
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < merged.len() {
+        let r = merged[i];
+        if let Some(&n) = merged.get(i + 1) {
+            let (h, nh, gap) = (r.1 - r.0, n.1 - n.0, n.0 - r.1);
+            let near = |x: usize| {
+                (x.saturating_sub(2)..(x + 3).min(x1))
+                    .any(|c| c >= x0 && bm.col_has_ink(c, n.0, n.1))
+            };
+            if h * 5 <= nh
+                && gap * 3 <= nh
+                && (x0..x1).all(|x| !bm.col_has_ink(x, r.0, r.1) || near(x))
+            {
+                out.push((r.0, n.1));
+                i += 2;
+                continue;
+            }
+        }
+        out.push(r);
+        i += 1;
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1746,6 +1774,37 @@ pub(crate) mod tests {
             read[3].starts_with("OK") && read[3].ends_with("HI"),
             "{read:?}"
         );
+    }
+
+    #[test]
+    fn i_dots_over_lower_case_are_one_line() {
+        // "mimic" in a large face: x-height letters only, two `i` dots a
+        // band of their own seven rows above them; and a rule across the
+        // gaps above another line, which stays a line of its own.
+        let (w, h) = (60, 60);
+        let mut px = render(w, h, &[]);
+        let mut ink = |x0: usize, y0: usize, x1: usize, y1: usize| {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = (y * w + x) * 4;
+                    px[i..i + 3].copy_from_slice(&[255, 255, 255]);
+                }
+            }
+        };
+        ink(1, 10, 9, 30); // m
+        ink(11, 1, 15, 4); // the i's dot
+        ink(12, 10, 14, 30); // the i
+        ink(17, 10, 25, 30); // m
+        ink(26, 1, 30, 4); // the i's dot
+        ink(27, 10, 29, 30); // the i
+        ink(31, 10, 37, 30); // c
+        ink(1, 34, 50, 36); // a rule
+        ink(1, 40, 9, 59); // two letters under it
+        ink(30, 40, 37, 59);
+        let lines = segment(&Bitmap::from_rgba(w, h, &px));
+        assert_eq!(lines.len(), 3, "the dots' line, the rule, the letters");
+        assert_eq!(lines[0].glyphs.len(), 5);
+        assert_eq!((lines[0].top, lines[0].glyphs[1].y), (1, 1));
     }
 
     #[test]
