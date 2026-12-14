@@ -323,10 +323,19 @@ pub enum Command {
     /// (`drive::trezor::update`); `trezor expect Success` then waits for the
     /// bootloader's verdict.
     TrezorUpload(String),
-    /// `trezor start thp`: a native host session speaking the Trezor Host
-    /// Protocol (the Safe 7): a channel and the Noise handshake by itself,
-    /// then messages encrypted (`drive::trezor::thp`).
-    TrezorStartThp,
+    /// `trezor start thp [unlock]`: a native host session speaking the
+    /// Trezor Host Protocol (the Safe 7): a channel and the Noise handshake
+    /// by itself, then messages encrypted (`drive::trezor::thp`). Again on
+    /// a session that speaks it already: a new connection (a new channel),
+    /// presenting the pairing credential the last `ThpCredentialResponse`
+    /// gave. `unlock`: the handshake asks a locked device to unlock (its
+    /// PIN) instead of failing "device locked".
+    TrezorStartThp(bool),
+    /// `trezor drop host-ack|device-ack <n>`: lose the next N ACKs the host
+    /// sends (the device then sends its message again) or the device sends
+    /// (the host sends its own again); each retransmission it causes
+    /// arrives as `ThpRetransmission by=device|host`.
+    TrezorDrop(bool, u32),
     /// `trezor code <digits>`: THP code-entry pairing: answer the device's
     /// CPace key with the six-digit code read off its screen.
     TrezorCode(String),
@@ -2857,7 +2866,8 @@ fn step(
         | Command::TrezorCipher(_)
         | Command::TrezorWords(_)
         | Command::TrezorUpload(_)
-        | Command::TrezorStartThp
+        | Command::TrezorStartThp(_)
+        | Command::TrezorDrop(..)
         | Command::TrezorCode(_)
         | Command::TrezorSession(_)
         | Command::TrezorSignTx(_) => trezor_step(d, cmd, st, host),
@@ -3305,10 +3315,19 @@ fn base64(data: &[u8]) -> String {
 
 /// Parse a `trezor` step.
 fn trezor_command(w: &[String]) -> Result<Command, String> {
-    let usage = "trezor start [thp]|send MSG [f=v ...]|expect MSG [f=v ...] [within T]|passphrase TEXT|autoack on|off|matrix MNEMONIC|cipher MNEMONIC|words MNEMONIC|upload FILE|code DIGITS|session N";
+    let usage = "trezor start [thp [unlock]]|drop host-ack|device-ack N|send MSG [f=v ...]|expect MSG [f=v ...] [within T]|passphrase TEXT|autoack on|off|matrix MNEMONIC|cipher MNEMONIC|words MNEMONIC|upload FILE|code DIGITS|session N";
     Ok(match w.get(1).map(String::as_str) {
         Some("start") if w.len() == 2 => Command::TrezorStart,
-        Some("start") if w.len() == 3 && w[2] == "thp" => Command::TrezorStartThp,
+        Some("start") if w.len() == 3 && w[2] == "thp" => Command::TrezorStartThp(false),
+        Some("start") if w.len() == 4 && w[2] == "thp" && w[3] == "unlock" => {
+            Command::TrezorStartThp(true)
+        }
+        Some("drop") if w.len() == 4 && (w[2] == "host-ack" || w[2] == "device-ack") => {
+            Command::TrezorDrop(
+                w[2] == "host-ack",
+                w[3].parse().map_err(|_| usage.to_string())?,
+            )
+        }
         Some("code") if w.len() == 3 => Command::TrezorCode(w[2].clone()),
         Some("session") if w.len() == 3 => {
             Command::TrezorSession(w[2].parse().map_err(|_| usage.to_string())?)
@@ -4000,15 +4019,21 @@ fn trezor_step(
             Ok(())
         }
         #[cfg(feature = "trezor")]
-        Command::TrezorStartThp => {
+        Command::TrezorStartThp(unlock) => {
             if d.attachment_mut::<Session>().is_none() {
                 let schema = runstate::session_schema(d);
                 d.attach(alloc::boxed::Box::new(Session::new(schema)));
             }
             let s = d.attachment_mut::<Session>().ok_or_else(no_session)?;
-            s.start_thp(b"wltemu");
+            s.start_thp(b"wltemu", *unlock);
             Ok(())
         }
+        #[cfg(feature = "trezor")]
+        Command::TrezorDrop(host, n) => d
+            .attachment_mut::<Session>()
+            .ok_or_else(no_session)?
+            .thp_drop_acks(*host, *n)
+            .map_err(proto_err),
         #[cfg(feature = "trezor")]
         Command::TrezorCode(code) => {
             let code = st.expand(code);
@@ -4018,9 +4043,9 @@ fn trezor_step(
                 .map_err(proto_err)
         }
         #[cfg(not(feature = "trezor"))]
-        Command::TrezorStartThp | Command::TrezorCode(_) => Err(DriveError::Unsupported(
-            "trezor THP steps: built without the `trezor` feature".into(),
-        )),
+        Command::TrezorStartThp(_) | Command::TrezorDrop(..) | Command::TrezorCode(_) => Err(
+            DriveError::Unsupported("trezor THP steps: built without the `trezor` feature".into()),
+        ),
         Command::TrezorSession(n) => {
             d.attachment_mut::<Session>()
                 .ok_or_else(no_session)?

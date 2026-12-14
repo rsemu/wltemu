@@ -177,6 +177,22 @@ pub struct Session {
     /// and the device's CPace key, as they come.
     #[cfg(feature = "trezor")]
     thp_pairing: ThpPairing,
+    /// The pairing credential the device gave (`ThpCredentialResponse`)
+    /// and its static key: presented again at the next connection.
+    #[cfg(feature = "trezor")]
+    thp_credential: Option<ThpCredential>,
+    /// Retransmissions a `trezor drop` step caused and the inbox is still
+    /// owed (each arrives as `ThpRetransmission`).
+    #[cfg(feature = "trezor")]
+    thp_resends_owed: u32,
+}
+
+/// A pairing credential, as `ThpCredentialResponse` gives it.
+#[cfg(feature = "trezor")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ThpCredential {
+    credential: Vec<u8>,
+    trezor_static: [u8; 32],
 }
 
 /// What a code-entry pairing has exchanged so far.
@@ -213,20 +229,66 @@ impl Session {
             thp_next_sid: 0,
             #[cfg(feature = "trezor")]
             thp_pairing: ThpPairing::default(),
+            #[cfg(feature = "trezor")]
+            thp_credential: None,
+            #[cfg(feature = "trezor")]
+            thp_resends_owed: 0,
         }
     }
 
     /// Speak THP from now on: allocate a channel and do the handshake (by
     /// itself, at the next pumps); messages queued wait for the channel.
     /// `seed` makes the host's randomness (keys, nonces, challenge).
+    ///
+    /// On a session that speaks THP already this is a new connection, as a
+    /// host application makes when it starts again or the cable was
+    /// replugged: a new channel, the same host key, its randomness going
+    /// on, and the pairing credential the device gave last presented in the
+    /// handshake (the device then answers "paired", and pairing is skipped).
+    /// The session id goes back to 0 (seedless).
+    ///
+    /// `unlock`: the handshake's "try to unlock" bit; a locked device then
+    /// asks for its PIN instead of answering "device locked".
     #[cfg(feature = "trezor")]
-    pub fn start_thp(&mut self, seed: &[u8]) {
-        let mut l = thp::Link::new(seed);
+    pub fn start_thp(&mut self, seed: &[u8], unlock: bool) {
+        let mut l = match &self.thp {
+            Some(prev) => thp::Link::reconnect(prev),
+            None => {
+                self.thp_next_sid = 0;
+                thp::Link::new(seed)
+            }
+        };
+        l.unlock = unlock;
+        l.credential = self.thp_credential.as_ref().map(|c| c.credential.clone());
         l.start();
         self.thp = Some(l);
         self.thp_sid = 0;
-        self.thp_next_sid = 0;
         self.thp_pairing = ThpPairing::default();
+        self.thp_resends_owed = 0;
+    }
+
+    /// Whether the session speaks THP, and whether it holds a pairing
+    /// credential for the next connection.
+    pub fn thp_status(&self) -> (bool, bool) {
+        #[cfg(feature = "trezor")]
+        return (self.thp.is_some(), self.thp_credential.is_some());
+        #[cfg(not(feature = "trezor"))]
+        (false, false)
+    }
+
+    /// Lose the next `n` ACKs the host sends (`host`) or the device sends:
+    /// the other side then sends its message again, which the inbox gets
+    /// as `ThpRetransmission`.
+    #[cfg(feature = "trezor")]
+    pub fn thp_drop_acks(&mut self, host: bool, n: u32) -> Result<(), String> {
+        let link = self.thp.as_mut().ok_or("not speaking THP")?;
+        if host {
+            link.drop_host_acks += n;
+        } else {
+            link.ignore_device_acks += n;
+        }
+        self.thp_resends_owed += n;
+        Ok(())
     }
 
     /// Code-entry pairing: answer the device's CPace key with the code the
@@ -513,7 +575,8 @@ impl Session {
         #[cfg(feature = "trezor")]
         if let Some(b) = self.thp.as_ref().and_then(thp::Link::save) {
             let p = &self.thp_pairing;
-            let mut out = alloc::vec![1, self.thp_sid, self.thp_next_sid];
+            // Version 2 added the credential and the owed retransmissions.
+            let mut out = alloc::vec![2, self.thp_sid, self.thp_next_sid];
             for v in [&p.commitment, &p.challenge] {
                 let v = v.as_deref().unwrap_or(&[]);
                 out.push(v.len() as u8);
@@ -523,6 +586,12 @@ impl Session {
             let c = p.code.as_deref().unwrap_or("");
             out.push(c.len() as u8);
             out.extend_from_slice(c.as_bytes());
+            let cred = self.thp_credential.as_ref();
+            let v = cred.map_or(&[][..], |c| &c.credential[..]);
+            out.extend_from_slice(&(v.len() as u16).to_le_bytes());
+            out.extend_from_slice(v);
+            out.extend_from_slice(&cred.map_or([0; 32], |c| c.trezor_static));
+            out.extend_from_slice(&self.thp_resends_owed.to_le_bytes());
             out.extend_from_slice(&b);
             return out;
         }
@@ -551,7 +620,24 @@ impl Session {
             let cp: [u8; 32] = field(32)?.try_into().map_err(|_| bad())?;
             let n = usize::from(field(1)?[0]);
             let code = String::from_utf8(field(n)?).map_err(|_| bad())?;
+            let (mut credential, mut owed) = (None, 0);
+            if b[0] >= 2 {
+                let l = field(2)?;
+                let n = usize::from(u16::from_le_bytes([l[0], l[1]]));
+                let c = field(n)?;
+                let key: [u8; 32] = field(32)?.try_into().map_err(|_| bad())?;
+                if !c.is_empty() {
+                    credential = Some(ThpCredential {
+                        credential: c,
+                        trezor_static: key,
+                    });
+                }
+                let o = field(4)?;
+                owed = u32::from_le_bytes([o[0], o[1], o[2], o[3]]);
+            }
             let link = thp::Link::load(&b[at..]).ok_or_else(bad)?;
+            self.thp_credential = credential;
+            self.thp_resends_owed = owed;
             self.thp = Some(link);
             self.thp_sid = sid;
             self.thp_next_sid = next;
@@ -605,6 +691,17 @@ impl Session {
             _ => None,
         };
         match name {
+            "ThpCredentialResponse" => {
+                let key = bytes(&fields, "trezor_static_public_key")
+                    .and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok());
+                if let (Some(credential), Some(trezor_static)) = (bytes(&fields, "credential"), key)
+                {
+                    self.thp_credential = Some(ThpCredential {
+                        credential,
+                        trezor_static,
+                    });
+                }
+            }
             "ThpCodeEntryCommitment" => {
                 self.thp_pairing.commitment = bytes(&fields, "commitment");
                 self.thp_pairing.challenge = Some(link.random().to_vec());
@@ -670,10 +767,41 @@ impl Session {
                     self.history.push(l);
                 }
                 thp::Event::Handshake(state) => {
-                    let f = alloc::vec![("state".to_string(), Value::Int(i64::from(state)))];
-                    let l = pseudo("ThpHandshakeCompletion", f, true, self.now_ns);
+                    // 0 unpaired, 1 paired, 2 paired with autoconnect;
+                    // with a credential, whether the device's static key
+                    // is the one it was issued with.
+                    let mut f = alloc::vec![("state".to_string(), Value::Int(i64::from(state)))];
+                    if let (Some(c), Some(link)) = (&self.thp_credential, &self.thp) {
+                        let ok = thp::device_static_matches(
+                            &c.trezor_static,
+                            &link.device_ephemeral,
+                            &link.device_masked_static,
+                        );
+                        f.push(("credential".to_string(), Value::Bool(true)));
+                        f.push(("trezor_static".to_string(), Value::Bool(ok)));
+                    }
+                    let l = pseudo("ThpHandshakeCompletion", f, false, self.now_ns);
+                    self.log.push(l.line());
+                    self.history.push(l.clone());
+                    self.inbox.push_back(l);
+                }
+                thp::Event::Busy(n) => {
+                    let f = alloc::vec![("tries".to_string(), Value::Int(i64::from(n)))];
+                    let l = pseudo("ThpTransportBusy", f, true, self.now_ns);
                     self.log.push(l.line());
                     self.history.push(l);
+                }
+                thp::Event::Resent { by_device } => {
+                    let by = if by_device { "device" } else { "host" };
+                    let f = alloc::vec![("by".to_string(), Value::Str(by.into()))];
+                    let owed = self.thp_resends_owed > 0;
+                    let l = pseudo("ThpRetransmission", f, !owed, self.now_ns);
+                    self.log.push(l.line());
+                    self.history.push(l.clone());
+                    if owed {
+                        self.thp_resends_owed -= 1;
+                        self.inbox.push_back(l);
+                    }
                 }
                 thp::Event::Error(code) => {
                     let f = alloc::vec![("code".to_string(), Value::Int(i64::from(code)))];

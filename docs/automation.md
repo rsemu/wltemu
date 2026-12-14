@@ -662,7 +662,7 @@ png     after-pin.png
 | `include <file>` | another scenario's lines here (relative to the top scenario's directory); its header applies where this one has none |
 | `fail <message>` | stop here |
 | `trezor start` | a native Trezor host session on the device's USB (below) |
-| `trezor start thp`, `trezor code <digits>`, `trezor session <n>` | the same session speaking the Trezor Host Protocol (the Safe 7): a channel and the handshake by itself; `trezor code` answers code-entry pairing with the code read off the screen; `trezor session` picks the session messages go on (below) |
+| `trezor start thp [unlock]`, `trezor code <digits>`, `trezor session <n>`, `trezor drop host-ack\|device-ack <n>` | the same session speaking the Trezor Host Protocol (the Safe 7): a channel and the handshake by itself (again: a new connection with the pairing credential; `unlock`: a locked device asks for its PIN); `trezor code` answers code-entry pairing with the code read off the screen; `trezor session` picks the session messages go on; `trezor drop` loses ACKs to make either side send again (below) |
 | `trezor send <Message> [name=value ...]` | queue a message; `trezor send "#ID" [hex:PAYLOAD]` sends one the schema lacks by wire id (quoted: `#` starts a comment), as older releases use (Model T before 2.3 waits for `#78` after its `#77`); a message from the device the schema lacks is named `#ID`, with its bytes as `raw` |
 | `trezor expect <Message> [name=value ...] [within <time>]` | the next message from the device is that one, with those field values (default limit 60 s) |
 | `trezor passphrase <text>`, `trezor autoack on\|off` | how the session answers `PassphraseRequest` and `ButtonRequest` by itself |
@@ -846,8 +846,9 @@ capture ADDR trezor address
 
 **THP** (`trezor start thp`, the Safe 7; `wltemu::drive::trezor::thp`,
 docs/wallets/trezor.md *Safe 7: THP*): the session allocates a channel and
-completes the Noise handshake by itself (logged as `ThpChannelAllocation`
-and `ThpHandshakeCompletion`, `(auto)`), then sends what is queued
+completes the Noise handshake by itself (`ThpChannelAllocation` logged;
+`ThpHandshakeCompletion state=N` reaches the inbox: 0 not paired, 1
+paired, 2 paired with autoconnect), then sends what is queued
 encrypted, one message at a time, each acknowledged before the next; it
 acknowledges each of the device's. Pairing is ordinary `trezor send` /
 `trezor expect` of the `Thp*` messages, with the host's crypto done by the
@@ -858,7 +859,18 @@ ignored: `capture CODE region ...` reads "267 051") sends the CPace answer;
 commitment and gives that code. Messages go on session 0 (seedless) until
 `ThpCreateNewSession`, which moves to the next session id by itself;
 `trezor session <n>` picks one. A transport error from the device arrives
-as `ThpTransportError code=N`. The host's keys and nonces come from a fixed
+as `ThpTransportError code=N`, but "transport busy" (1), which the session
+answers by sending the message again a second later (`ThpTransportBusy`,
+logged). `trezor start thp` again is a new connection: a new channel,
+presenting the pairing credential the last `ThpCredentialResponse` gave,
+so pairing is skipped; `ThpHandshakeCompletion` then has `credential=true`
+and `trezor_static=true` when the device's (masked) static key is the one
+that credential came with (`reconnect.wlt`). `trezor start thp unlock`
+sets the handshake's "try to unlock": a locked device asks for its PIN
+instead of answering `ThpTransportError code=5` (`unlock.wlt`). `trezor
+drop host-ack|device-ack N` loses ACKs on purpose; each retransmission
+that causes arrives as `ThpRetransmission by=device|host`
+(`retransmit.wlt`). The host's keys and nonces come from a fixed
 seed (a run is deterministic), and an idle THP channel is kept in a run
 state. `scenarios/trezor-t3w1/pair.inc` is the whole pairing.
 

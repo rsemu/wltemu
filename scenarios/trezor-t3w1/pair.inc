@@ -10,6 +10,7 @@
 # the channel takes every message from here on, on session 0 (seedless)
 # until `ThpCreateNewSession` opens one.
 trezor  start thp
+trezor  expect ThpHandshakeCompletion state=0 within 20s   # not paired
 trezor  send   ThpPairingRequest host_name=wltemu app_name=wltemu
 wait    screen ~ "pair with" within 20s
 settle  500ms               within 10s

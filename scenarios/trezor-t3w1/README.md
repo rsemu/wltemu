@@ -26,9 +26,11 @@ The wire-protocol scenarios speak the Trezor Host Protocol (THP), the only proto
 | `passphrase.wlt` | Passphrase protection turned on (`ApplySettings`, confirmed on the device), then a session with the passphrase "TREZOR" (`ThpCreateNewSession passphrase=TREZOR`): its address checked against BIP-39 with that passphrase. |
 | `sign-message.wlt` | `SignMessage` confirmed on the device; the signature verified. |
 | `sign-btc.wlt` | A transaction signed: the recipient, the amount and the total confirmed on the device, the signed transaction checked. |
+| `reconnect.wlt` | Connecting again with the pairing credential: a new channel in the same boot ("paired, autoconnect", no question; the device answers "transport busy" once and the host sends again); after a replug ("paired", "Allow wltemu on wltemu to connect with this Trezor?" confirmed) an autoconnect credential asked for and confirmed; after another replug, connected with no question. The device's static key checked against the credential's each time. |
+| `retransmit.wlt` | THP's retransmissions: the host's ACK lost (the device sends Features again; taken once), the device's ACK lost (the host sends GetFeatures again; the device drops the copy), and the channel carries on. |
 
 ```sh
-wltemu matrix --model trezor-t3w1 --versions all --jobs 3 --scenario first-screen.wlt,suspend.wlt,pair.wlt,onboarding.wlt,restore.wlt,passphrase.wlt,sign-message.wlt,sign-btc.wlt
+wltemu matrix --model trezor-t3w1 --versions all --jobs 3 --scenario first-screen.wlt,suspend.wlt,pair.wlt,onboarding.wlt,restore.wlt,passphrase.wlt,sign-message.wlt,sign-btc.wlt,reconnect.wlt,retransmit.wlt
 ```
 
 The font `trezor-t3w1.glyphs` is learned from these screens and kept in the local glyph repository (`~/.local/share/wltemu/glyphs/`). It is never published: it is a render of the vendor's fonts.

@@ -3165,6 +3165,60 @@ offers code entry only: `pairing_methods: [2]`):
    (the device's static key and a credential for the next connection),
    `ThpEndRequest` → `ThpEndResponse`: the channel takes every message.
 
+**Connecting again** (round 12; image: `apps/thp/credential_manager.py`,
+`received_message_handler.py` `_handle_state_handshake`, `apps/thp/pairing.py`
+`handle_credential_phase` and `_handle_credential_request`,
+`trezor/wire/thp/channel.py` `is_channel_to_replace`, `trezor/wire/thp/ui.py`;
+confirmed on 2.9.3 and 2.13.1 by `reconnect.wlt`):
+
+- The credential is opaque to the host: the encoded `ThpPairingCredential`
+  `{cred_metadata 1: ThpCredentialMetadata {host_name 1, autoconnect 2,
+  app_name 3}, mac 2}`, the MAC an HMAC-SHA-256 of the encoded
+  `ThpAuthenticatedCredentialData {host_static_public_key, cred_metadata}`
+  under a key the device derives from its device secret (SLIP-21 path
+  `"TREZOR"`, `"THP credential authentication key"`, a counter it keeps in
+  storage and raises to invalidate them all). It outlives a power cycle.
+  The host keeps it with the device's static key from the same
+  `ThpCredentialResponse`.
+- At the next connection the host presents it as
+  `host_pairing_credential` in the completion request's noise payload,
+  with the same static key. The device answers 1 (paired) when it checks,
+  or 2 (paired, autoconnect) when it also still holds an open channel
+  for that host key (a host application started again, same boot); the
+  channel then skips pairing (state TC1): only `ThpCredentialRequest` and
+  `ThpEndRequest` are taken. An invalid credential is ignored (0, pairing
+  as usual).
+- The first of those messages brings up "Connection dialog / Allow <app>
+  on <host> to connect with this Trezor?" (Confirm), unless the
+  credential carries autoconnect or the state was 2.
+- `ThpCredentialRequest autoconnect=true` is refused during the first
+  pairing ("Cannot ask for autoconnect credential after pairing"); on a
+  connection made with a valid credential it asks "Autoconnect credential
+  / Allow <app> on <host> to connect automatically to this Trezor?"
+  (Confirm) and issues one with `autoconnect` set; with it, a later
+  connection goes through without a question.
+- The device's static key travels masked; a host that has it checks the
+  mask (`X25519(SHA-256(s ‖ e), s)` with the device's ephemeral key `e`)
+  and so knows it is talking to the device that issued the credential.
+  wltemu does, and reports it as `trezor_static=true`.
+
+**Busy and retransmission** (image: `interface_context.py` `handle_packet`,
+`channel.py` `_get_reassembled_message` and `write_encrypted_payload`,
+`trezor/wire/__init__.py`'s buffer provider): the device holds one pair of
+message buffers, so it serves one channel at a time. A packet for another
+allocated channel is answered with error 1, "transport busy", and the
+channel being served gives way when its last write is over a second old.
+So a host that connects again in the same boot may see its first message
+answered "busy" (2.13.1 answers the first transport message so; 2.9.3
+took it at once) and sends it again: wltemu waits a second and does, up to 20 times
+(`ThpTransportBusy` in the log). A lost ACK makes the device send its
+message again (up to 50 times, the delay growing); the host acknowledges
+the copy again and drops it. A host message whose ACK did not come goes
+again after a second, and the device acknowledges and drops the copy.
+`trezor drop host-ack|device-ack N` loses ACKs on purpose; the unit tests
+in `thp.rs` run each path against a model of the device's side, and
+`retransmit.wlt` against the firmware.
+
 The host's randomness (keys, nonces, challenge) and its static key come
 from a fixed seed, so runs are deterministic; the device's code still
 differs per release and seed (its RNG), and is read off the screen as a

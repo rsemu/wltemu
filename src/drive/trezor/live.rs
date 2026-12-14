@@ -304,7 +304,7 @@ pub fn logged_json(out: &mut String, index: usize, l: &Logged) {
     out.push('}');
 }
 
-/// `{"session":true,"autoAck":b,"passphrase":s|null,"next":n,"entries":[...]}`:
+/// `{"session":true,"autoAck":b,"passphrase":s|null,"thp":b,"credential":b,"next":n,"entries":[...]}`:
 /// the history from entry `from` on.
 pub fn history_json(s: &Session, from: usize) -> String {
     let mut o = format!(
@@ -315,7 +315,11 @@ pub fn history_json(s: &Session, from: usize) -> String {
         Some(p) => json::string(&mut o, p),
         None => o.push_str("null"),
     }
-    o.push_str(&format!(",\"next\":{},\"entries\":[", s.history.len()));
+    let (thp, credential) = s.thp_status();
+    o.push_str(&format!(
+        ",\"thp\":{thp},\"credential\":{credential},\"next\":{},\"entries\":[",
+        s.history.len()
+    ));
     for (i, l) in s.history.iter().enumerate().skip(from) {
         if i > from {
             o.push(',');
@@ -330,9 +334,13 @@ pub fn history_json(s: &Session, from: usize) -> String {
 /// while no wallet runs). `call` is one of:
 ///
 /// - `schema`: [`schema_json`] of the Trezor schema (needs no wallet).
-/// - `start {autoAck?, passphrase?}`: attach a [`Session`] (or change the
-///   running one's settings); `passphrase: null` stops answering
-///   `PassphraseRequest`. Answers as `history` from its end.
+/// - `start {autoAck?, passphrase?, thp?, unlock?, reconnect?}`: attach a
+///   [`Session`] (or change the running one's settings); `passphrase: null`
+///   stops answering `PassphraseRequest`. `thp`: speak THP (a channel and
+///   the handshake by itself), `unlock` setting the handshake's "try to
+///   unlock"; `reconnect` with `thp`: a new connection presenting the
+///   pairing credential. Answers as `history` from its end.
+/// - `code {code}`: THP code-entry pairing, the code read off the screen.
 /// - `stop`: detach it; `null`.
 /// - `send {name, fields?}`: queue a message; `{"index": n}`, its place in
 ///   the history.
@@ -383,10 +391,14 @@ pub fn call(d: Option<&mut Driver>, call: &str, args: &Json) -> Result<String, S
             }
             // `"thp": true`: speak THP (the Safe 7), a channel and the
             // handshake by itself; pairing is then `send` of the `Thp*`
-            // messages and `code`.
-            if args.get("thp").truthy() && s.history.is_empty() {
+            // messages and `code`. `"reconnect": true` makes a new
+            // connection on a session that speaks it (the credential the
+            // device gave presented); `"unlock": true` asks a locked device
+            // for its PIN during the handshake.
+            if args.get("thp").truthy() && (s.history.is_empty() || args.get("reconnect").truthy())
+            {
                 #[cfg(feature = "trezor")]
-                s.start_thp(b"wltemu");
+                s.start_thp(b"wltemu", args.get("unlock").truthy());
                 #[cfg(not(feature = "trezor"))]
                 return Err(String::from("thp: built without the `trezor` feature"));
             }

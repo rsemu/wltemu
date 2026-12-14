@@ -917,6 +917,17 @@ pub enum Event {
     /// A transport error from the device (1 busy, 2 unallocated channel,
     /// 3 decryption failed, 5 device locked).
     Error(u8),
+    /// The device answered "transport busy" (it is serving another
+    /// channel): the message goes again after [`RESEND_NS`]; the count of
+    /// busy answers so far.
+    Busy(u32),
+    /// A message went twice: `by_device`, the device sent again one the
+    /// host had already taken (its ACK was lost), acknowledged again and
+    /// dropped; otherwise the host sent its own again (no ACK in time).
+    Resent {
+        /// Who sent it again.
+        by_device: bool,
+    },
     /// A line for the log.
     Note(String),
 }
@@ -951,12 +962,44 @@ pub struct Link {
     now_ns: u64,
     /// Ask the device to unlock itself during the handshake.
     pub unlock: bool,
-    /// The noise payload of the completion request (a pairing credential).
+    /// The pairing credential the completion request presents (a
+    /// `ThpCredentialResponse`'s `credential`, from an earlier pairing).
     pub credential: Option<Vec<u8>>,
+    /// The device's ephemeral key and its static key as it travelled
+    /// (masked), once the handshake has them: [`device_static_matches`].
+    pub device_ephemeral: [u8; 32],
+    /// See [`Link::device_ephemeral`].
+    pub device_masked_static: [u8; 32],
+    /// "Transport busy" answers to the message in flight.
+    busy: u32,
+    /// Test knob: the host leaves out its next N ACKs, as if they were
+    /// lost on the way; the device then sends its message again.
+    pub drop_host_acks: u32,
+    /// Test knob: the host takes no notice of the device's next N ACKs,
+    /// as if they were lost; it then sends its message again.
+    pub ignore_device_acks: u32,
+    events: Vec<Event>,
 }
 
-/// How long the host waits for an ACK before it sends a message again.
-const RESEND_NS: u64 = 1_000_000_000;
+/// How long the host waits for an ACK before it sends a message again, and
+/// how long after a "transport busy" it tries again.
+pub const RESEND_NS: u64 = 1_000_000_000;
+
+/// How many "transport busy" answers the host takes before it gives up.
+const BUSY_TRIES: u32 = 20;
+
+/// Whether `masked`, the static key a device sent in a handshake whose
+/// ephemeral key was `ephemeral`, is `static_public` masked (the image's
+/// `handle_th1_crypto`: `X25519(SHA-256(s ‖ e), s)`): a host that knows the
+/// device's static key (from `ThpCredentialResponse`) recognises it.
+pub fn device_static_matches(
+    static_public: &[u8; 32],
+    ephemeral: &[u8; 32],
+    masked: &[u8; 32],
+) -> bool {
+    let mask = sha256(&[static_public, ephemeral]);
+    x25519(&mask, static_public) == *masked
+}
 
 impl Link {
     /// A link whose randomness (keys, nonces, challenges) comes from
@@ -985,7 +1028,38 @@ impl Link {
             now_ns: 0,
             unlock: false,
             credential: None,
+            device_ephemeral: [0; 32],
+            device_masked_static: [0; 32],
+            busy: 0,
+            drop_host_acks: 0,
+            ignore_device_acks: 0,
+            events: Vec::new(),
         }
+    }
+
+    /// A link for a new connection that goes on from `prev`'s randomness
+    /// (so its keys and nonces are new) with `prev`'s static key.
+    pub fn reconnect(prev: &Link) -> Link {
+        let mut l = prev.clone();
+        let fresh = Link::new(&[]);
+        l.state = fresh.state;
+        l.cid = 0;
+        l.properties.clear();
+        l.rx = Reassembly::default();
+        l.tx.clear();
+        l.hs = None;
+        l.keys = None;
+        l.send_nonce = fresh.send_nonce;
+        l.recv_nonce = fresh.recv_nonce;
+        l.send_seq = 0;
+        l.recv_seq = 0;
+        l.unacked = None;
+        l.alloc_nonce = [0; 8];
+        l.device_ephemeral = [0; 32];
+        l.device_masked_static = [0; 32];
+        l.busy = 0;
+        l.events.clear();
+        l
     }
 
     /// 32 bytes of the host's (deterministic) randomness.
@@ -1058,10 +1132,21 @@ impl Link {
             *at = self.now_ns;
             let p = p.clone();
             self.tx.extend_from_slice(&p);
+            // After a busy answer this is the planned try, not a loss.
+            if self.busy == 0 {
+                self.events.push(Event::Resent { by_device: false });
+            }
         }
     }
 
     fn ack(&mut self, seq: u8) {
+        if self.drop_host_acks > 0 {
+            self.drop_host_acks -= 1;
+            self.events.push(Event::Note(format!(
+                "thp: the host's ACK (bit {seq}) left out, as if lost"
+            )));
+            return;
+        }
         let c = ctrl::ACK | if seq == 1 { ctrl::ACK_BIT } else { 0 };
         let p = packets(c, self.cid, &[]);
         self.tx.extend_from_slice(&p);
@@ -1069,7 +1154,7 @@ impl Link {
 
     /// Feed bytes from the device; what happened.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<Event> {
-        let mut ev = Vec::new();
+        let mut ev = core::mem::take(&mut self.events);
         let bad = self.rx.bad_crc;
         for fr in self.rx.feed(bytes) {
             self.frame(fr, &mut ev);
@@ -1111,6 +1196,19 @@ impl Link {
         let base = fr.ctrl & !(ctrl::SEQ | ctrl::ACK_BIT);
         if base == ctrl::ERROR {
             let code = fr.payload.first().copied().unwrap_or(0);
+            // Busy: the device serves another channel (and gives it up if
+            // that one has been quiet a while); the same message again
+            // later (image: `interface_context.py` `handle_packet`,
+            // `channel.py` `_get_reassembled_message`).
+            if code == 1
+                && self.busy < BUSY_TRIES
+                && let Some((_, at)) = &mut self.unacked
+            {
+                self.busy += 1;
+                *at = self.now_ns;
+                ev.push(Event::Busy(self.busy));
+                return;
+            }
             self.state = State::Failed;
             self.unacked = None;
             ev.push(Event::Error(code));
@@ -1119,8 +1217,22 @@ impl Link {
         if fr.ctrl & !ctrl::ACK_BIT == ctrl::ACK {
             let bit = u8::from(fr.ctrl & ctrl::ACK_BIT != 0);
             if self.unacked.is_some() && bit == self.send_seq {
-                self.unacked = None;
-                self.send_seq ^= 1;
+                if self.ignore_device_acks > 0 {
+                    // As if lost, and the host's timer ran out at once:
+                    // the copy reaches the device before its answer goes.
+                    self.ignore_device_acks -= 1;
+                    ev.push(Event::Note(format!(
+                        "thp: the device's ACK (bit {bit}) not taken, as if lost"
+                    )));
+                    if let Some((p, at)) = &mut self.unacked {
+                        *at = self.now_ns;
+                        let p = p.clone();
+                        self.tx.extend_from_slice(&p);
+                        ev.push(Event::Resent { by_device: false });
+                    }
+                    return;
+                }
+                self.acked();
             }
             return;
         }
@@ -1128,13 +1240,16 @@ impl Link {
         let seq = u8::from(fr.ctrl & ctrl::SEQ != 0);
         self.ack(seq);
         if seq != self.recv_seq {
+            ev.push(Event::Resent { by_device: true });
             return;
         }
         self.recv_seq ^= 1;
-        // A message implies the device has our last one.
-        if fr.ctrl & ctrl::ACK_BIT != 0 && self.unacked.is_some() {
-            self.unacked = None;
-            self.send_seq ^= 1;
+        // A new message implies the device has our last one: it answers
+        // only what it received. 2.13.1 does not acknowledge again a copy
+        // that comes after its answer (`retransmit.wlt`), so without this a
+        // host whose ACK was lost would send for ever.
+        if self.unacked.is_some() {
+            self.acked();
         }
         match (base, self.state) {
             (ctrl::INIT_RES, State::Init) => {
@@ -1160,7 +1275,10 @@ impl Link {
                 let keys = self.keys.as_ref().expect("keys");
                 match open(&keys.recv, 0, &[], &fr.payload) {
                     Some(p) if p.len() == 1 => {
-                        self.hs = None;
+                        if let Some(hs) = self.hs.take() {
+                            self.device_ephemeral = hs.device_ephemeral;
+                            self.device_masked_static = hs.device_masked_static;
+                        }
                         self.state = State::Open;
                         ev.push(Event::Handshake(p[0]));
                     }
@@ -1198,6 +1316,12 @@ impl Link {
         }
     }
 
+    fn acked(&mut self) {
+        self.unacked = None;
+        self.send_seq ^= 1;
+        self.busy = 0;
+    }
+
     /// The link as bytes, for a run state: only an idle, open (or never
     /// started) link can be kept; `None` otherwise.
     pub fn save(&self) -> Option<Vec<u8>> {
@@ -1230,6 +1354,11 @@ impl Link {
         w.extend_from_slice(&self.rng_seed);
         put(&mut w, self.credential.as_deref().unwrap_or(&[]));
         w.push(u8::from(self.credential.is_some()));
+        // Added later: a link saved before these loads without them.
+        w.extend_from_slice(&self.device_ephemeral);
+        w.extend_from_slice(&self.device_masked_static);
+        w.extend_from_slice(&self.drop_host_acks.to_le_bytes());
+        w.extend_from_slice(&self.ignore_device_acks.to_le_bytes());
         Some(w)
     }
 
@@ -1281,6 +1410,12 @@ impl Link {
         let cred = c.take(n)?.to_vec();
         if c.u8()? == 1 {
             l.credential = Some(cred);
+        }
+        if c.1 < b.len() {
+            l.device_ephemeral = c.arr()?;
+            l.device_masked_static = c.arr()?;
+            l.drop_host_acks = c.u32()? as u32;
+            l.ignore_device_acks = c.u32()? as u32;
         }
         (c.1 == b.len()).then_some(l)
     }
@@ -1371,6 +1506,217 @@ mod tests {
         let (rx, tx, p) = dev.th2(&comp);
         assert!(p.is_empty());
         assert_eq!((keys.send, keys.recv, keys.h), (rx, tx, dev.h));
+    }
+
+    /// A device for the link to talk to: allocation, the handshake (the
+    /// image's crypto, [`Device`]), ACKs and sequence bits as the image's
+    /// `alternating_bit_protocol.py` keeps them, and an echo of every
+    /// transport message. Knobs: answer "busy" first, send again.
+    struct Fake {
+        props: Vec<u8>,
+        cid: u16,
+        rx: Reassembly,
+        dev: Option<Device>,
+        keys: Option<([u8; 32], [u8; 32])>,
+        nonce_in: u64,
+        nonce_out: u64,
+        seq_in: u8,
+        seq_out: u8,
+        out: Vec<u8>,
+        last: Vec<u8>,
+        busy_first: u32,
+        duplicates: u32,
+        acks: u32,
+    }
+
+    impl Fake {
+        fn new() -> Fake {
+            Fake {
+                props: b"\x0a\x04T3W1\x18\x02\x20\x01\x28\x02".to_vec(),
+                cid: 0x1234,
+                rx: Reassembly::default(),
+                dev: None,
+                keys: None,
+                nonce_in: 0,
+                nonce_out: 1,
+                seq_in: 0,
+                seq_out: 0,
+                out: Vec::new(),
+                last: Vec::new(),
+                busy_first: 0,
+                duplicates: 0,
+                acks: 0,
+            }
+        }
+
+        fn send(&mut self, c: u8, payload: &[u8]) {
+            let c = c | if self.seq_out == 1 { ctrl::SEQ } else { 0 };
+            self.last = packets(c, self.cid, payload);
+            self.out.extend_from_slice(&self.last.clone());
+            self.seq_out ^= 1;
+        }
+
+        fn feed(&mut self, bytes: &[u8]) {
+            for fr in self.rx.feed(bytes) {
+                if fr.cid == BROADCAST {
+                    let mut p = fr.payload.clone();
+                    p.extend_from_slice(&self.cid.to_be_bytes());
+                    p.extend_from_slice(&self.props);
+                    self.out
+                        .extend_from_slice(&packets(ctrl::ALLOC_RES, BROADCAST, &p));
+                    continue;
+                }
+                if fr.ctrl & !ctrl::ACK_BIT == ctrl::ACK {
+                    self.acks += 1;
+                    continue;
+                }
+                if self.busy_first > 0 {
+                    self.busy_first -= 1;
+                    self.out
+                        .extend_from_slice(&packets(ctrl::ERROR, self.cid, &[1]));
+                    continue;
+                }
+                let seq = u8::from(fr.ctrl & ctrl::SEQ != 0);
+                let a = ctrl::ACK | if seq == 1 { ctrl::ACK_BIT } else { 0 };
+                self.out.extend_from_slice(&packets(a, self.cid, &[]));
+                if seq != self.seq_in {
+                    self.duplicates += 1;
+                    continue;
+                }
+                self.seq_in ^= 1;
+                match fr.ctrl & !(ctrl::SEQ | ctrl::ACK_BIT) {
+                    ctrl::INIT_REQ => {
+                        let he: [u8; 32] = fr.payload[..32].try_into().unwrap();
+                        let (d, res) =
+                            Device::th1(&self.props, &he, &fr.payload[32..], [3; 32], [5; 32]);
+                        self.dev = Some(d);
+                        self.send(ctrl::INIT_RES, &res);
+                    }
+                    ctrl::COMP_REQ => {
+                        let (rx, tx, _) = self.dev.as_mut().unwrap().th2(&fr.payload);
+                        self.keys = Some((rx, tx));
+                        self.send(ctrl::COMP_RES, &seal(&tx, 0, &[], &[0]));
+                    }
+                    ctrl::ENCRYPTED => {
+                        let (rx, tx) = self.keys.unwrap();
+                        let p = open(&rx, self.nonce_in, &[], &fr.payload).unwrap();
+                        self.nonce_in += 1;
+                        let sealed = seal(&tx, self.nonce_out, &[], &p);
+                        self.nonce_out += 1;
+                        self.send(ctrl::ENCRYPTED, &sealed);
+                    }
+                    c => panic!("unexpected ctrl {c:#x}"),
+                }
+            }
+        }
+    }
+
+    /// Run the link and the fake until both are quiet; the link's events.
+    fn exchange(l: &mut Link, f: &mut Fake) -> Vec<Event> {
+        let mut ev = Vec::new();
+        for _ in 0..16 {
+            let tx = l.take_tx();
+            f.feed(&tx);
+            let rx = core::mem::take(&mut f.out);
+            ev.extend(l.feed(&rx));
+            if tx.is_empty() && rx.is_empty() {
+                break;
+            }
+        }
+        ev
+    }
+
+    fn opened() -> (Link, Fake) {
+        let mut l = Link::new(b"t");
+        let mut f = Fake::new();
+        l.start();
+        let ev = exchange(&mut l, &mut f);
+        assert!(ev.contains(&Event::Handshake(0)), "{ev:?}");
+        assert!(l.can_send());
+        (l, f)
+    }
+
+    #[test]
+    fn a_link_opens_and_carries_messages() {
+        let (mut l, mut f) = opened();
+        l.send(0, 55, b"hi");
+        let ev = exchange(&mut l, &mut f);
+        assert!(
+            ev.contains(&Event::Message(0, 55, b"hi".to_vec())),
+            "{ev:?}"
+        );
+        assert!(l.is_idle());
+        assert_eq!(f.duplicates, 0);
+    }
+
+    #[test]
+    fn a_busy_device_is_asked_again() {
+        let mut l = Link::new(b"t");
+        let mut f = Fake::new();
+        f.busy_first = 2;
+        l.start();
+        let ev = exchange(&mut l, &mut f);
+        assert_eq!(ev.iter().filter(|e| matches!(e, Event::Busy(_))).count(), 1);
+        assert_eq!(l.state, State::Init);
+        l.tick(RESEND_NS);
+        let ev = exchange(&mut l, &mut f);
+        assert!(ev.contains(&Event::Busy(2)), "{ev:?}");
+        l.tick(RESEND_NS);
+        let ev = exchange(&mut l, &mut f);
+        assert!(ev.contains(&Event::Handshake(0)), "{ev:?}");
+        // The planned tries are not reported as losses.
+        assert!(!ev.iter().any(|e| matches!(e, Event::Resent { .. })));
+        assert!(l.can_send());
+    }
+
+    #[test]
+    fn a_message_whose_ack_was_lost_is_taken_once() {
+        let (mut l, mut f) = opened();
+        l.drop_host_acks = 1;
+        l.send(0, 55, b"hi");
+        let ev = exchange(&mut l, &mut f);
+        assert!(ev.contains(&Event::Message(0, 55, b"hi".to_vec())));
+        let acks = f.acks;
+        // The device, no ACK come, sends its answer again.
+        let again = f.last.clone();
+        let ev = l.feed(&again);
+        assert_eq!(ev, alloc::vec![Event::Resent { by_device: true }]);
+        f.feed(&l.take_tx());
+        assert_eq!(f.acks, acks + 1, "acknowledged this time");
+    }
+
+    #[test]
+    fn a_lost_device_ack_sends_the_message_again() {
+        let (mut l, mut f) = opened();
+        l.ignore_device_acks = 1;
+        l.send(0, 55, b"hi");
+        // The ACK comes alone first (as the device sends it): not taken.
+        f.feed(&l.take_tx());
+        let ack: Vec<u8> = f.out.drain(..PACKET).collect();
+        assert_eq!(l.feed(&ack)[1], Event::Resent { by_device: false });
+        let ev = exchange(&mut l, &mut f);
+        assert!(
+            ev.contains(&Event::Message(0, 55, b"hi".to_vec())),
+            "{ev:?}"
+        );
+        assert_eq!(f.duplicates, 1, "the device dropped the copy");
+        assert!(l.is_idle(), "the answer stands for the ACK");
+    }
+
+    #[test]
+    fn the_devices_static_key_is_recognised() {
+        let (l, _) = opened();
+        let s = public(&[3; 32]);
+        assert!(device_static_matches(
+            &s,
+            &l.device_ephemeral,
+            &l.device_masked_static
+        ));
+        assert!(!device_static_matches(
+            &public(&[4; 32]),
+            &l.device_ephemeral,
+            &l.device_masked_static
+        ));
     }
 
     #[test]
