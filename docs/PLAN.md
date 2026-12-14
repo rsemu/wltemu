@@ -54,22 +54,54 @@ it runs on the same boards through the same path. Two consequences:
 
 Researched 2026-12-05 from vendor pages, BOMs, FCC filings and datasheets
 (no firmware source read); hardware not yet confirmed carries `[?]`. What
-each needs from rsemu is filed there; the rest is board glue here.
+each needs from rsemu is filed there; the rest is board glue here. Extended
+2026-12-15 against WalletScrutiny's hardware list and 2024-2026 launches,
+from READMEs, LICENSE files, release listings, BOMs and build configs only;
+"to file" marks an rsemu issue not yet opened.
 
 | wallet | hardware | firmware (licence) | rsemu needs |
 |---|---|---|---|
 | KeepKey | STM32F205RG, 256x64 OLED (SSD1322 on a GPIO 8080 bus [?]), one button | LGPL-3.0: never read | [#130](https://github.com/rsemu/rsemu/issues/130) SSD1322, [#131](https://github.com/rsemu/rsemu/issues/131) GPIO 8080 front end |
-| Specter DIY / Shield | STM32F469I-DISCO: DSI 480x800 (OTM8009A or NT35510), touch, QSPI NOR, SDRAM; GM65 QR scanner; Shield smartcard | MIT; release includes its bootloader | [#132](https://github.com/rsemu/rsemu/issues/132) F469 + DSI + QUADSPI, [#133](https://github.com/rsemu/rsemu/issues/133) DSI panels, [#134](https://github.com/rsemu/rsemu/issues/134) QR scanner |
+| Specter DIY / Shield / Shield Lite | STM32F469I-DISCO: DSI 480x800 (OTM8009A or NT35510), touch, QSPI NOR, SDRAM; GM65 QR scanner; Shield: ST8034HN smartcard interface, BQ25060 charger (BOM); Shield Lite: no battery, smartcard IC [?] | MIT; release includes its bootloader. Card: the MIT `specter-javacard` applets on NXP JCOP3 (closed card OS): an APDU-level model here | [#132](https://github.com/rsemu/rsemu/issues/132) F469 + DSI + QUADSPI, [#133](https://github.com/rsemu/rsemu/issues/133) DSI panels, [#134](https://github.com/rsemu/rsemu/issues/134) QR scanner; USART smartcard mode (`CR3.SCEN`, exists) on the F469 [?] |
 | Foundation Passport | STM32H753, ATECC608A (SWI), Sharp memory LCD [?], ADP5587 keypad, OVM7690 camera | MIT + GPL parts, derived from Coldcard: never read | [#135](https://github.com/rsemu/rsemu/issues/135) H7 SPI/QSPI/ADC/USB + H753, [#136](https://github.com/rsemu/rsemu/issues/136) DCMI, [#137](https://github.com/rsemu/rsemu/issues/137) camera sensors, [#138](https://github.com/rsemu/rsemu/issues/138) Sharp LCD, [#139](https://github.com/rsemu/rsemu/issues/139) ADP5587 |
 | BitBox02 / Nova | ATSAMD51J20A, ATECC608B (Nova: OPTIGA Trust M), 128x64 OLED (controller open), touch sliders (PTC); Nova: DA14531 BLE | Apache-2.0 | [#140](https://github.com/rsemu/rsemu/issues/140) SAMD51 (the PTC is the hard part) |
 | Krux | Kendryte K210 boards (M5StickV, Maix Amigo, ...): ST7789/ILI948x, cameras, AXP192/173 | MIT or Apache-2.0 | [#141](https://github.com/rsemu/rsemu/issues/141) K210, [#142](https://github.com/rsemu/rsemu/issues/142) AXP192, #137 |
-| Blockstream Jade / Jade Plus | ESP32 (Plus: ESP32-S3 + STM32G030 co-processor), ST7789, camera, BLE | MIT; app-only images | [#143](https://github.com/rsemu/rsemu/issues/143) Xtensa, [#144](https://github.com/rsemu/rsemu/issues/144) ESP32, [#145](https://github.com/rsemu/rsemu/issues/145) ESP32-S3, #137 |
+| Krux, other boards | the K210 boards the release zip also carries: Maix Dock, Maix Cube, Yahboom, WonderMV, Wonder K, TZT, Embed Fire; panels, touch controllers and cameras per board [?] | as Krux: `maixpy_<board>/` in the same `krux-v*.zip` | to file: one rsemu machine per board (and any panel, touch or sensor part missing) |
+| Blockstream Jade v1 / v1.1 / Plus / Core | ESP32 (v1, v1.1); Plus: ESP32-S3 + STM32G030 co-processor; Core (2026-04): ESP32-S3, board `JADE_V2C`, every camera driver off in its production config, so no camera [?], co-processor [?]; ST7789, BLE | MIT; app-only images from `jadefw.blockstream.com/bin/{jade,jade1.1,jade2.0,jade2.0c}/index.json`. DIY boards (M5Stack, TTGO T-Display, ...) are build-from-source configs | [#143](https://github.com/rsemu/rsemu/issues/143) Xtensa, [#144](https://github.com/rsemu/rsemu/issues/144) ESP32, [#145](https://github.com/rsemu/rsemu/issues/145) ESP32-S3, #137 |
 | SeedSigner | Raspberry Pi Zero (BCM2835), ST7789 HAT, OV5647 | MIT; whole SD images | [#146](https://github.com/rsemu/rsemu/issues/146) BCM2835 (camera: a named high-level boundary) |
 | Trezor Safe 3B / 5 / 7 | STM32U585 (TrustZone), OPTIGA Trust M; Safe 7: TROPIC01, nRF52840 | GPL-3.0: never read | [#147](https://github.com/rsemu/rsemu/issues/147) ST7789 COLMOD, [#148](https://github.com/rsemu/rsemu/issues/148) HASH under DMA, [#149](https://github.com/rsemu/rsemu/issues/149) U5 I2C/SPI/OTG/DMA requests, TAMP, SAES (all in 0.0.27) |
+| Keycard Shell | STM32H573VIT6 (Cortex-M33, TrustZone), 2.0" ST7789 on SPI6, SmartSens SC031GS camera on DCMI, keypad matrix, removable Keycard on USART6 in smartcard mode (ISO 7816 T=1), MP2607 charger, BL-4C cell (BOM, CubeMX `.ioc`) | MIT (firmware and hardware); releases carry `shellos-*.bin` **and** `shellos-bootloader-*.bin`. Card: the Apache-2.0 Keycard applet on a closed JavaCard OS: an APDU-level model here | to file: STM32H5 (H573; GPDMA, ICACHE, PKA, HASH as on U5), SC031GS; USART smartcard mode exists; #136 DCMI |
+| Coldcard Mk2 | STM32L475 [?], ATECC508A, SSD1306 128x64 on SPI, numpad, SPI NOR (`../coldcard/hw-reference`) | MIT + Commons Clause: never read; the Mk3 line runs Mk2 up to v4.2.0, the last Mk2/Mk3 release, so the archive's v3.0.6-v4.2.0 `.dfu` [?] | to file: L475 as an L476 variant [?]; ATECC508A exists |
+| OneKey Classic 1S Pure | the Classic 1S board without battery; BLE disputed between retailers [?] | as Classic 1S: the same `classic1s.*.signed.bin` | nothing beyond Classic 1S |
+| BitBox01 (Digital Bitbox) | ATSAM4S4A [?] (SAM4S), ATAES132A, touch button [?], microSD, LED, no display; discontinued | MIT; signed firmware `v7.x` on GitHub releases, bootloader built from source | to file: SAM4S family (HSMCI, UDP), ATAES132A |
+| Secalot | NXP Kinetis MK82F, touch button [?], no display [?]; discontinued | MPL-2.0 firmware, MIT hardware (BOM); no images: build from source | to file: Kinetis K8x family |
+| Prokey Optimum | STM32F205RET6, 0.96" 128x64 OLED on SPI (SSD1306 [?]), four buttons, micro-USB (GPL-3.0 schematic) | LGPL-3.0 Trezor One fork: never read; no images on GitHub [?], build from source | nothing beyond Trezor One (F205, SSD1306) [?] |
+| Archos Safe-T mini | STM32F205 [?], 128x64 OLED [?], two buttons [?], AT88SC0104CA CryptoMemory; discontinued | LGPL-3.0 Trezor One fork: never read; `build.sh` builds bootloader and firmware; no images found [?] | to file: AT88SC0104CA |
+| Cardware | STM32H743VIT6, camera on DCMI, SPI panel and I2C touch [?], USB-C power only (CubeMX `.ioc`) | MIT + Commons Clause, no images: build from source | #135 H7, #136 DCMI (JPEG, DMA2D exist); panel and sensor [?] |
+| LNbits hardware wallet (Bowser) | off-the-shelf ESP32 boards: TTGO T-Display, ESP32-2432S028R, ESP32-3248S035C, ...; no secure element | MIT; per-board `.bin` on GitHub releases | #144 ESP32; to file: the boards' panels and touch controllers [?] |
 
 Deferred: Keystone 3 (MH1903S [?], DS28S60 under NDA [?], MAX32520), Passport
-Prime (SAMA5D2 [?]), Bitkey, Cypherock X1, Portal, Frostsnap. Out of scope:
-closed firmware (Tangem, Ellipal). The Ledger Nano S board is in,
+Prime (SAMA5D2 [?]), Bitkey (MIT, but cannot be built: the fingerprint matcher
+is a closed library, and images come only through the app; gen 1 EFR32MG24,
+gen 2 of 2026 EFR32MG24 + STM32U585 UI co-processor), Cypherock X1, Portal,
+Frostsnap, Coldcard Mk1 (STM32L475RG + ATECC508A; v1.x/v2.x images not
+archived [?]), UKey Core 26 (source of 1.5.0 published 2026-09, a Trezor-core
+derivative under GPL-3.0 and others: never read; no images, MCU undisclosed,
+proprietary UKS-101/102 secure chips), BITHD Razor / Watch (LGPL-3.0 Trezor
+derivative with signed images, hardware undocumented, sold until 2023), KISS
+Signer (ESP32-P4, pre-release), zhww (RP2350, not yet run on hardware). Out
+of scope: closed firmware (Tangem, Ellipal, GridPlus Lattice1 whose only open
+part is the SafeCard applet, Opendime / TAPSIGNER / SATSCARD of which only
+the cktap protocol is published); JavaCard wallets (Status Keycard,
+Apache-2.0; Satochip / Seedkeeper / Satodime, AGPL-3.0): the applet is open
+but the card OS is not, and there is no device UI, so they appear only as
+the APDU-level card of a board that carries one; Cobo Vault / Keystone gen
+1-2 (Android 8.1 system published with vendor code removed, so it cannot be
+built; only the SE firmware is open, Keil-only); Bitfi and Sallet One
+(Android apps, not firmware); BitLox Ultimate (no licence, 2017 code,
+discontinued); hobby builds with no fixed board or no images (M5Stack wallet,
+SFYL, Walt, Abacus, Arduino micro-bitcoin, Sphinx Key) and Trezor One kits
+(Pitrezor, MCUDEV), which bring no firmware of their own. The Ledger Nano S board is in,
 on images the user loads: wltemu provides none (docs/wallets/ledger.md). Open: the BitBox02 OLED
 controller, the Passport Batch 2 display, the Jade v1 PMIC and camera.
 
