@@ -178,6 +178,10 @@ reasons in the table above). No glyph was missing.
 all --jobs 3`, the prefix cache on, 2835 s of wall time on a loaded host):
 **174 of 195 pass**, the same 21 failures. No glyph was missing.
 
+**Re-run on the rsemu 0.2 crates** (2026-12-14, master `57e7ac3`,
+`--versions all --jobs 3`, 2665 s): **174 of 195 pass**, the same 21
+failures (1.3.6 – 1.5.2, no native segwit).
+
 Every failure is the release's own lack of native segwit (BIP-84
 addresses, P2WPKH spends), a device behaviour, not the emulator's. On
 0.0.28 1.3.6 – 1.4.2 connect with no help from wltemu (rsemu#157, below).
@@ -356,6 +360,9 @@ entering the bootloader with `FAULTMASK` set, *Direct boot of 2.4+*;
 **Re-run on rsemu 0.0.33** (2026-12-13, its clock-tree change;
 `--versions all --jobs 3`, the prefix cache on, 5610 s of wall time on a
 loaded host): **250 of 250 pass** in one matrix run.
+
+**Re-run on the rsemu 0.2 crates** (2026-12-14, `--versions all --jobs
+3`, 6071 s): **250 of 250 pass** in one matrix run.
 
 **2026-12-09** (rsemu 0.0.29, `bootloader auto` now borrowing for the
 unpublished 2.0.0 and 2.1.6, docs/firmware.md): 2.8.1, 5 of 5; 2.0.5 –
@@ -1316,6 +1323,8 @@ GPDMA counter fix; `--versions all --jobs 3`, 4289 s of wall time):
 matrices on 0.0.33; each passes `sign-message.wlt` on its latest release
 (Model One 1.15.0, Model T, Safe 3 rev. A and rev. B 2.13.1, 2026-12-13),
 and every Trezor board builds and boots its latest release.
+**Re-run on the rsemu 0.2 crates** (2026-12-14, `--versions all --jobs
+3`, 3858 s): **105 of 105**.
 
 **The font relearned on rsemu 0.0.31** (2026-12-10). `trezor-t3t1.glyphs`
 was learned again from scratch, screen by screen, from the emulator's own
@@ -1404,7 +1413,11 @@ installs its own bootloader*), every other release as before.
 
 **Re-run on rsemu 0.0.33** (2026-12-13, its clock-tree change, `--versions
 all --jobs 3`, the prefix cache on, 2905 s): **90 of 90** in one matrix
-run.
+run. **Re-run on the rsemu 0.2 crates** (2026-12-14, `--versions all
+--jobs 3`, 2820 s): 89 of 90 in the matrix run, the other one (2.12.2
+`onboarding.wlt`) stopped by the host's disk filling up ("No space left on
+device" saving a screenshot), and it passed when re-run alone: **90 of
+90**.
 
 Safe 5: 50 of the 50 runnable runs pass (1897 s of wall time); the
 2.8.9 – 2.10.0 rows are of 2026-12-09 (rsemu 0.0.29, `--jobs 3`, the
@@ -1832,7 +1845,8 @@ bootloader with `FAULTMASK` set** (rsemu 0.0.32, 2026-12-10, `--jobs 3`,
 an empty prefix cache for the new build, 3705 s): **105 of 105**.
 **Re-run on rsemu 0.0.33** (2026-12-13, its clock-tree change, `--versions
 all --jobs 3`, the prefix cache on, 4286 s on a loaded host): **105 of
-105**, the font untouched.
+105**, the font untouched. **Re-run on the rsemu 0.2 crates** (2026-12-14,
+`--versions all --jobs 3`, 4720 s): **105 of 105**.
 `bootloader-update.wlt` passes too, with the OPTIGA
 reset stop-gap (*Stop-gaps in wltemu*).
 
@@ -2437,6 +2451,124 @@ was told and said (SMP, pin changes, each SPI frame both ways: `[ble spi
 254 > <nRF to U5> < <U5 to nRF>]`), whether its application runs, its PC
 and pins, and SPI1's state; `WLTEMU_BLE_PEEK=<hex>,...` words of the
 nRF52's map.
+
+#### Where each side keeps the secret, and the answer's shape (2026-12-13, round 6)
+
+Read black-box from the published images' machine code (marked "from the
+image's code"; the Trezor source is GPL-3.0 and is **not** read). The whole
+exchange is a **challenge / HMAC-response over a shared 32-byte secret** —
+which means the emulator does not need to model the algorithm at all: with
+the *same* secret provisioned on both sides, each side's own real code
+produces and checks a matching answer. What was established:
+
+- **The U5 keeps its copy in the TAMP backup registers, not at
+  `0x0C000000`.** The Non-secure firmware's kernel syscall that drives the
+  exchange (`0x080A1678`, reached by SVC 0x67) mints a 32-byte challenge
+  with the RNG, sends it as channel 2 / command 6 (`A2 21 06`), reads the
+  64-byte answer, and hands challenge and answer to the secure monitor as
+  **secure smcall 18** (`0x0C05F130` → `0x0C05FC48` → the verifier
+  `0x0C064990`). The verifier derives a key from the stored secret
+  (`0x0C0646E0`, an HMAC-based KDF) and checks the answer's first 32 bytes
+  (a 32-byte compare loop at `0x0C064A18`). The secret itself is read by
+  `0x0C0645CC`, which addresses **`0x56007D00 + index*4`** — the Secure
+  alias of the U5's TAMP block (`0x46007C00`, RM0456 Rev 7 §64; backup
+  registers `TAMP_BKPxR` at `+0x100`). The store is a packed record table:
+  `0x0C064578` skips **8 reserved words** (the BHK, `BKP0R`–`BKP7R`) and
+  then each prior record's length; the pairing secret is **slot 1, 32
+  bytes** (the KDF calls `0x0C0645CC(1, …, 32)`). The three slots are 32
+  bytes each (`BKP8R`–`BKP15R`, `16R`–`23R`, `24R`–`31R`: exactly the U5's
+  32 backup registers), and `0x0C0645CC`'s record transform (`0x0C064BE8`)
+  **decrypts them with the secure AES engine under a hardware key** (it
+  programs the engine at `0x520C0C00`, KMOD/KEYSEL picked per slot): the
+  secret is stored hardware-wrapped, not in the clear. All from the image's
+  code. In the emulator the backup registers come up erased, so the store
+  is empty and the verify fails no matter what the nRF sends — this is the
+  "Bluetooth authentication failed". (Whether a real stage loads `BKPxR`
+  from the persistent secret area at `0x0C000000`, or the factory writes
+  them directly, is not yet established [?].)
+
+- **The nRF keeps its copy in Zephyr settings (`prodtest/pairing_secret`).**
+  The channel-2/command-6 handler (`0x0001E8EC` in the application) loads
+  the `prodtest` settings subtree (`settings_load_subtree`, the string at
+  `0x000372A7`) and reads a 32-byte value, then builds the answer with
+  **HMAC-SHA-256** (the ipad/opad `0x36`/`0x5C` block-64 set-up at
+  `0x0001F190`, the SHA-256 compression with its round constants at
+  `0x0001F254`; the response assembler `0x0001F200` takes a 32-byte key).
+  All from the image's code. Zephyr settings live in an NVS partition in
+  the nRF's internal flash, which comes up erased here, so the application
+  answers from an empty/default secret — a mismatch even if the U5 had one.
+
+- **The answer is 64 bytes but only the first 32 are checked** by the U5
+  (the compare is 32 bytes long); HMAC-SHA-256 is 32 bytes, so the first
+  half is the MAC over the challenge and the second half is something else
+  [?] (a device nonce or public value, not verified here). The status byte
+  is `01` (`A2 41 01 …`).
+
+**So provisioning, not algorithm, is the remaining work**: mint one 32-byte
+secret per device and write it into the U5's TAMP backup-register record
+(slot 1) and into a Zephyr NVS record (`prodtest/pairing_secret`) in the
+nRF's flash, the way a factory's prodtest would. The U5 side needs the
+secret **wrapped under the emulator's own DHUK** (rsemu's `st.saes` derives
+RHUK/DHUK from the board seed deterministically), either by replicating the
+wrap or by driving the device's own prodtest; the nRF side needs a valid
+Zephyr NVS record. Both storage formats must be reproduced black-box first;
+that was not finished this round.
+
+#### "IA @ 0x0C0337B8": the GFXMMU (2026-12-13, round 6)
+
+`GTZC1_TZIC_SR3` is the TZIC's third status register; on the U5G9
+(`U5g9Gtzc1`, `GTZC_CFGR3_*_Pos`, RM0456 Rev 7 §5.6.4) **bit 24 of CFGR3/SR3
+is the GFXMMU**. So the bootloader's illegal-access handler took a
+TrustZone illegal access to the **GFXMMU** while idling at `0x0C0337B8`
+after it drew the red error screen through the LTDC — the display scan-out
+of the GFXMMU virtual buffer (`0x24000000`) against the TZSC's
+`GFXMMUSEC`/`GFXMMUPRIV` gate. Which master's security attribute trips the
+gate, and whether rsemu's `st.gtzc`/`st.gfxmmu` over-reports it, is to be
+pinned down in a run; the screen is already the device's own RSOD, so the
+IA is a late, benign consequence, not the cause of the stop.
+
+**Plain reboot on 2.1.16: not the authentication.** Run with `WLTEMU_BLE=1`
+(2.13.1 on bootloader 2.1.16, 3 s, `wltemu run` with `WLTEMU_BOOTLOADER`),
+the firmware exchanges version (`A2 01 01` → `A2 29 …`), state (`A1 01
+00` → `A1 1C …`), `0A 01` (eight times) and `0F 64`, and asks for the reboot
+(boot command `0xA5C3D4E2`) **without ever sending the `A2 21 06`
+challenge**. So the reboot comes from a check between `0F 64` and the
+authentication, not from it, and the provisioning above would not fix it.
+On 2.1.17 the same firmware gets past that point to the challenge. What
+differs is the bootloader it runs on. A guess, to be checked: something the
+Non-secure side reads from the bootloader, such as its version or its
+header against the one it carries, which would be the "Invalid current
+bootloader header" seen on direct boot in another form [?]. On the way:
+in the authentication's caller, a failed authentication goes to the fatal
+error ("Bluetooth authentication failed", `0x080FAC5A` → `0x080FC37C`,
+from the image's code).
+
+#### Save states across the two machines (2026-12-14, round 6)
+
+A Safe 7 save state holds both machines: the U5's board section carries
+the nRF52's machine, its clock offset, its pending console bytes and the
+bridge's pin state. `tests/save_state.rs`
+(`a_safe_7_forks_identically_across_both_machines`, run when
+`WLTEMU_T3W1_BIN` and `WLTEMU_T3W1_BOOTLOADER` name 2.13.1 and its 2.1.17)
+saves at 2.0 s, with the application up, and a fresh wallet loaded with it
+goes through the BLE exchange (2.33 s) to the same screen (`12ff843d07f819eb`
+at 5 s) and the same diagnostics as the run that went straight through; so
+do the scenarios' `state save` / `state` header (13.6 s straight, 7.8 s
+resumed). Running it found the bridge saving none of its pin state: a pin
+the application held high at the save lost its next falling edge after a
+load. Now saved (`trezor.ble` v3, `trezor.ble-pins` v2; older states are
+refused). One bit still differs after a load: the nRF52 GPIO's `wired` mask
+marks one more pin as driven from outside (the bridge's wire sources keep
+no level in the state); the pin reads the same through its pull-down, and
+the bridge itself goes when the board takes the `nrf52832-chip` template.
+
+**rsemu#247 – #252 are all closed and released** (I2C5/6 in
+`stm32u5g9-tz`; ST7701S in `rsemu-dev-display` 0.2.2; DRV2624 and STWLC32 in
+`rsemu-dev-periph` 0.2.2; SPI slave mode in `rsemu-dev-stm32` 0.2.3; the
+`nrf52832-chip` template in `rsemu-dev-nrf52` 0.2.5). wltemu's lockfile
+still pins the 0.2.1 crates, so the board keeps its stop-gaps until the
+crates are bumped (a change to every wallet's dependency tree, with every
+matrix re-run after it).
 
 ## Wire protocol
 
