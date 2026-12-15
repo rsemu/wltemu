@@ -30,6 +30,12 @@ pub const COLDCARD_SIGNATURES_URL: &str =
 /// signs `signatures.txt`.
 pub const COINKITE_KEY_FINGERPRINT: &str = "4589779adfc14f3327534ea8a3a31bad5a2a5b10";
 
+/// The fingerprint of SeedSigner's release-signing key, which signs each
+/// release's `sha256.txt` (a detached signature beside it): SeedSigner
+/// publishes it on keybase.io/seedsigner, and the key itself is
+/// `seedsigner_pubkey.gpg` in its repository (docs/wallets/seedsigner.md).
+pub const SEEDSIGNER_KEY_FINGERPRINT: &str = "46739b74b56ad88f14b0882ec7ef709007260119";
+
 /// The CORS proxy for GitHub release assets.
 pub const GH_RELEASE_PROXY: &str = "https://gh-release.tibane.net";
 
@@ -628,6 +634,26 @@ pub fn github_download_url(repo: &str, tag: &str, asset: &str) -> String {
     format!("https://github.com/{repo}/releases/download/{tag}/{asset}")
 }
 
+/// The `(sha256, file)` lines of a `sha256sum` manifest (`<hex>  <file>`,
+/// or `<hex> *<file>` for binary mode), the hash in lowercase; other lines
+/// are skipped. SeedSigner's signed `sha256.txt` is one.
+pub fn sha256_manifest(text: &str) -> alloc::vec::Vec<(String, String)> {
+    text.lines()
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            let (h, f) = (w.next()?, w.next()?);
+            (h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()) && w.next().is_none()).then(
+                || {
+                    (
+                        h.to_ascii_lowercase(),
+                        String::from(f.trim_start_matches('*')),
+                    )
+                },
+            )
+        })
+        .collect()
+}
+
 /// The KeepKey DIY repository (`keepkey/keepkey-diy`, MIT), at the commit
 /// whose files [`KEEPKEY_BOOT`] pins: KeepKey's own release build of
 /// bootloader 2.1.4 with its bootstrap and variants.
@@ -993,6 +1019,21 @@ pub fn coldcard_order(files: &[&str]) -> alloc::vec::Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sha256_manifest_reads_its_lines() {
+        let m = sha256_manifest(
+            "0012AE613545eecf6ff40a17967a91f0e89d28f0db1fbafcdd371a58b237b3f2  seedsigner_os.0.6.0.pi02w.img\n\
+             not a line\n\
+             750f406c133d17994eb58544aad82b20f1478c8663af303e45b2d9c49c4e9825 *seedsigner_os.0.6.0.pi0.img\n",
+        );
+        assert_eq!(m.len(), 2);
+        assert_eq!(
+            m[0].0,
+            "0012ae613545eecf6ff40a17967a91f0e89d28f0db1fbafcdd371a58b237b3f2"
+        );
+        assert_eq!(m[1].1, "seedsigner_os.0.6.0.pi0.img");
+    }
 
     #[test]
     fn jade_index() {

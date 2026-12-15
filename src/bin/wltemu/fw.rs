@@ -10,7 +10,9 @@
 //!   or not; only the signed text is used.
 //! - GitHub releases (CatCard, OneKey): the API's per-asset `digest` (an asset
 //!   without one, from before mid-2025, is unverified: first-seen); bytes
-//!   through the gh-release proxy.
+//!   through the gh-release proxy. SeedSigner's older images, which have no
+//!   digest, take theirs from the release's `sha256.txt`, its detached PGP
+//!   signature checked against SeedSigner's pinned key on every read.
 //! - Trezor: `releases.json`, from Trezor's `trezor/data` GitHub repository
 //!   first and data.trezor.io as the fallback (lists and images); no checksum
 //!   is published, so these images are **unverified**. The first download's SHA-256 is recorded beside it, so a
@@ -133,6 +135,23 @@ impl Cache {
                 Err(_) => Err(e),
             },
         }
+    }
+
+    /// A file that never changes once published (a signed manifest), from
+    /// the cache when there, else the network. Its reader checks it on
+    /// every read, and drops a copy that fails ([`Cache::forget`]).
+    fn kept(&self, name: &str, urls: &[String]) -> Result<Vec<u8>, String> {
+        let path = self.root.join("lists").join(name);
+        if let Ok(b) = std::fs::read(&path) {
+            return Ok(b);
+        }
+        let (b, _) = http::get_any(urls, &[])?;
+        write_atomic(&path, &b)?;
+        Ok(b)
+    }
+
+    fn forget(&self, name: &str) {
+        let _ = std::fs::remove_file(self.root.join("lists").join(name));
     }
 
     fn file_path(&self, e: &Entry) -> PathBuf {
@@ -271,13 +290,36 @@ fn github_list(
             })
             .collect();
         let offer = sources::mcu_assets(&sized);
+        // The release's signed manifest, read only when an image it offers
+        // has no digest of GitHub's.
+        let mut signed: Option<Result<Vec<(String, String)>, String>> = None;
         for (a, _) in assets.iter().zip(offer).filter(|(_, o)| *o) {
             let an = a.get("name").str().unwrap_or("");
-            let digest = a
+            let github = a
                 .get("digest")
                 .str()
                 .and_then(|d| d.strip_prefix("sha256:"))
-                .filter(|d| d.len() == 64);
+                .filter(|d| d.len() == 64)
+                .map(str::to_string);
+            let digest = match github {
+                Some(d) => Some(d),
+                None if sources::asset_flavour(prefix, an).is_some() => {
+                    match signed_manifest(cache, repo, tag, &sized, &mut signed) {
+                        None => None,
+                        Some(Ok(lines)) => {
+                            lines.iter().find(|(_, f)| f == an).map(|(h, _)| h.clone())
+                        }
+                        Some(Err(e)) => {
+                            // Signed, but the signature does not hold: none
+                            // of the release's images is offered.
+                            warn.push(format!("{repo} {tag}: {e}; {an} is not offered"));
+                            continue;
+                        }
+                    }
+                }
+                None => None,
+            };
+            let digest = digest.as_deref();
             // GitHub gives a digest from mid-2025 on; an older asset is
             // offered unverified, its first-seen SHA-256 pinned (as for
             // Trezor and KeepKey).
@@ -319,6 +361,72 @@ fn github_list(
         }
     }
     Ok(out)
+}
+
+/// The pinned key that signs a repository's release manifests, and the
+/// fingerprint it must have: SeedSigner's (`sources::SEEDSIGNER_KEY_FINGERPRINT`).
+fn manifest_key(repo: &str) -> Option<(&'static str, &'static str)> {
+    match repo {
+        "SeedSigner/seedsigner" => Some((pgp::SEEDSIGNER_KEY, sources::SEEDSIGNER_KEY_FINGERPRINT)),
+        _ => None,
+    }
+}
+
+/// A release's SHA-256 manifest (`seedsigner.0.8.0.sha256.txt`, 0.6.0's
+/// `seedsigner.0.6.0.sha256`) whose detached signature (the same name and
+/// `.sig`) the repository's pinned key made: its `(sha256, file)` lines.
+/// `None` when the repository has no pinned key or the release no signed
+/// manifest (0.7.0-rc1's and 0.8.5-rc1's are unsigned), or when it cannot be
+/// fetched (the images stay unverified, first-seen); an error when it was
+/// fetched and its signature does not hold. Memoised in `memo` per release.
+fn signed_manifest<'m>(
+    cache: &Cache,
+    repo: &str,
+    tag: &str,
+    assets: &[(&str, u64)],
+    memo: &'m mut Option<Result<Vec<(String, String)>, String>>,
+) -> Option<&'m Result<Vec<(String, String)>, String>> {
+    if memo.is_none() {
+        let (armored, fingerprint) = manifest_key(repo)?;
+        let names: Vec<&str> = assets.iter().map(|(n, _)| *n).collect();
+        let manifest = names.iter().find(|n| {
+            (n.ends_with(".sha256") || n.ends_with(".sha256.txt"))
+                && names.contains(&format!("{n}.sig").as_str())
+        })?;
+        let sig = format!("{manifest}.sig");
+        let list_name = |n: &str| format!("github-{}-{tag}-{n}", repo.replace('/', "-"));
+        let urls = |n: &str| {
+            vec![
+                sources::github_asset_url(repo, tag, n),
+                sources::github_download_url(repo, tag, n),
+            ]
+        };
+        let check = || -> Result<Result<Vec<(String, String)>, String>, String> {
+            let key = pgp::read_public_key(armored)?;
+            if key.fingerprint != fingerprint {
+                return Ok(Err(format!(
+                    "the pinned key of {repo} does not match its fingerprint"
+                )));
+            }
+            let text = cache.kept(&list_name(manifest), &urls(manifest))?;
+            let s = cache.kept(&list_name(&sig), &urls(&sig))?;
+            Ok(pgp::verify_detached(&text, &s, &key)
+                .map(|()| sources::sha256_manifest(&String::from_utf8_lossy(&text)))
+                .map_err(|e| format!("{manifest}: {e}")))
+        };
+        let got = match check() {
+            Ok(Err(_)) => {
+                // A cached copy that no longer verifies is dropped and
+                // fetched again, once; a fresh copy that fails is refused.
+                cache.forget(&list_name(manifest));
+                cache.forget(&list_name(&sig));
+                check()
+            }
+            r => r,
+        };
+        *memo = Some(got.ok()?);
+    }
+    memo.as_ref()
 }
 
 fn trezor_list(cache: &Cache, slug: &str, warn: &mut Vec<String>) -> Result<Vec<Entry>, String> {

@@ -228,7 +228,26 @@ pub fn verify_clearsigned(message: &str, key: &RsaKey) -> Result<String, String>
 
     let armor = lines[sig_at..].join("\n");
     let raw = dearmor(&armor, "PGP SIGNATURE")?;
-    let sigs: Vec<Packet<'_>> = packets(&raw)?.into_iter().filter(|p| p.tag == 2).collect();
+    check_signature(canonical.as_bytes(), 0x01, &raw, key)?;
+    Ok(text_lines.join("\n"))
+}
+
+/// Checks a detached signature (RFC 4880 §11.4) of `data` against `key`: a
+/// single v4 signature of type 0x00 (binary document), binary or
+/// ASCII-armored, as `gpg --detach-sign` writes it (SeedSigner's
+/// `sha256.txt.sig`).
+pub fn verify_detached(data: &[u8], signature: &[u8], key: &RsaKey) -> Result<(), String> {
+    let raw = match core::str::from_utf8(signature) {
+        Ok(t) if t.contains("-----BEGIN PGP SIGNATURE-----") => dearmor(t, "PGP SIGNATURE")?,
+        _ => signature.to_vec(),
+    };
+    check_signature(data, 0x00, &raw, key)
+}
+
+/// The one signature packet in `raw`: of type `class`, made by `key` over
+/// `signed` (already canonical for a text signature).
+fn check_signature(signed: &[u8], class: u8, raw: &[u8], key: &RsaKey) -> Result<(), String> {
+    let sigs: Vec<Packet<'_>> = packets(raw)?.into_iter().filter(|p| p.tag == 2).collect();
     if sigs.len() != 1 {
         return Err(format!("expected one signature, found {}", sigs.len()));
     }
@@ -239,8 +258,11 @@ pub fn verify_clearsigned(message: &str, key: &RsaKey) -> Result<String, String>
     if s[0] != 4 {
         return Err("only v4 signatures are supported".into());
     }
-    if s[1] != 0x01 {
-        return Err("not a text signature".into());
+    if s[1] != class {
+        return Err(match class {
+            0x01 => "not a text signature".into(),
+            _ => "not a binary signature".into(),
+        });
     }
     if s[2] != 1 && s[2] != 3 {
         return Err("not an RSA signature".into());
@@ -300,9 +322,9 @@ pub fn verify_clearsigned(message: &str, key: &RsaKey) -> Result<String, String>
         return Err("the message was signed by a different key".into());
     }
 
-    // Signed data: the text, the hashed part of the signature packet, then a
-    // trailer (RFC 4880 §5.2.4).
-    let mut data = canonical.into_bytes();
+    // Signed data: the document, the hashed part of the signature packet,
+    // then a trailer (RFC 4880 §5.2.4).
+    let mut data = signed.to_vec();
     data.extend_from_slice(&s[..hashed_end]);
     data.extend_from_slice(&[0x04, 0xff]);
     data.extend_from_slice(&(hashed_end as u32).to_be_bytes());
@@ -317,14 +339,19 @@ pub fn verify_clearsigned(message: &str, key: &RsaKey) -> Result<String, String>
         9 => key.key.verify_pkcs1v15::<Sha384>(&data, &sig),
         _ => key.key.verify_pkcs1v15::<Sha512>(&data, &sig),
     };
-    ok.map_err(|_| "the signature does not match".to_string())?;
-    Ok(text_lines.join("\n"))
+    ok.map_err(|_| "the signature does not match".to_string())
 }
 
 /// Coinkite's release-signing key (Peter D. Gray), pinned: the same block as
 /// `web/src/firmware/coinkite-key.ts`. Cross-check the fingerprint with
 /// Coinkite's own publications and a keyserver.
 pub const COINKITE_KEY: &str = include_str!("coinkite-key.asc");
+
+/// SeedSigner's release-signing key: `seedsigner_pubkey.gpg` from
+/// `SeedSigner/seedsigner` (MIT). Its fingerprint is the one SeedSigner
+/// publishes on keybase.io/seedsigner
+/// ([`wltemu::firmware::sources::SEEDSIGNER_KEY_FINGERPRINT`]).
+pub const SEEDSIGNER_KEY: &str = include_str!("seedsigner-key.asc");
 
 #[cfg(test)]
 mod tests {
@@ -447,6 +474,42 @@ mod tests {
         let o = read_public_key(&other).unwrap();
         assert!(
             verify_clearsigned(&msg, &o)
+                .unwrap_err()
+                .contains("different key")
+        );
+    }
+
+    /// SeedSigner 0.6.0's `seedsigner.0.6.0.sha256` (the four images' hashes)
+    /// and the detached signature published beside it, armored here.
+    const SEEDSIGNER_060_MANIFEST: &str = "\
+0012ae613545eecf6ff40a17967a91f0e89d28f0db1fbafcdd371a58b237b3f2  seedsigner_os.0.6.0.pi02w.img\n\
+750f406c133d17994eb58544aad82b20f1478c8663af303e45b2d9c49c4e9825  seedsigner_os.0.6.0.pi0.img\n\
+749115b3f222f45a20a632996939afa0bb75bc0591979f5be30b0335ebd3f378  seedsigner_os.0.6.0.pi2.img\n\
+78a15b08ed163b1911320e436ea7002cb8daf49c6867fb29b4d5f94dca107cb1  seedsigner_os.0.6.0.pi4.img\n\
+";
+    const SEEDSIGNER_060_SIG: &str = "-----BEGIN PGP SIGNATURE-----\n\niQGzBAABCgAdFiEERnObdLVq2I8UsIgux+9wkAcmARkFAmKnZQ0ACgkQx+9wkAcmARkSjQwAlXPI\nRE5ZXtuI4412npeG4WoHsu70+B+KW/3MlqIqttoH+9EbLHq9TY8gA+T7euht9mgcqdkku9Z3BBv4\nx6+2kAexJf3lfM8mMt1RnYEedBHGJ1WyB06Ltb+Xw+K59kiFD59ctxYFJmUNtFC4tTE8XuEmmkSb\nkIW2/UGtr+P2ZtsZn9Mt1pKBhruD/9j4H8wtASbY9hsIfh9exve6zLvGQCfXZqpUtLG2/uA/UsGw\ns9y9x2KnukENTIszXMWm2Krq4VQ2oIk5cY2BOlCAvMmyyBr9OqgzvxHQSMFvAVZzfdtCOnLwkSbp\ng2RL+8IaW3FQupW+Z8ByhbXpj8rqEQKfFqwt3zb19SMBOIZGn2/kXEH7rnZyw1ji9Fyf99bIvzQt\n9n3E4tYkw5hHGtQN3RUJWKKhqoi6S/GNWyFLI94cp66X3i27yS813WwmTqjfcx6AAXAeiXW5i8Kx\nSBSUWlg/nM8P7n1chLlxW4duFKuK6LaumNJAlgHovJbrxZBgdm01\n-----END PGP SIGNATURE-----\n";
+
+    #[test]
+    fn seedsigner_0_6_0_manifest_verifies() {
+        let k = read_public_key(SEEDSIGNER_KEY).unwrap();
+        assert_eq!(
+            k.fingerprint,
+            wltemu::firmware::sources::SEEDSIGNER_KEY_FINGERPRINT
+        );
+        let m = SEEDSIGNER_060_MANIFEST.as_bytes();
+        verify_detached(m, SEEDSIGNER_060_SIG.as_bytes(), &k).unwrap();
+        // The binary form, as published.
+        let bin = dearmor(SEEDSIGNER_060_SIG, "PGP SIGNATURE").unwrap();
+        verify_detached(m, &bin, &k).unwrap();
+        let bad = SEEDSIGNER_060_MANIFEST.replace("750f406c", "750f406d");
+        assert_eq!(
+            verify_detached(bad.as_bytes(), &bin, &k).unwrap_err(),
+            "the signature does not match"
+        );
+        // Not Coinkite's key.
+        let c = read_public_key(COINKITE_KEY).unwrap();
+        assert!(
+            verify_detached(m, &bin, &c)
                 .unwrap_err()
                 .contains("different key")
         );

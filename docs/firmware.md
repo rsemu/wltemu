@@ -28,6 +28,7 @@ the Batch 2 images, whose names end as the Founder's do).
 | KeepKey | GitHub releases API, `keepkey/keepkey-firmware` (`v*` tags) | `gh-release.tibane.net/...`, GitHub's download host as the fallback | the asset's `digest` (2026 releases on); before that none: **unverified** |
 | Blockstream Jade | `jadefw.blockstream.com/bin/<board>/index.json` (Blockstream's own server, HTTPS) | the same directory | each file's `cmphash` (the SHA-256 of the file as published) |
 | LNbits (Bowser) | GitHub releases API, `lnbits/hardware-wallet` (`Bowser-*-<target>.zip`, `Bowser-HWW-firmware-*.zip`) | `gh-release.tibane.net/...` | the asset's `digest` (every release with assets carries one) |
+| SeedSigner | GitHub releases API, `SeedSigner/seedsigner`, assets `seedsigner_os.*.pi0.img` (one SD-card image per Pi model) | `gh-release.tibane.net/...` | the asset's `digest` (0.8.6 and later); before, the release's `sha256.txt` (`seedsigner.0.6.0.sha256` on 0.6.0), whose detached PGP signature (`.sig`) is checked against SeedSigner's release key (pinned: `4673 9B74 B56A D88F 14B0 882E C7EF 7090 0726 0119`, the fingerprint SeedSigner publishes on keybase.io/seedsigner) on every read; 0.7.0-rc1 and 0.8.5-rc1 publish no signature: **unverified** (native fetcher; the page lists every digest-less image unverified) |
 
 **Trezor fallback.** Trezor's own GitHub repository `trezor/data` carries the
 same `firmware/<slug>/releases.json` (identical for all six models, checked
