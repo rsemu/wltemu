@@ -818,6 +818,51 @@ pub static MODELS: &[Model] = &[
         }],
         status: Status::Runs,
     },
+    // The Classic 1S without its battery (OneKey's product page: "No
+    // Battery", "Powered via USB-C"; Bluetooth listed as on the 1S, which
+    // some retailers dispute). It runs the 1S's images, which tell the two
+    // apart by the BLE co-processor's hardware version: 984 is a Pure
+    // (*from the image's code*: its name, "pure" in Features, no battery in
+    // the status bar; docs/wallets/onekey.md, *Classic 1S Pure*). So the
+    // 1S's board with that one parameter (src/wallet/onekey.rs).
+    Model {
+        id: "onekey-classic1s-pure",
+        vendor: Vendor::OneKey,
+        name: "OneKey Classic 1S Pure",
+        // What the firmware's Features call it beside "classic1s".
+        internal: "pure",
+        // The first release that names it, 3.11.0, was built 2025-03-18 (its
+        // file name's `0318`); earlier ones do not know it.
+        year: 2025,
+        mcu: Chip {
+            part: "STM32F427 (F42x/F43x-class)",
+            role: "Cortex-M4F",
+            trng: true,
+        },
+        secure: &[Chip {
+            part: "THD89 [?] (application: protocol-level stand-in)",
+            role: "secure element: seed, PIN, derivation and signing",
+            trng: true,
+        }],
+        other: &[Chip {
+            part: "BLE module [?] (hardware version 984)",
+            role: "Bluetooth LE; no battery to report",
+            trng: false,
+        }],
+        display: Display {
+            controller: "SSD1306-compatible [?]",
+            width: 128,
+            height: 64,
+            format: PixelFormat::Mono,
+        },
+        input: &[Input::Buttons(&["up", "down", "back", "ok"])],
+        firmware: &[FirmwareSource::GithubReleases {
+            label: "OneKey",
+            repo: "OneKeyHQ/firmware-classic1s",
+            prefix: "classic1s.",
+        }],
+        status: Status::Runs,
+    },
     Model {
         id: "onekey-classic",
         vendor: Vendor::OneKey,

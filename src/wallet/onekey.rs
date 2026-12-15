@@ -139,6 +139,9 @@ struct Board {
     /// Files the factory leaves on the eMMC's first FAT volume
     /// (`EmmcKind::Factory`), by path, likewise stood in.
     factory_files: &'static [(&'static str, &'static [u8])],
+    /// `param` overrides of the wiring, for a model that is another's
+    /// board with a strap or part changed (the Classic 1S Pure).
+    params: &'static [(&'static str, &'static str)],
 }
 
 /// The H7 boards' flash "OTP": 32-byte blocks in the sector at 0x081E0000,
@@ -249,6 +252,17 @@ const CLASSIC1S: Board = Board {
     touch: None,
     factory_otp: &[],
     factory_files: &[],
+    params: &[],
+};
+
+/// Classic 1S Pure: the Classic 1S's board without its battery, on the same
+/// images. What tells the firmware it is a Pure is its BLE co-processor's
+/// hardware version, 984 (*from the image's code*; [`ble::HW_VERSION_PURE`],
+/// docs/wallets/onekey.md, *Classic 1S Pure*): the same wiring with that
+/// one parameter.
+const CLASSIC1S_PURE: Board = Board {
+    params: &[("ble-hw-version", "984")],
+    ..CLASSIC1S
 };
 
 /// Classic: an STM32F205-class part. Its image is linked at 0x08010000 and
@@ -303,6 +317,7 @@ const CLASSIC: Board = Board {
     touch: None,
     factory_otp: &[],
     factory_files: &[],
+    params: &[],
 };
 
 /// Touch and Pro: an STM32H747 (the M7 side) with 150 IRQ vectors. The
@@ -412,6 +427,7 @@ const PRO: Board = Board {
         "/test_res",
         &[0x22, 0x22, 0x22, 0x22, 0, 0, 0, 0, 0x22, 0x22, 0x22, 0x22],
     )],
+    params: &[],
 };
 
 /// Touch: the same MCU, with its own parts in place of the Pro's.
@@ -458,6 +474,7 @@ const TOUCH: Board = Board {
     touch: Some(TouchCtl::Cst3xx),
     factory_otp: &[],
     factory_files: &[],
+    params: &[],
 };
 
 /// The STM32H7 boards' **boardloader stand-in**: what the published
@@ -620,7 +637,9 @@ fn bootloader_for<'a>(board: &Board, file: &'a [u8]) -> Result<&'a [u8]> {
 fn board_for(model: &Model, img: &TrezorImage) -> Result<&'static Board> {
     match model.internal {
         "classic1s" if img.magic == *b"TRZF" && img.model == Some(*b"C2B2") => Ok(&CLASSIC1S),
-        "classic1s" => Err(Error::WrongModel),
+        // The Pure runs the 1S's images (the same `C2B2` tag).
+        "pure" if img.magic == *b"TRZF" && img.model == Some(*b"C2B2") => Ok(&CLASSIC1S_PURE),
+        "classic1s" | "pure" => Err(Error::WrongModel),
         // The Classic shares the Trezor One's `T1B1` tag; its 2.x releases
         // carry none (on bootloader 2.0.0 they stop at "Unknown bootloader
         // detected", their own check: docs/wallets/onekey.md).
@@ -832,6 +851,9 @@ impl OneKey {
                 .resolve
                 .params
                 .push((alloc::string::String::from("seed"), alloc::format!("{s}")));
+        }
+        for &(k, v) in board.params {
+            options.resolve.params.push((k.into(), v.into()));
         }
         capture::install(&mut options).map_err(rs)?;
         let keys = keys::open(&options.realize.hosts, DEFAULT_KEYPAD_PORT).map_err(rs)?;

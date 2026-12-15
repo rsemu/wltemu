@@ -83,4 +83,11 @@
   # -- Bluetooth / power co-processor on USART2 (PA2/PA3, AF7): frames
   # `5A A5 len cmd .. xor` (src/wallet/onekey/ble.rs). A protocol-level
   # model; its firmware is not run.
-  object ble "onekey.ble" { link = "ble", clock = hse, seed = seed }
+  #
+  # Its hardware version is what tells the firmware which product it runs
+  # on: 984 makes it a Classic 1S Pure, the 1S without a battery (the
+  # device's name, no battery in the status bar; *from the image's code*,
+  # docs/wallets/onekey.md, *Classic 1S Pure*). The Pure is this board with
+  # `ble-hw-version = 984` (src/wallet/onekey.rs); 3300 [?] for the 1S.
+  param ble-hw-version = 3300
+  object ble "onekey.ble" { link = "ble", clock = hse, seed = seed, hw-version = ble-hw-version }

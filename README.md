@@ -15,7 +15,7 @@ compared across versions, and driven by scripts.
   the Mk2 board too, which no fetchable image starts (its releases carry
   the Mk3's bootloader: [`docs/wallets/coldcard.md`](docs/wallets/coldcard.md), *Mk2*)
 - **Trezor**: Model One, Model T, Safe 3, Safe 5, Safe 7
-- **OneKey**: Classic, Classic 1S, Touch, Pro
+- **OneKey**: Classic, Classic 1S, Classic 1S Pure, Touch, Pro
 - **BitBox02**: with the ATECC608 or the OPTIGA Trust M, and the Nova
 - **Foundation**: Passport Founder's Edition, Passport (Batch 2)
 - **Krux**: M5StickV, Maix Amigo, Maix Dock, Maix Cube, Yahboom K210 module,

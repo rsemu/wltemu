@@ -19,6 +19,7 @@ purecrypto primitives).
 | `passphrase.wlt` | passphrase protection enabled on the device; `TREZOR` from the host, confirmed on the device ("Confirm Passphrase"), the SE's seed computed with it | the passphrase seed's address |
 | `sign-btc.wlt` | `SignTx`: output, amount, total and fee confirmed, then "Do you want to sign this Bitcoin transaction?"; the SE signs the input's digest | BIP-143/ECDSA verification against the spent output; outputs and fee |
 | `sign-message.wlt` | `SignMessage`, confirmed on the device; signed by the SE | public-key recovery against the address |
+| `pure.wlt` | the Classic 1S Pure (`onekey-classic1s-pure`): Device Info names the model "OneKey Classic 1S Pure" (3.11.0 on; earlier releases name it a 1S) | the firmware's own name for the board whose co-processor reports hardware version 984 |
 
 What differs from the Classic's: the language list comes first ("English"
 picked), "to continue" for "key to continue", "Enter your 12-words",
@@ -46,6 +47,18 @@ crates (2026-12-13): 100 of 100.
 ```sh
 wltemu matrix --model onekey-classic1s --versions all --jobs 3 \
   --scenario onboarding.wlt,restore.wlt,passphrase.wlt,sign-btc.wlt,sign-message.wlt
+```
+
+**The Classic 1S Pure** runs the same five on the same releases: it is the
+1S's board with its BLE co-processor reporting hardware version 984, which
+is how the firmware knows it is a Pure (docs/wallets/onekey.md, *Classic 1S
+Pure*). 6 of 6 with `pure.wlt` on 3.21.0 (2026-12-16), the virtual times and
+screens the 1S's; `restore.wlt` and `sign-message.wlt` on 3.11.0, 3.10.2 and
+3.7.1 as well:
+
+```sh
+wltemu matrix --model onekey-classic1s-pure --versions 3.21.0 --jobs 2 \
+  --scenario onboarding.wlt,restore.wlt,passphrase.wlt,sign-btc.wlt,sign-message.wlt,pure.wlt
 ```
 
 ## Prerequisites

@@ -35,6 +35,7 @@ does.
 |---|---|---|---|
 | Classic | **scenarios run** (native: onboarding, restore, passphrase, signing) | the stock **bootloader 2.0.0** (from the `classic-boot` updater; `bootloader auto`) hands over to **application 3.12.0**, which talks to its SE (I2C1, PB8/PB9, 0x10) through the `onekey.thd89` model, takes its four keys (`ok` PC2, `up` PC3, `down` PC5, `back` PA1) and speaks the Trezor wire protocol on USB. A new wallet is generated, its words read off the OLED, the device's word quiz answered and a PIN set, all on the device; a phrase is typed in letter by letter; addresses, a passphrase wallet, a message and a transaction are signed over USB and checked independently (*Scenarios*, below) | — (the BLE co-processor is answered only for its version; the SE model's unknown commands, see *Secure element*) |
 | Classic 1S | **scenarios run** (native: onboarding, restore, passphrase, signing; every loadable release, 3.7.1 to 3.21.0) | the stock **bootloader the 3.21.0 application carries**, then the 3.21.0 application (and each earlier one, with the session of *Before 3.21.0*): its SE handshake, its **BLE co-processor's** check (version, the public key it pins in OTP, its lock, a signature over a challenge, the hardware version: *BLE co-processor*), then its **SE session** (an ECDH key agreement with the SE key it pins in OTP, SHA-256-derived keys, an HMAC confirmation) and every wallet operation through the **encrypted, MAC'd envelope**, answered by `onekey.thd89`'s protocol-level stand-in for OneKey's encrypted applet: settings storage, PIN, mnemonic, the BIP-39 seed (with a passphrase), BIP-32 derivation, ECDSA signing (*Classic 1S: the SE protocol*). The Classic's five scenarios run, adapted to its screens (`scenarios/onekey-classic1s/`) | — (the applet's commands the scenarios do not use, see *Classic 1S: the SE protocol*) |
+| Classic 1S Pure | **scenarios run** (the 1S's five, `--model onekey-classic1s-pure`, and `pure.wlt`) | the Classic 1S's board and its releases, its BLE co-processor reporting hardware version **984**, which is what makes the firmware a Pure: "MODEL: OneKey Classic 1S Pure" under Device Info, `pure` and device type 6 in Features, no battery in the status bar (*Classic 1S Pure*) | as the 1S |
 | Pro | **runs: onboarding, restore, passphrase, signing** | the published **bootloader 2.8.4** on the *boardloader stand-in*, on rsemu's **`stm32h747`**: its first boot pins its four SEs' keys in OTP (`onekey.thd89`, variant `pro`: the 1S's pre-3.21.0 session and envelope, a key minted per SE), then **Factory Mode** on USB (serial number, a stand-in certificate written into the master SE, reboot); rebooted, it checks its **BLE co-processor** on UART4 (version, key pinned, a signed challenge) and starts **application 4.21.0**, which opens its SE sessions, mounts the two FAT volumes of its eMMC with OneKey's resource package and draws **"Language"**; on the device: a PIN, a new wallet's 12 words and the quiz, or "abandon x11 about" typed in; the lock screen, the PIN, the home screen; **USB** up (`1209:53C1`): addresses, an account key, a passphrase entered on the device, a transaction and a message signed (*Pro bootloader 2.8.4* and the sections after it, below; `scenarios/onekey-pro/`) | the application's own factory tests (NFC, fingerprint, flash LED) and burn-in are passed by a declared stand-in (their OTP records and `0:test_res`); no stop-gap since rsemu 0.0.30 (*rsemu issues*); the JPEGs (wallpapers, their thumbnails) decode through rsemu's JPEG codec, MDMA and DMA2D since rsemu 0.0.32 (rsemu#234, #235 fixed; *Pro application 4.21.0*); no fingerprint sensor, NFC or camera image |
 | Touch | **scenarios run** (onboarding, restore, passphrase, signing; from a blank board, through the bootloader's factory flow; every release from 4.0.0 to 4.12.0) | the published **bootloader 2.5.2** (from `touch/v4.10.0`) on the *boardloader stand-in*, on rsemu's **`stm32h747`**, 4.12.0's tail in the QUADSPI NOR: it records 32 bytes at 0x081E01E0 (its first boot), draws its red / green / blue colour bars, takes a tap on its **CST3xx** touch controller (I2C1, 0x1A), runs a **factory touch test**, **provisions its ATECC** on PD13 (bit-banged single wire; slot 0's lock goes through since rsemu 0.0.29, rsemu#195), runs its **factory tests** and shows **"Factory Mode" on USB** (the OTG_HS on its ULPI PHY attaches since 0.0.29, rsemu#199), where it takes a serial number and a certificate; rebooted, it starts the **4.12.0 application**, which talks to its ATECC (its edges exact since 0.0.29, rsemu#201), mounts the two FAT volumes of its eMMC, reads its fonts and icons off the first (OneKey's resource package, fetched at run time and laid out as the factory does: *Touch: the eMMC*) and runs its set-up on its touch screen: a new wallet (its words read off the screen, its quiz answered, a PIN) or one restored by typing its words; over USB it speaks the Trezor wire protocol, and the addresses it reports check out; it signs a transaction (reviewed on its screen, "Slide to Sign") and a message, and takes a passphrase typed on its keyboard (*Touch: onboarding*, *Touch: signing and the passphrase*, *Touch: across releases*, below) | no stop-gap since rsemu 0.0.30 (MDMA and the JPEG codec are rsemu's: *Touch: MDMA and JPEG*); 3.4.0, the one release of the first UI, has no fonts in the package OneKey pairs with it (*Touch: across releases*) |
 
@@ -1560,6 +1561,62 @@ answered "not supported", and the Classic's glyph font, copied as the
 1S's, reads every screen the scenarios read on every release: no glyph
 had to be learned.
 
+## Classic 1S Pure
+
+The Classic 1S without its battery. **Hardware** (OneKey's product page
+and its series comparison, 2026-12-16; hardware sources only): "No
+Battery", "Battery-free design, Powered via USB-C"; otherwise the 1S's
+specification: one EAL6+ secure element, the 1.54" 128 x 64 monochrome
+OLED, buttons, 86 x 52 x 5.2 mm, 18.3 g (the 1S: 20.5 g with its 110 mAh
+cell), an operating range of -20 to 55 °C (the 1S: 0 to 45 °C, its cell's).
+Connectivity is listed as "USB-C · Bluetooth" for both: OneKey's own page
+gives the Pure Bluetooth, where some retailers list USB-C only. No FCC
+filing of its own was found (the image names the 1S's, `FCC ID: 2BB8VC1`,
+on its certification page; *from the image's code*, 0x0802F04A); the
+board's markings stay unconfirmed until someone opens one [?].
+
+**What the firmware does differently** (*from the image's code*,
+application 3.21.0, and its bootloader at 0x08000000; no source read).
+Every difference hangs on one test, `ble_hw_ver == 984` (0x0808BC44 in
+the application, 0x08007128 in the bootloader): the hardware version the
+BLE co-processor reports to `0F 01 01` (*BLE co-processor*). With 984:
+
+| where | 984 (Pure) | 3300, 2072 (1S) |
+|---|---|---|
+| the model's name, 0x0801C08C (Device Info, the certification page) | "OneKey Classic 1S Pure" | "OneKey Classic 1S" |
+| Features field 521, 0x0801DCEA (and the bootloader's, 0x08000FA4) | `pure` | `classic1s` |
+| Features field 600, 0x0801DB4C | 6 | 1 |
+| the status bar, 0x0801CF28 and 0x0802AF6C | no battery icon (24 px wide) | the battery's icon by level (40 px) |
+| low-battery and charging screens, 0x0802AFA4 and 0x0802E110 | skipped | shown |
+
+So the Pure is told apart by its co-processor, not by a missing fuel gauge
+(the 1S has none on the MCU's buses either: its battery level, too, comes
+from the co-processor, commands the model does not answer, *BLE
+co-processor*). Its Bluetooth screens stay (Device Info lists a Bluetooth
+name and version on the Pure as on the 1S), which agrees with OneKey's page:
+the Pure has the co-processor and its radio.
+
+**The model**: the 1S's board, `machines/onekey-classic1s.board`, with
+its one parameter `ble-hw-version = 984` (`onekey.ble`'s `hw-version`;
+`CLASSIC1S_PURE` in src/wallet/onekey.rs), catalog id
+`onekey-classic1s-pure`, internal name `pure` (Features' own). Which
+hardware version a 1S reports, 3300 or 2072, is not known (3300 here [?]);
+984 for the Pure is the firmware's own test.
+
+**Black-box, run 2026-12-16** (3.21.0): the 1S's five scenarios pass on
+it unchanged (`wltemu matrix --model onekey-classic1s-pure`: 6 of 6 with
+`pure.wlt`), with the same virtual times and screens (`sign-message.wlt`:
+87 160 ms, final screen `ac2093efa6f75284`, as on the 1S; the home screen
+draws no battery on either, since the model reports no level).
+`pure.wlt` reads "OneKey Classic 1S Pure" off Device Info; Features over
+USB carry `pure` (field 521) and 6 (field 600) where the 1S's carry
+`classic1s` and 1; in the menus the status bar packs the lock and USB icons
+where the 1S leaves the battery's place between them. 3.11.0 (built
+2025-03-18) is the first release that names the Pure; 3.10.2 and 3.7.1
+also run on a 984 co-processor (`restore.wlt` and `sign-message.wlt`
+pass), as a 1S by name: on 3.10.2 Device Info reads "OneKey Classic 1S",
+so `pure.wlt` fails there, as it should.
+
 ## OneKey Mini
 
 A catalog entry, `onekey-mini`, status *planned*: no board, because one
@@ -1629,8 +1686,13 @@ file OneKey itself serves.
   (*Classic 1S: the SE protocol*).
 - The BLE co-processor (USART2 frames `5A A5 …`): its version, key,
   signature and hardware version are answered; its real version, key
-  provisioning and hardware version are not known; the Classic's
-  `04`/`05` requests are never answered.
+  provisioning and hardware version are not known (a 1S's: 3300 or 2072;
+  a Pure's is 984 by the firmware's own test); the Classic's
+  `04`/`05` requests are never answered; the 1S's battery commands are
+  not answered, so neither board shows a battery level.
+- The Classic 1S Pure: its board (whether it is the 1S's PCB without the
+  cell and charger, as its firmware treats it) and its year (3.11.0,
+  March 2025, is the first release that names it) [?].
 - The Touch and Pro boardloader: unpublished. What the stand-in does is what
   was seen to be needed; the clock tree it leaves, the SDRAM's geometry,
   the panel's timings, its DSI set-up and its controller are not known.

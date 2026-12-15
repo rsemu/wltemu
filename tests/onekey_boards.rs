@@ -61,6 +61,11 @@ fn classic1s_runs_the_bootloader_its_image_carries() {
     let f = w.frame();
     assert_eq!((f.width, f.height), (128, 64));
     assert!(w.diag().contains("pc=0x08000100"), "{}", w.diag());
+    // The Pure is the same board, its co-processor's hardware version set:
+    // the same image runs the same way.
+    let mut pure = open("onekey-classic1s-pure", &img).expect("the Pure builds");
+    pure.run_for(2_000_000).expect("runs");
+    assert!(pure.diag().contains("pc=0x08000100"), "{}", pure.diag());
     w.input(InputEvent::Button {
         index: 0,
         down: true,
@@ -74,6 +79,7 @@ fn a_classic1s_image_is_not_a_classic_one() {
     assert!(open("onekey-classic", &img).is_err());
     let img = trzf(b"T1B1", &[0u8; 64]);
     assert!(open("onekey-classic1s", &img).is_err());
+    assert!(open("onekey-classic1s-pure", &img).is_err());
 }
 
 #[test]

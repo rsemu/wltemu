@@ -25,7 +25,7 @@
 //! | `0B 00` | 1S application, first boot: get the public key | `0B 40` + X ‖ Y |
 //! | `0B 01` | 1S application, first boot: lock the public key | `0B 01 00` (status 0: done) |
 //! | `0C` + 16 bytes | 1S application, every boot: sign a challenge | `0C 40` + r ‖ s |
-//! | `0F 01 01` | 1S application, version 1.5.3 on: get the hardware version | `0F 02` + 3300 LE [?] |
+//! | `0F 01 01` | 1S application, version 1.5.3 on: get the hardware version | `0F 02` + `hw-version` LE (3300 [?] by default; 984 on the Classic 1S Pure) |
 //!
 //! The key is a secp256k1 key minted by the emulator from the board's
 //! `seed` ([`Ble::public_key`]); the signature is ECDSA over the SHA-256 of
@@ -79,6 +79,8 @@ struct State {
     /// The OneKey Pro's command set ([`super::blepro`]) instead of the
     /// Classic's.
     pro: bool,
+    /// The hardware version `0F 01 01` answers (`hw-version`).
+    hw_version: u16,
 }
 
 impl State {
@@ -111,7 +113,7 @@ impl State {
                 let reply = if self.pro {
                     super::blepro::answer(&self.key, &payload)
                 } else {
-                    answer(&self.key, &payload)
+                    answer(&self.key, self.hw_version, &payload)
                 };
                 if self.log.len() < 4096 {
                     self.log.push(payload);
@@ -138,11 +140,18 @@ impl State {
 /// beside its "Please update BLE"; 1.5.3 is the newest it names.
 pub const VERSION: &str = "1.5.3";
 
-/// The hardware version the model reports [?]. The 1S application takes
-/// only 984, 2072 or 3300 (anything else and it asks again); 984 selects
-/// other assets in a few places (*from the image's code*). Which one a
-/// given device reports is not known.
+/// The hardware version the model reports by default [?]. The 1S
+/// application takes only 984, 2072 or 3300 (anything else and it asks
+/// again). Which of 2072 and 3300 a Classic 1S reports is not known.
 pub const HW_VERSION: u16 = 3300;
+
+/// The hardware version of the Classic 1S Pure's co-processor: 984 is what
+/// makes the 1S firmware a Pure (*from the image's code*, application
+/// 3.21.0: the device name "OneKey Classic 1S Pure" at 0x0801C08C, the
+/// Features' "pure" at 0x0801DCEA, no battery in the status bar at
+/// 0x0801CF28 and 0x0802AF6C; the bootloader's Features at 0x08000FA4;
+/// docs/wallets/onekey.md, *Classic 1S Pure*).
+pub const HW_VERSION_PURE: u16 = 984;
 
 /// The co-processor's key from the board's seed: the SHA-256 of a label and
 /// the seed, re-hashed until it is a valid scalar. Minted, never a real
@@ -174,7 +183,7 @@ pub(super) fn public_key(key: &[u8; 32]) -> Option<[u8; 64]> {
 /// byte 4 as its command, byte 5 as the length of what follows
 /// (docs/wallets/onekey.md, *BLE co-processor*). Requests are `CMD LEN
 /// ARG..` for the queries, `CMD ARG..` for the key commands.
-fn answer(key: &[u8; 32], request: &[u8]) -> Option<Vec<u8>> {
+fn answer(key: &[u8; 32], hw_version: u16, request: &[u8]) -> Option<Vec<u8>> {
     match request {
         // Get version: the version string, at most 14 bytes.
         [0x06, 0x01, 0x01] => {
@@ -202,7 +211,7 @@ fn answer(key: &[u8; 32], request: &[u8]) -> Option<Vec<u8>> {
         }
         // Get the hardware version: two bytes, little-endian.
         [0x0F, 0x01, 0x01] => {
-            let [lo, hi] = HW_VERSION.to_le_bytes();
+            let [lo, hi] = hw_version.to_le_bytes();
             Some(vec![0x0F, 0x02, lo, hi])
         }
         _ => None,
@@ -237,6 +246,7 @@ impl Ble {
         let seed = r.or("seed", 0x626c_655f_6b65_7931u64)?;
         let variant = r.or_enum("variant", "classic", &["classic", "pro"])?;
         let pro = variant == "pro";
+        let hw_version = r.or_range("hw-version", u64::from(HW_VERSION), 0..=0xffff)? as u16;
         r.finish()?;
         let side = Side::parse(side).unwrap_or(Side::B);
         Ok(Ble {
@@ -246,6 +256,7 @@ impl Ble {
                 State {
                     key: mint_key(seed),
                     pro,
+                    hw_version,
                     ..State::default()
                 },
             ),
@@ -328,6 +339,12 @@ static CLASS: DeviceClass = DeviceClass {
             required: false,
             summary: "`classic` (the Classic and Classic 1S, default) or `pro` (the OneKey Pro's command set)",
         },
+        PropertySpec {
+            name: "hw-version",
+            kind: ValueKind::Uint,
+            required: false,
+            summary: "the hardware version `0F 01 01` answers (default 3300; 984 on the Classic 1S Pure)",
+        },
     ],
     construct: |props| Ok(Box::new(Ble::new(props)?)),
 };
@@ -396,7 +413,8 @@ pub fn install(
             .prop(PropSchema::new("link", ValueKind::Str).required())
             .prop(PropSchema::new("side", ValueKind::Str))
             .prop(PropSchema::new("seed", ValueKind::Uint))
-            .prop(PropSchema::new("variant", ValueKind::Str)),
+            .prop(PropSchema::new("variant", ValueKind::Str))
+            .prop(PropSchema::new("hw-version", ValueKind::Uint).range(0, 0xffff)),
     );
     bindings.bind(CLASS_NAME, move |props| {
         let dev = Arc::new(Ble::new(props)?);
@@ -449,11 +467,15 @@ mod tests {
         // The key commands: the public key, its lock, a signature that
         // verifies against it over SHA-256 of the challenge.
         let key = mint_key(1);
-        let pk = answer(&key, &[0x0B, 0x00]).unwrap();
+        let pk = answer(&key, HW_VERSION, &[0x0B, 0x00]).unwrap();
         assert_eq!(&pk[..2], &[0x0B, 0x40]);
-        assert_eq!(answer(&key, &[0x0B, 0x01]), Some(vec![0x0B, 0x01, 0x00]));
+        assert_eq!(
+            answer(&key, HW_VERSION, &[0x0B, 0x01]),
+            Some(vec![0x0B, 0x01, 0x00])
+        );
         let sig = answer(
             &key,
+            HW_VERSION,
             &[0x0C, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
         )
         .unwrap();
@@ -471,8 +493,13 @@ mod tests {
                 .is_ok()
         );
         assert_eq!(
-            answer(&key, &[0x0F, 0x01, 0x01]),
+            answer(&key, HW_VERSION, &[0x0F, 0x01, 0x01]),
             Some(vec![0x0F, 0x02, 0xE4, 0x0C])
+        );
+        // The Pure's: 984, little-endian.
+        assert_eq!(
+            answer(&key, HW_VERSION_PURE, &[0x0F, 0x01, 0x01]),
+            Some(vec![0x0F, 0x02, 0xD8, 0x03])
         );
         // Requests the model does not know get no answer.
         let mut s = State::default();
