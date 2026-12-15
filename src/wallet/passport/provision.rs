@@ -49,7 +49,8 @@ use alloc::vec::Vec;
 
 use rsemu_core::rand::{Stream, derive_seed};
 
-/// Where the secrets page is.
+/// Where the secrets page is on a Founder's Edition (a Batch 2 board's is
+/// at `0x0803FF00`: [`crate::firmware::passport::Edition::secrets_page`]).
 pub const PAGE: u32 = 0x0801_FF00;
 /// Offsets in it.
 const PAIRING: usize = 0x00;
@@ -154,9 +155,10 @@ impl Provision {
             .collect()
     }
 
-    /// Write the secrets page into `flash` (which starts at `base`).
-    pub fn write_page(&self, flash: &mut [u8], base: u32) {
-        let at = (PAGE - base) as usize;
+    /// Write the secrets page, at `page`, into `flash` (which starts at
+    /// `base`).
+    pub fn write_page(&self, flash: &mut [u8], base: u32, page: u32) {
+        let at = (page - base) as usize;
         let page = &mut flash[at..at + 256];
         page[PAIRING..PAIRING + 32].copy_from_slice(&self.pairing);
         page[SERIAL..SERIAL + 9].copy_from_slice(&self.serial);
@@ -222,7 +224,7 @@ mod tests {
         assert_eq!(&a.serial[..2], &[0x01, 0x23]);
         assert_eq!(a.serial_hex().len(), 18);
         let mut flash = vec![0xffu8; 128 << 10];
-        a.write_page(&mut flash, 0x0800_0000);
+        a.write_page(&mut flash, 0x0800_0000, PAGE);
         assert_eq!(&flash[0x1ff00..0x1ff20], &a.pairing);
         assert_eq!(&flash[0x1ff71..0x1ff91], &a.hash_cache);
         assert!(flash[0x1ff91..].iter().all(|&b| b == 0xff));

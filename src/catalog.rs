@@ -1054,6 +1054,89 @@ pub static MODELS: &[Model] = &[
         // docs/wallets/passport.md.
         status: Status::Runs,
     },
+    // The Passport of 2022 on ("Batch 2"): the same MCU, secure element,
+    // keypad controller and camera as the Founder's Edition, around a colour
+    // IPS LCD, a Li-ion cell with a charger and a fuel gauge, and USB-C for
+    // power. Hardware from Foundation's own repository for it
+    // (Foundation-Devices/passport2-hardware, main board A5: schematic, ODB++
+    // netlist, BOM). docs/wallets/passport.md, *Passport (Batch 2)*.
+    Model {
+        id: "passport-batch2",
+        vendor: Vendor::Foundation,
+        name: "Passport (Batch 2)",
+        internal: "batch2",
+        year: 2022,
+        mcu: Chip {
+            part: "STM32H753VIT6",
+            role: "Cortex-M7 @ 480 MHz, 2 MiB flash, 1 MiB SRAM, CRYP and HASH",
+            trng: true,
+        },
+        secure: &[Chip {
+            part: "ATECC608A",
+            role: "secure element on a single-wire line (PA0)",
+            trng: true,
+        }],
+        other: &[
+            Chip {
+                part: "ADP5587",
+                role: "keypad controller on I2C2, every key a GPI",
+                trng: false,
+            },
+            Chip {
+                part: "OVM7690",
+                role: "camera on the DCMI, SCCB on I2C1",
+                trng: false,
+            },
+            Chip {
+                part: "W25Q64JV",
+                role: "64 Mbit SPI NOR on SPI4",
+                trng: false,
+            },
+            Chip {
+                part: "avalanche noise source",
+                role: "two noise channels on ADC1/2 (PC0, PC1)",
+                trng: false,
+            },
+            Chip {
+                part: "microSD",
+                role: "removable storage on SDMMC1",
+                trng: false,
+            },
+            Chip {
+                part: "BQ27520-G4",
+                role: "fuel gauge on I2C2",
+                trng: false,
+            },
+            Chip {
+                part: "BQ25050",
+                role: "Li-ion charger from USB-C (power only)",
+                trng: false,
+            },
+            Chip {
+                part: "CAT24C04",
+                role: "4 Kbit EEPROM on I2C2",
+                trng: false,
+            },
+        ],
+        display: Display {
+            controller: "ST7789 [?] (2\" IPS)",
+            width: 240,
+            height: 320,
+            format: PixelFormat::Rgb565,
+        },
+        // The Founder's labels, by the netlist's key names (KBD_K0-K17 on
+        // the same switches on both boards); machines/passport-batch2.board.
+        input: &[Input::Keypad(&[
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "up", "down", "left", "right",
+            "back", "select", "fn", "power",
+        ])],
+        firmware: &[FirmwareSource::GithubReleases {
+            label: "Passport",
+            repo: "Foundation-Devices/passport2",
+            prefix: "v*-passport.bin!-founders-",
+        }],
+        status: Status::Boots,
+    },
     // ---- Krux (selfcustody) ------------------------------------------------
     // MIT/Apache-2.0 firmware (MaixPy with Krux frozen in) for Kendryte K210
     // boards made by others. One release zip carries every board's kboot

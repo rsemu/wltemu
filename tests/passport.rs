@@ -1,10 +1,12 @@
-//! The Passport Founder's Edition board: it composes, realizes, starts the
-//! firmware from its own vector table (direct boot), and takes input.
+//! The Passport boards (Founder's Edition, Batch 2): each composes,
+//! realizes, starts the firmware from its own vector table (direct boot; on
+//! Batch 2 through the bootloader stand-in), and takes input.
 //!
-//! Firmware is never committed (CLAUDE.md), so the CI test boots a synthetic
-//! image: an `SSAP` header around a vector table and a loop. A published
-//! image (`v<version>-founders-passport.bin` from
-//! github.com/Foundation-Devices/passport2) can be pointed at with
+//! Firmware is never committed (CLAUDE.md), so the CI tests boot synthetic
+//! images: an `SSAP` (`PASS`) header around a vector table and a loop. A
+//! published image (`v<version>-founders-passport.bin` or
+//! `v<version>-passport.bin` from github.com/Foundation-Devices/passport2,
+//! the board chosen by its magic) can be pointed at with
 //! `WLTEMU_PASSPORT_BIN`; `WLTEMU_PASSPORT_MS` sets how long it runs
 //! (default 2 s of virtual time), `WLTEMU_PASSPORT_PNG` where its last
 //! screen goes, and `WLTEMU_PASSPORT_PEEK=0xADDR+0xLEN,...` words to dump.
@@ -18,10 +20,15 @@
 use wltemu::wallet::passport::open_board;
 use wltemu::wallet::{CameraImage, InputEvent, Wallet};
 
-/// A Passport image whose code is `code`, linked at 0x08020800.
+/// A Founder's Edition image whose code is `code`, linked at 0x08020800.
 fn image(code: &[u8]) -> Vec<u8> {
+    image_with(b"SSAP", code)
+}
+
+/// A Passport image with `magic` whose code is `code`.
+fn image_with(magic: &[u8; 4], code: &[u8]) -> Vec<u8> {
     let mut f = vec![0u8; 0x800];
-    f[..4].copy_from_slice(b"SSAP");
+    f[..4].copy_from_slice(magic);
     f[8..20].copy_from_slice(b"Dec 06, 2026");
     f[0x16..0x1b].copy_from_slice(b"0.0.1");
     f[0x1e..0x22].copy_from_slice(&(code.len() as u32).to_le_bytes());
@@ -55,6 +62,34 @@ fn the_firmware_starts_from_its_own_vector_table() {
     w.run_for(1_000_000).expect("runs with keys down");
     // The MCU's RNG and the secure element.
     assert_eq!(w.entropy().len(), 2);
+}
+
+#[test]
+fn a_batch2_image_starts_through_the_bootloader_stand_in() {
+    // Linked at 0x08040800: SP at the top of the AXI SRAM, reset handler a
+    // `b .` at 0x08040840.
+    let mut code = vec![0u8; 0x44];
+    code[0..4].copy_from_slice(&0x2408_0000u32.to_le_bytes());
+    code[4..8].copy_from_slice(&0x0804_0841u32.to_le_bytes());
+    code[0x40..0x42].copy_from_slice(&[0xfe, 0xe7]);
+    let mut w = open_board(&image_with(b"PASS", &code)).expect("board builds");
+    assert_eq!(w.model().id, "passport-batch2");
+    w.run_for(20_000_000).expect("runs");
+    let d = w.diag();
+    assert!(d.contains("pc=0x08040840"), "{d}");
+    // The stand-in left the LCD's control lines outputs, high (PA8 reset,
+    // PA15 select; PE15 D/C), and the firmware's vector table is in force.
+    assert_eq!(w.peek32(0x5802_0014).map(|v| v & 0x8100), Some(0x8100));
+    assert_eq!(w.peek32(0x5802_1000).map(|v| v >> 30), Some(1));
+    let f = w.frame();
+    assert_eq!((f.width, f.height), (240, 320));
+    for index in 0..18 {
+        w.input(InputEvent::Button { index, down: true });
+    }
+    w.run_for(1_000_000).expect("runs with keys down");
+    // An image runs only on its own board.
+    assert!(wltemu::wallet::open("passport-founders", &image_with(b"PASS", &code)).is_err());
+    assert!(wltemu::wallet::open("passport-batch2", &image(&code)).is_err());
 }
 
 #[test]

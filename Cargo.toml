@@ -225,9 +225,10 @@ onekey = [
     "rsemu-dev-storage/dev-emmc",
 ]
 
-# Foundation Passport, Founder's Edition: the STM32H753VIT6 (Cortex-M7) with
-# the ATECC608A on a single-wire line, the Sharp memory LCD, the ADP5587
-# keypad controller, the OVM7690 camera on the DCMI and the SPI NOR.
+# Foundation Passport, Founder's Edition and Batch 2: the STM32H753VIT6
+# (Cortex-M7) with the ATECC608A on a single-wire line, the Sharp memory LCD
+# (Founder's) or an ST7789-class colour LCD (Batch 2), the ADP5587 keypad
+# controller, the OVM7690 camera on the DCMI and the SPI NOR.
 # docs/wallets/passport.md.
 passport = [
     "rsemu-dev-stm32/machine-stm32h753",
@@ -235,6 +236,8 @@ passport = [
     "rsemu-bus/bus-swi",
     "rsemu-dev-secure/dev-atecc",
     "rsemu-dev-display/dev-sharp-memlcd",
+    # The Batch 2 board's colour LCD.
+    "rsemu-dev-display/dev-st77xx",
     "rsemu-dev-periph/dev-adp5587",
     "rsemu-dev-periph/dev-camera",
     "rsemu-dev-storage/dev-flash-spinor",

@@ -549,8 +549,18 @@ pub fn github_asset_url(repo: &str, tag: &str, asset: &str) -> String {
 /// `bitcoin-games` in `catcard-mk3-bitcoin-games-7.0.0.dfu`). A pattern
 /// without `*` is a prefix; with one, the asset must start with what comes
 /// before it and end with what comes after (`v*-founders-passport.bin`,
-/// whose asset names start with the version).
+/// whose asset names start with the version). A `!` ends the pattern and
+/// starts text the asset's name must not contain: `v*-passport.bin!-founders-`
+/// is the Passport (Batch 2) images and not the Founder's Edition ones, whose
+/// names end the same way.
 pub fn asset_flavour<'a>(pattern: &str, name: &'a str) -> Option<&'a str> {
+    let (pattern, unless) = match pattern.split_once('!') {
+        Some((p, u)) => (p, Some(u)),
+        None => (pattern, None),
+    };
+    if unless.is_some_and(|u| name.contains(u)) {
+        return None;
+    }
     match pattern.split_once('*') {
         None => name.strip_prefix(pattern),
         Some((head, tail)) => name
@@ -1191,6 +1201,11 @@ mod tests {
         assert_eq!(asset_flavour(pp, "v2.4.0-founders-passport.bin"), Some(""));
         assert_eq!(asset_flavour(pp, "v2.4.0-passport.bin"), None);
         assert_eq!(asset_flavour(pp, "v2.4.0-founders-passport.bin.sig"), None);
+        let b2 = "v*-passport.bin!-founders-";
+        assert_eq!(asset_flavour(b2, "v2.4.0-passport.bin"), Some(""));
+        assert_eq!(asset_flavour(b2, "v2.2.0-beta-13-passport.bin"), Some(""));
+        assert_eq!(asset_flavour(b2, "v2.4.0-founders-passport.bin"), None);
+        assert_eq!(asset_flavour(b2, "v2.4.0-passport.bin.sig"), None);
         assert_eq!(asset_flavour("krux-v*.zip", "krux-v26.11.0.zip"), Some(""));
         assert_eq!(asset_flavour("krux-v*.zip", "krux-v24.11.1.zip.sig"), None);
     }

@@ -1,6 +1,9 @@
-//! Foundation Passport, Founder's Edition (docs/wallets/passport.md):
-//! rsemu's STM32H753VIT6 with the board wiring in
-//! `machines/passport-founders.board`.
+//! Foundation Passport (docs/wallets/passport.md): rsemu's STM32H753VIT6
+//! with the board wiring in `machines/passport-founders.board` (the
+//! Founder's Edition) or `machines/passport-batch2.board` (the Passport of
+//! 2022 on, "Batch 2"). The two boards share the MCU, the secure element and
+//! its provisioning, the keypad controller, the camera and the card slot, so
+//! one [`Passport`] runs both; [`Board`] holds what differs.
 //!
 //! The firmware derives from Coldcard's and is partly GPL: its source is never
 //! read (CLAUDE.md). Everything here is the hardware repository's, the parts'
@@ -9,12 +12,14 @@
 //! # Direct boot (lower fidelity)
 //!
 //! Foundation publishes the firmware (`v<version>-founders-passport.bin`,
-//! [`crate::firmware::passport`]) but no bootloader image. So the image is
+//! `v<version>-passport.bin`, [`crate::firmware::passport`]) but no
+//! bootloader image. So the image is
 //! programmed where it is linked — its 2 KiB header at `0x08020000`, the
-//! vector table at `0x08020800` — and the core comes out of reset with VTOR
+//! vector table at `0x08020800` (a Batch 2 image 128 KiB higher,
+//! [`fw::Edition::base`]) — and the core comes out of reset with VTOR
 //! there, as if a bootloader had checked the image and jumped to it. The
-//! bootloader's 128 KiB at `0x08000000` stay erased but for the secrets page
-//! a bootloader leaves at their end, and the secure element comes up
+//! bootloader's 128 KiB (256 KiB) at `0x08000000` stay erased but for the
+//! secrets page a bootloader leaves at their end, and the secure element comes up
 //! configured and locked, as a bootloader leaves it on first boot: both
 //! minted here ([`provision`], a declared stand-in). What a real boot does
 //! and this does not: verify the signatures, show the bootloader's screens,
@@ -49,12 +54,55 @@ use crate::firmware::passport::{self as fw, PassportImage};
 use crate::{Error, Result};
 
 pub mod provision;
+mod stub;
 use provision::Provision;
 
 /// rsemu's MCU.
 const MCU: &str = "stm32h753";
-/// Our wiring.
-const FRAGMENT: &str = include_str!("../../machines/passport-founders.board");
+
+/// What one Passport board is, beyond what they share.
+#[derive(Debug)]
+pub struct Board {
+    /// The catalog's `internal` name, and the image's edition.
+    edition: fw::Edition,
+    /// Our wiring.
+    fragment: &'static str,
+    /// What the board changes inside the MCU file, after [`EDITS`].
+    edits: &'static [Edit],
+    /// The save state's board section (`Wallet::save_board`).
+    state_tag: &'static str,
+    /// What the bootloader leaves set up that the firmware does not set
+    /// itself ([`BOOT_LEFTOVERS`]).
+    leftovers: &'static [(u32, u32, u32)],
+}
+
+/// The Founder's Edition.
+static FOUNDERS: Board = Board {
+    edition: fw::Edition::Founders,
+    fragment: include_str!("../../machines/passport-founders.board"),
+    edits: FOUNDERS_EDITS,
+    state_tag: "passport-founders/1",
+    leftovers: BOOT_LEFTOVERS,
+};
+
+/// The Passport of 2022 on ("Batch 2").
+static BATCH2: Board = Board {
+    edition: fw::Edition::Batch2,
+    fragment: include_str!("../../machines/passport-batch2.board"),
+    edits: BATCH2_EDITS,
+    state_tag: "passport-batch2/1",
+    leftovers: &[],
+};
+
+impl Board {
+    /// The board of a catalog model (by its `internal` name).
+    fn of(model: &Model) -> Result<&'static Board> {
+        [&FOUNDERS, &BATCH2]
+            .into_iter()
+            .find(|b| b.edition.internal() == model.internal)
+            .ok_or(Error::UnknownModel)
+    }
+}
 /// The flash array: 2 MiB from `0x08000000`.
 const FLASH_BASE: u32 = 0x0800_0000;
 const FLASH_SIZE: usize = 2 << 20;
@@ -74,14 +122,8 @@ const UART_PORTS: &[&str] = &[
 /// UART output kept for [`Passport::uart_log`], at most.
 const LOG_KEEP: usize = 64 << 10;
 
-/// What the board changes inside the MCU file.
+/// What both boards change inside the MCU file.
 const EDITS: &[Edit] = &[
-    // Direct boot: the core starts from the firmware's vector table.
-    Edit {
-        find: "    vtor          = flash-base\n",
-        replace: "    vtor          = 0x08020800\n",
-        why: "direct boot into the firmware's vector table",
-    },
     // The secure element's single wire on PA0: UART4's TX (AF8), in
     // half-duplex, as the host end of an SWI link (rsemu's `st.usart` swi
     // mode; the ATECC's data sheet DS40002249B §8 for the wire). The kernel
@@ -109,20 +151,6 @@ const EDITS: &[Edit] = &[
         replace: "object spi4 \"stm32.spi-h7\" { clock = pclk2, link = \"wired\", fifo = 8 }",
         why: "the SPI NOR on SPI4 with a GPIO chip select",
     },
-    // The analog side (schematic SCH_FD-JL-PCB-MB_E1, and the ODB++ data
-    // for which resistor is where): VREF+ is the MCP1501-25's 2.5 V (U20,
-    // "2.5V VREF+"); PWRMON_V on PC4 (ADC12_INP4) is the supply through
-    // R6 22k over R34 47.5k, so 2 x AAA at 3.0 V reads 2050 mV; PWRMON_I on
-    // PC5 (ADC12_INP8) is 5 ohm x the load current (R28 50 mohm, U14 at
-    // R39/R36 = 100), here 50 mA [?]; BDREV_ADC on PC3_C (ADC3_INP1) is the
-    // revision ladder's 1.4 V for D1/E1. The rest read mid-scale. With the
-    // supply at mid-scale the firmware takes the battery for flat and
-    // powers itself off (PWR_SHDN) a couple of seconds in.
-    Edit {
-        find: "object adc12 \"st.adc\" { variant = \"h7\", adcs = 2 }",
-        replace: "object adc12 \"st.adc\" { variant = \"h7\", adcs = 2, vdda-mv = 2500, adc1-mv = [0, 0, 0, 0, 2050, 0, 0, 0, 250], adc2-mv = [0, 0, 0, 0, 2050, 0, 0, 0, 250] }",
-        why: "the supply monitor on PC4/PC5 against the 2.5 V reference",
-    },
     // The SRAMs' power-on content (RM0433 §2.3: ITCM, DTCM, AXI SRAM,
     // SRAM1-3, SRAM4). Silicon gives them none defined (RM0433 describes no
     // reset value for them; its RAMECC chapter has software initialise a
@@ -145,10 +173,58 @@ const EDITS: &[Edit] = &[
         replace: "param sram-power-on = \"pattern\"",
         why: "the SRAMs' power-on content",
     },
+];
+
+/// What the Founder's board changes besides [`EDITS`].
+const FOUNDERS_EDITS: &[Edit] = &[
+    // Direct boot: the core starts from the firmware's vector table.
+    Edit {
+        find: "    vtor          = flash-base\n",
+        replace: "    vtor          = 0x08020800\n",
+        why: "direct boot into the firmware's vector table",
+    },
+    // The analog side (schematic SCH_FD-JL-PCB-MB_E1, and the ODB++ data
+    // for which resistor is where): VREF+ is the MCP1501-25's 2.5 V (U20,
+    // "2.5V VREF+"); PWRMON_V on PC4 (ADC12_INP4) is the supply through
+    // R6 22k over R34 47.5k, so 2 x AAA at 3.0 V reads 2050 mV; PWRMON_I on
+    // PC5 (ADC12_INP8) is 5 ohm x the load current (R28 50 mohm, U14 at
+    // R39/R36 = 100), here 50 mA [?]; BDREV_ADC on PC3_C (ADC3_INP1) is the
+    // revision ladder's 1.4 V for D1/E1. The rest read mid-scale. With the
+    // supply at mid-scale the firmware takes the battery for flat and
+    // powers itself off (PWR_SHDN) a couple of seconds in.
+    Edit {
+        find: "object adc12 \"st.adc\" { variant = \"h7\", adcs = 2 }",
+        replace: "object adc12 \"st.adc\" { variant = \"h7\", adcs = 2, vdda-mv = 2500, adc1-mv = [0, 0, 0, 0, 2050, 0, 0, 0, 250], adc2-mv = [0, 0, 0, 0, 2050, 0, 0, 0, 250] }",
+        why: "the supply monitor on PC4/PC5 against the 2.5 V reference",
+    },
     Edit {
         find: "object adc3  \"st.adc\" { variant = \"h7\", first = 3 }",
         replace: "object adc3  \"st.adc\" { variant = \"h7\", first = 3, vdda-mv = 2500, adc3-mv = [1250, 1400] }",
         why: "the board revision ladder on PC3_C against the 2.5 V reference",
+    },
+];
+
+/// What the Batch 2 board changes besides [`EDITS`]. The core starts in
+/// the bootloader stand-in ([`stub`]) at the start of flash, as from a
+/// bootloader, so VTOR keeps its reset value. The analog side
+/// (passport2-hardware, schematic A5 and the netlist): VDDA and VREF+ are
+/// both the MCP1501-25's 2.5 V (U20, `+2V5_VREF` on pins 20 and 21); the
+/// supply monitor, the light sensor and the revision ladder of the
+/// Founder's board are gone (PC2-PC5 not connected: the battery is the fuel
+/// gauge's, the revision three straps on PD11-PD13). The noise channels
+/// read as the ADC's default, as on the Founder's.
+const BATCH2_EDITS: &[Edit] = &[
+    Edit {
+        find: "object adc12 \"st.adc\" { variant = \"h7\", adcs = 2 }",
+        replace: "object adc12 \"st.adc\" { variant = \"h7\", adcs = 2, vdda-mv = 2500 }",
+        why: "the ADC's 2.5 V reference",
+    },
+    // The LCD's select is a GPIO (PA15, SPI1 under SSM), so SPI1 drives
+    // real wires.
+    Edit {
+        find: "object spi1 \"stm32.spi-h7\" { clock = pclk2, link = \"transactional\", bus = spi1-bus }",
+        replace: "object spi1 \"stm32.spi-h7\" { clock = pclk2, link = \"wired\" }",
+        why: "the LCD on SPI1 with a GPIO chip select",
     },
 ];
 
@@ -165,39 +241,44 @@ pub(crate) fn open(
 }
 
 /// [`crate::wallet::open`] for the Passport, keeping the concrete type (for
-/// [`Passport::peek32`]).
+/// [`Passport::peek32`]): the board the image is built for (its magic).
 pub fn open_board(bytes: &[u8]) -> Result<Passport> {
-    let model = crate::catalog::model("passport-founders").ok_or(Error::UnknownModel)?;
     let Image::Passport(img) = crate::firmware::identify(bytes)? else {
         return Err(Error::WrongModel);
     };
+    let id = match img.edition {
+        fw::Edition::Founders => "passport-founders",
+        fw::Edition::Batch2 => "passport-batch2",
+    };
+    let model = crate::catalog::model(id).ok_or(Error::UnknownModel)?;
     Passport::build(model, &img, bytes, Engine::Interp)
 }
-
-/// The save state's board section (`Wallet::save_board`).
-const STATE_TAG: &str = "passport-founders/1";
 
 fn rs(e: rsemu_core::Error) -> Error {
     Error::Emulator(alloc::format!("{e}"))
 }
 
-/// The flash a Founder's Edition starts from with `bytes` installed and
-/// direct boot: the image at [`fw::BASE`], the secrets page of `unit` at
-/// [`provision::PAGE`], the rest erased.
-pub fn flash_image(bytes: &[u8], unit: &Provision) -> Result<Vec<u8>> {
+/// The flash a Passport of `edition` starts from with `bytes` installed and
+/// direct boot: the image at [`fw::Edition::base`], the secrets page of
+/// `unit` at [`fw::Edition::secrets_page`], the rest erased.
+pub fn flash_image(bytes: &[u8], unit: &Provision, edition: fw::Edition) -> Result<Vec<u8>> {
     let mut flash = vec![0xFFu8; FLASH_SIZE];
-    let at = (fw::BASE - FLASH_BASE) as usize;
+    let at = (edition.base() - FLASH_BASE) as usize;
+    if edition == fw::Edition::Batch2 {
+        stub::write(&mut flash, edition.base() + fw::HEADER_LEN as u32);
+    }
     flash
         .get_mut(at..at + bytes.len())
         .ok_or(Error::BadImage("Passport image does not fit the flash"))?
         .copy_from_slice(bytes);
-    unit.write_page(&mut flash, FLASH_BASE);
+    unit.write_page(&mut flash, FLASH_BASE, edition.secrets_page());
     Ok(flash)
 }
 
-/// What the bootloader leaves set up that the firmware does not set itself,
-/// as `(address, clear, set)` read-modify-writes by bus before the first
-/// instruction (a declared stand-in, like the secrets page):
+/// What the bootloader leaves set up on a Founder's Edition that the
+/// firmware does not set itself, as `(address, clear, set)`
+/// read-modify-writes by bus before the first instruction (a declared
+/// stand-in, like the secrets page):
 ///
 /// The LCD's `DISP` on PE15. The firmware never configures that pin (from
 /// a run: `GPIOE_MODER` still has PE15 at its reset mode, analog, once the
@@ -221,6 +302,7 @@ const SERIAL_SLOT: &str = "@SE_SERIAL@";
 /// A running Passport.
 pub struct Passport {
     model: &'static Model,
+    board: &'static Board,
     image: PassportImage,
     machine: Machine,
     cpu: Arc<ArmV7m>,
@@ -254,14 +336,21 @@ impl Passport {
         bytes: &[u8],
         engine: Engine,
     ) -> Result<Passport> {
+        let board = Board::of(model)?;
+        // An image runs only on the board it is built for: the other's
+        // display and wiring are not what it drives.
+        if img.edition != board.edition {
+            return Err(Error::WrongModel);
+        }
         let unit = Provision::mint(UNIT_SEED);
-        let flash = flash_image(bytes, &unit)?;
+        let flash = flash_image(bytes, &unit, board.edition)?;
         let cat = crate::emu::catalog().map_err(rs)?;
         let entry = cat.machine(MCU).ok_or(Error::Unimplemented(
             "rsemu was built without the STM32H753",
         ))?;
-        let fragment = FRAGMENT.replace(SERIAL_SLOT, &unit.serial_hex());
-        let source = crate::board::compose_with(entry.source, EDITS, model.id, &fragment)?;
+        let fragment = board.fragment.replace(SERIAL_SLOT, &unit.serial_hex());
+        let edits: Vec<Edit> = EDITS.iter().chain(board.edits).copied().collect();
+        let source = crate::board::compose_with(entry.source, &edits, model.id, &fragment)?;
 
         let cores: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let kept = Arc::clone(&cores);
@@ -299,7 +388,7 @@ impl Passport {
         if let Some(mem) = machine.space("mem") {
             use rsemu_core::space::MemAttrs;
             use rsemu_core::value::Width;
-            for &(addr, clear, set) in BOOT_LEFTOVERS {
+            for &(addr, clear, set) in board.leftovers {
                 let a = u64::from(addr);
                 let v = mem.read(a, Width::U32, MemAttrs::DEBUG).unwrap_or(0);
                 let v = (v & !u64::from(clear)) | u64::from(set);
@@ -330,6 +419,7 @@ impl Passport {
             .collect();
         let mut p = Passport {
             model,
+            board,
             image: img.clone(),
             machine,
             cpu,
@@ -510,11 +600,16 @@ impl Wallet for Passport {
     /// firmware wrote, the panel, the camera, the keys). The console log is
     /// what the front end has seen, not state.
     fn save_board(&self) -> Result<Vec<u8>> {
-        crate::wallet::state::board_section(STATE_TAG, &self.machine, |_| Ok(()))
+        crate::wallet::state::board_section(self.board.state_tag, &self.machine, |_| Ok(()))
     }
 
     fn load_board(&mut self, bytes: &[u8]) -> Result<()> {
-        crate::wallet::state::load_board_section(STATE_TAG, bytes, &mut self.machine, |_| Ok(()))?;
+        crate::wallet::state::load_board_section(
+            self.board.state_tag,
+            bytes,
+            &mut self.machine,
+            |_| Ok(()),
+        )?;
         self.seen = u64::MAX;
         self.refresh();
         Ok(())

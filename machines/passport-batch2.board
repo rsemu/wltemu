@@ -1,0 +1,176 @@
+  # Foundation Passport ("Batch 2", the 2022 Passport): the board around the
+  # MCU.
+  #
+  # Spliced into rsemu's `stm32h753` machine (the STM32H753VIT6, LQFP100) by
+  # src/board, with the same edits as the Founder's Edition
+  # (src/wallet/passport.rs). Every name not declared here (gpioa, spi1, i2c2,
+  # dcmi, sd-slot...) is the MCU file's.
+  #
+  # Source: Foundation's hardware repository for this board,
+  # Foundation-Devices/passport2-hardware (CERN-OHL-S v2), main board
+  # FD-KL-ASM-SUB-PCBA-MAIN rev. A5: the schematic print
+  # SCH_FD-KL-ASM-SUB-PCB-MAIN_A5.PDF, the ODB++ netlist (cut at A3; the A4
+  # and A5 changes in CHANGES.txt are part values and DNIs) for pin numbers,
+  # and the A5 production BOM for what is fitted. LQFP100 pins named by the
+  # STM32H753xI datasheet (DS12117) pinout, the same reading that gives the
+  # Founder's board (machines/passport-founders.board). Part behaviour from
+  # the parts' own data sheets (in rsemu). Facts the repository does not
+  # state carry [?].
+  #
+  # What differs from the Founder's board (docs/wallets/passport.md): a
+  # colour IPS LCD on an ST7789-class controller instead of the Sharp memory
+  # LCD; an 8 MiB Winbond NOR instead of the 2 MiB Macronix; the camera on
+  # the main board, its clock from the MCU; a Li-ion cell with a charger
+  # (BQ25050), a fuel gauge (BQ27520-G4) and a 4 Kbit EEPROM (CAT24C04) on
+  # the keypad's I2C2; USB-C for charging only (its data pins are not
+  # connected); a separate side power button; the board revision as three
+  # digital straps instead of an ADC ladder; the supply monitor and the
+  # light sensor gone; the ATECC608A in SOIC-8.
+  #
+  # Not here: the backlight (BKLED_EN PB8 to a BCR421 linear driver), the
+  # power latch (PWR_SHDN PD14), the charger's control and status lines
+  # (CHG_CTRL PB15, CHG_STAT_B PE8), the fuel gauge's interrupts
+  # (CHG_BAT_LOW PE9, CHG_SOC_INT PE10), the avalanche-noise channels (PC0,
+  # PC1) and their enables (PD9, PD10), the keypad LED enable (PA1, its FET
+  # U26 not fitted), the camera's clock out (PB1, DCMI_XVCLK).
+
+  # -- display: 2" IPS TFT on SPI1, ST7789-class controller [?] ---------------
+  #
+  # The 22-pin FPC J2: LCD_SI pin 10 (PA7, SPI1_MOSI), LCD_D/C 11 (PE15),
+  # LCD_SCLK 12 (PA5 through R5, SPI1_SCK), LCD_SCS 13 (PA15 through R9;
+  # the alternative R73 to JTAG_TDI not fitted), LCD_RESET 14 (PA8), LCD_TE
+  # 2 (PB5); +2V8 on 17/18, the backlight's anode +5V0 on 21 and its cathode
+  # BKLED_C on 20 (BCR421 U32). Write only: no line comes back from the
+  # panel. The controller is not named by the repository: the firmware
+  # drives it as an ST7789 [?] (src/wallet/passport.rs), 240 x 320
+  # portrait; IPS glass is normally black.
+  object lcd "sitronix.st77xx" {
+    variant   = "st7789"
+    interface = "spi4"
+    width     = 240
+    height    = 320
+    te        = true
+    # The panel's own oscillator, 10 MHz nominal (ST7789VW §9.2.18 note 1),
+    # as an exact ratio of the board's 8 MHz resonator.
+    clock     = hse * 5 / 4
+    glass     = "normally-black"
+  }
+  wire spi1.sck  -> lcd.sck
+  wire spi1.mosi -> lcd.mosi
+  wire gpioa.p15 -> lcd.cs  { pull = "up" }
+  wire gpioe.p15 -> lcd.dc  { pull = "up" }
+  wire gpioa.p8  -> lcd.res { pull = "up" }
+  wire lcd.te    -> gpiob.in5
+
+  # -- secure element: ATECC608A (SOIC-8, U5) on its single-wire line, PA0 --
+  #
+  # SE_SWD through R57 (0 ohm) to U5 pin 5 (SDA), 4.7 k pull-up R66 to +2V8;
+  # the UDFN footprint U10 is not fitted. Its GPIO (pin 6) drives the red
+  # LED through Q (U8) and R27. As on the Founder's board, UART4 is made the
+  # host end of the `se` single-wire link (src/wallet/passport.rs), and the
+  # part comes up configured and locked with the data a bootloader leaves on
+  # first boot, minted by src/wallet/passport/provision.rs (a declared
+  # stand-in: no bootloader is published).
+  osc se-osc = 1000000 Hz
+  object se "atmel.atecc" {
+    clock     = se-osc
+    part      = "atecc608a"
+    interface = "swi"
+    swi       = "se"
+    seed      = seed
+    serial    = "@SE_SERIAL@"
+    config    = "se-config"
+    data      = "se-data"
+    lock      = "data"
+  }
+
+  # -- keypad: ADP5587 (U4) on I2C2 (SCL PB10, SDA PB11), INT PB12, reset
+  # PE2, at 0x34 (data sheet, -R7) ------------------------------------------
+  #
+  # As on the Founder's board, every switch goes from one ADP5587 pin to
+  # ground, but the pins are wired differently. The netlist names the key
+  # nets KBD_K0-K17 on both boards, on the same switch designators (SW7 is
+  # K0 on both...), so each key keeps its Founder's label [?]; the ADP5587
+  # pins by the LFCSP-24 pinout (data sheet: 1-8 R7-R0, 9-18 C0-C9).
+  # The power key of the Founder's board (K16, SW6) is a keypad switch on
+  # this one, to C8 and nothing else; the side power button (SW19) is
+  # PWR_SW, to the load switch U12 and, through D1, to PB0.
+  object kbd "adi.adp5587" {
+    clock    = hse / 8
+    clock-hz = 1000000
+    bus      = "i2c2"
+    address  = 0x34
+  }
+  wire kbd.int  -> gpiob.in12 { pull = "up" }
+  object keys "keypad.matrix" {
+    rows   = 1
+    cols   = 16
+    diodes = false
+    layout = "1,2,3,4,5,6,7,8,9,0,up,down,left,right,back,select"
+  }
+  object keys2 "keypad.matrix" {
+    rows   = 1
+    cols   = 2
+    diodes = false
+    layout = "fn,power"
+    keys   = "keypad2"
+  }
+  wire gnd         -> keys2.row0
+  wire gnd         -> keys.row0
+  wire keys.col0   -> kbd.c6 { pull = "up" }
+  wire keys.col1   -> kbd.c4 { pull = "up" }
+  wire keys.col2   -> kbd.c1 { pull = "up" }
+  wire keys.col3   -> kbd.r3 { pull = "up" }
+  wire keys.col4   -> kbd.c5 { pull = "up" }
+  wire keys.col5   -> kbd.r5 { pull = "up" }
+  wire keys.col6   -> kbd.c2 { pull = "up" }
+  wire keys.col7   -> kbd.r1 { pull = "up" }
+  wire keys.col8   -> kbd.r6 { pull = "up" }
+  wire keys.col9   -> kbd.c3 { pull = "up" }
+  wire keys.col10  -> kbd.r0 { pull = "up" }
+  wire keys.col11  -> kbd.c9 { pull = "up" }
+  wire keys.col12  -> kbd.r7 { pull = "up" }
+  wire keys.col13  -> kbd.c7 { pull = "up" }
+  wire keys.col14  -> kbd.r2 { pull = "up" }
+  wire keys.col15  -> kbd.c0 { pull = "up" }
+  wire keys2.col0  -> kbd.r4 { pull = "up" }
+  wire keys2.col1  -> kbd.c8 { pull = "up" }
+
+  # -- camera: OVM7690 (U29) on the DCMI, SCCB on I2C1 (SCL PB6, SDA PB9) ---
+  #
+  # D0-D7 PC6 PC7 PE0 PE1 PE4 PD3 PE5 PE6, PIXCLK PA6, HREF PA4, VSYNC PB7
+  # (the same pins as the Founder's camera board), PWDN PE7; XVCLK from the
+  # MCU on PB1 (not modelled: rsemu's sensor runs on its own clock).
+  object cam "camera.sensor" {
+    model = "ovm7690"
+    bus   = "i2c1"
+    scene = "camera"
+  }
+  wire gpioe.p7 -> cam.pwdn
+
+  # -- SPI NOR: Winbond W25Q64JV (64 Mbit, U9) on SPI4: NSS PE11, SCK PE12,
+  # MISO PE13, MOSI PE14; single lane. As on the Founder's board the
+  # firmware drives NSS as a GPIO [?], so SPI4 is on the wired link. JEDEC
+  # ID EF 40 17 (the W25Q64JV data sheet).
+  object nor "flash.spinor" {
+    size         = 8M
+    family       = "w25q"
+    manufacturer = 0xef
+    type         = 0x40
+    capacity     = 0x17
+  }
+  wire spi4.sck  -> nor.sck
+  wire spi4.mosi -> nor.mosi
+  wire nor.miso  -> spi4.miso
+  wire gpioe.p11 -> nor.cs { pull = "up" }
+
+  # -- microSD on SDMMC1 (D0-D3 PC8-PC11, CK PC12, CMD PD2); card detect on
+  # PE3, 10 k pull-up (R22), low with a card in [?], as on the Founder's.
+  object card "sd.card" { drive = "sd", slot = sd-slot, size = 32M }
+  wire card.cd -> gpioe.in3 { pull = "up" }
+
+  # -- board revision: BRDREV0-2 on PD11, PD12, PD13, each a 10 k pull-down
+  # fitted (R64, R67, R68) and its pull-up not (R2, R58, R63): revision 0.
+  wire gnd -> gpiod.in11
+  wire gnd -> gpiod.in12
+  wire gnd -> gpiod.in13

@@ -324,6 +324,8 @@ pub fn image_report(bytes: &[u8]) -> String {
             string(&mut out, &p.version);
             out.push_str(",\"date\":");
             string(&mut out, &p.date);
+            out.push_str(",\"edition\":");
+            string(&mut out, p.edition.internal());
             let _ = write!(out, ",\"codeLen\":{}}}", p.code_len);
         }
         #[cfg(feature = "krux")]
