@@ -237,6 +237,12 @@ const ATECC608: Chip = Chip {
     role: "SE1: PIN attempt counter, pairing secret, key slots",
     trng: true,
 };
+// The Mk2's SE1 (hw-reference secure-elements.md, "ATECC508A key-slot map").
+const ATECC508: Chip = Chip {
+    part: "ATECC508A",
+    role: "SE1: PIN attempt counter, pairing secret, key slots",
+    trng: true,
+};
 // Mk4 and Q1: ATECC608B; Mk5: 608B or 608C by BOM (hw-reference
 // secure-elements.md). The Mk5 board fits the 608B; rsemu has the 608C too
 // since 0.0.25, which a Mk5 variant could fit.
@@ -261,8 +267,8 @@ const SSD1306: Display = Display {
 pub static MODELS: &[Model] = &[
     // ---- Coinkite Coldcard ------------------------------------------------
     // Sources: ../coldcard/hw-reference/platform.md (BOM-confirmed MCUs), gpio.md,
-    // display.md, secure-elements.md. The Mk2 is out of scope until its MCU is
-    // confirmed; it runs the same untagged images as the Mk3.
+    // display.md, secure-elements.md. The Mk2 follows the Mk3, which is the
+    // UI's default.
     Model {
         id: "coldcard-mk3",
         vendor: Vendor::Coinkite,
@@ -296,6 +302,48 @@ pub static MODELS: &[Model] = &[
             catcard("catcard-mk3-"),
         ],
         status: Status::Runs,
+    },
+    // The Mk2: the Mk3 board on an older MCU with the ATECC508A
+    // (generations-mk2-q-mk5.md, "Mk2 — the 508A generation", inferred
+    // there). The MCU is the Mk1's STM32L475RG by that document's account of
+    // the Mk1 board file and its "~128 KB RAM, non-L496" for the Mk2 [?]; no
+    // Mk2 BOM is in the clean-room material. Its releases are the untagged
+    // ones, whose header's `hw_compat` names it (firmware-signing.md: 0x06 =
+    // mk2|mk3, 0x00 = any): every fetchable one, 3.0.6 to 4.2.0.
+    Model {
+        id: "coldcard-mk2",
+        vendor: Vendor::Coinkite,
+        name: "Coldcard Mk2",
+        internal: "mk2",
+        // Between the Mk1 (2018) and the Mk3 (2019) [?].
+        year: 2018,
+        mcu: Chip {
+            part: "STM32L475RG",
+            role: "Cortex-M4F, 1 MiB flash, 128 KiB SRAM; the part [?]",
+            trng: true,
+        },
+        secure: &[ATECC508],
+        other: &[
+            // The Mk3's part [?]: SPI NOR is on every board up to the Mk3
+            // (gpio.md, storage.md); the Mk1's is on the same SPI2 pins.
+            Chip {
+                part: "MX25L8006E SPI NOR flash",
+                role: "settings, PSBT scratch and firmware staging; the part [?]",
+                trng: false,
+            },
+            Chip {
+                part: "microSD",
+                role: "removable storage on SDMMC1",
+                trng: false,
+            },
+        ],
+        display: SSD1306,
+        input: &[Input::Keypad(COLDCARD_KEYPAD)],
+        firmware: &[FirmwareSource::ColdcardArchive { dir: "mk", tag: "" }],
+        // The board builds and the releases' bootloader runs, but it is the
+        // Mk3's, and stops at `#fwf` on the 508A: no fetchable image carries
+        // a Mk2's own (docs/wallets/coldcard.md, "Mk2").
+        status: Status::Boots,
     },
     Model {
         id: "coldcard-mk4",

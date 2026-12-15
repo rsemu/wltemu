@@ -11,8 +11,18 @@
   # secure-elements.md / se1-driver-spec.md (SE1 on UART4). The SPI NOR's JEDEC
   # ID is the Macronix MX25L8006E datasheet's (RDID: C2h, 20h, 14h).
   #
+  # The Mk2 is this board on an STM32L475 with an ATECC508A (hw-reference
+  # generations-mk2-q-mk5.md, platform.md, secure-elements.md):
+  # src/wallet/coldcard.rs splices it into rsemu's `stm32l476` machine and
+  # sets the one param below. Nothing in the clean-room material says the
+  # Mk3 moved a pin from the Mk2 [?]; v3.0.6 reads MARK2 (below) to tell a
+  # Mk1 from a Mk2 or later, so the Mk2 is the first board with this wiring.
+  #
   # Not here yet:
   #   * SD_ACTIVE (PC7), the card activity LED.
+
+  # SE1's part: "atecc608a" on the Mk3, "atecc508a" on the Mk2.
+  param se1-part = "atecc608a"
 
   # -- OLED: SSD1306 128x64 on SPI1 (SCK PA5, MOSI PA7), software CS PA4,
   # D/C PA8, RESET PA6. The panel is mounted rotated in the case; the firmware
@@ -88,14 +98,14 @@
   object mark2 "wire.not" { }
   wire gpioa.p10 -> mark2.in { pull = "down" }
 
-  # -- SE1: ATECC608A, single-wire, on the `se1` SWI link. UART4 (PA0,
+  # -- SE1: ATECC608A (Mk3) or ATECC508A (Mk2), single-wire, on the `se1` SWI link. UART4 (PA0,
   # half-duplex) drives `se1-host`, and wltemu's SE1 tap
   # (src/wallet/coldcard/se.rs) passes every token between the two. It
   # starts blank and unlocked: the stock bootloader provisions it on the
   # first boot (docs/wallets/coldcard.md).
   object se1 "atmel.atecc" {
     clock     = hse / 8
-    part      = "atecc608a"
+    part      = se1-part
     interface = "swi"
     swi       = "se1"
     seed      = seed

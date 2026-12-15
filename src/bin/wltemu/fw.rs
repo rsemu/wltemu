@@ -154,6 +154,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// Board tags in Coinkite file names that run on a model (as the web UI).
 fn coldcard_boards(model: &Model) -> &'static [&'static str] {
     match model.internal {
+        "mk2" => &[""],
         "mk3" => &["", "mk3"],
         "mk4" => &["mk4", "mk"],
         "mk5" => &["mk"],

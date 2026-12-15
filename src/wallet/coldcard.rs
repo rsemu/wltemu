@@ -17,6 +17,11 @@
 //! is route (A) of coldcard-emu `BOOTLOADER.md` §4.1, the ground truth for
 //! what a provisioned unit holds.
 //!
+//! **Mk2** is the Mk3's board ([`MK3_BOARD`]) on rsemu's STM32L476RG, the
+//! L475's superset die [?], with an ATECC508A as SE1 (hw-reference
+//! generations-mk2-q-mk5.md). It runs the same untagged releases, with the
+//! bootloader they carry (docs/wallets/coldcard.md, "Mk2").
+//!
 //! On every generation, [`se::Se1Tap`] sits on SE1's single wire and decodes
 //! the traffic for bring-up (`WLTEMU_SE1=1`).
 //!
@@ -97,6 +102,66 @@ const MK3_EDITS: &[crate::board::Edit] = &[crate::board::Edit {
     replace: "object uart4   \"st.usart\" { clock = pclk1, variant = \"f7\", swi = \"se1-host\", timing = \"brr\", kernel-hz = 80000000 }",
     why: "SE1 is on UART4, single-wire",
 }];
+/// The Mk2's MCU. Coinkite's Mk2 is an STM32L475RG (hw-reference: the
+/// Mk1's `mpconfigboard.h` names it, platform.md gives the Mk2 1 MiB of flash
+/// and ~128 KiB of RAM [?]). rsemu has no L475; its `stm32l476` is the
+/// L476RG, the same die (RM0351 §48.6.1: `DEV_ID` 0x415 for every
+/// STM32L47x/L48x), which adds the LCD controller the L475 lacks (DS10969
+/// vs DS10198, *Device overview*). Nothing on the Mk2 drives an LCD, so the
+/// difference is not visible to its firmware [?] (rsemu#276 asks for an
+/// L475).
+const MK2_MCU: &str = "stm32l476";
+/// The Mk2's edits: the Mk3's (SE1 on UART4; the L476 file's UART4 line is
+/// the L496's), and the firewall. **STOP-GAP (rsemu#275):** rsemu's
+/// `stm32l476` file places no `st.firewall`, though the L47x has one (RM0351
+/// §4, the same section the L496 file cites), so the stock bootloader's first
+/// write to `FW_CSSA` (0x40011C00) bus-faults. These edits put the firewall
+/// in the core's and the DMA's path exactly as rsemu's `stm32l496` file
+/// does, with the L47x's defaults (`vds-bits` 17, RM0351 §4.4.5: ADD[16:6])
+/// and SRAM1's 96 KiB; they go when the L476 file places it.
+const MK2_EDITS: &[crate::board::Edit] = &[
+    MK3_EDITS[0],
+    crate::board::Edit {
+        find: "  space mem { width = 32 }\n",
+        replace: "  space mem { width = 32 }\n  space cpubus { width = 32 }\n  space dmabus { width = 32 }\n",
+        why: "STOP-GAP: the firewall's two windows over `mem` (rsemu#275)",
+    },
+    crate::board::Edit {
+        find: "    space         = mem\n",
+        replace: "    space         = cpubus\n",
+        why: "STOP-GAP: the core reaches `mem` through the firewall (rsemu#275)",
+    },
+    crate::board::Edit {
+        find: "object dma1 \"st.dma\" { clock = hclk, space = mem,",
+        replace: "object dma1 \"st.dma\" { clock = hclk, space = dmabus,",
+        why: "STOP-GAP: DMA1 reaches `mem` through the firewall (rsemu#275)",
+    },
+    crate::board::Edit {
+        find: "object dma2 \"st.dma\" { clock = hclk, space = mem,",
+        replace: "object dma2 \"st.dma\" { clock = hclk, space = dmabus,",
+        why: "STOP-GAP: DMA2 reaches `mem` through the firewall (rsemu#275)",
+    },
+    crate::board::Edit {
+        find: "  wire rcc.ahb1rst16 -> tsc.reset\n",
+        replace: "  wire rcc.ahb1rst16 -> tsc.reset\n\
+  object firewall \"st.firewall\" {\n\
+    space      = mem\n\
+    flash-base = flash-base\n\
+    sram-base  = sram1-base\n\
+    flash-size = flash\n\
+    sram-size  = 96K\n\
+  }\n\
+  map cpubus 0 size 4G = firewall.bus\n\
+  map dmabus 0 size 4G = firewall.dma\n\
+  map mem apb2-base + 0x1c00 size 0x24 = firewall\n\
+  wire syscfg.fwdis   -> firewall.fwdis\n\
+  wire rcc.apb2en7    -> firewall.clken\n\
+  wire firewall.reset -> rcc.fwrst\n",
+        why: "STOP-GAP: the L47x's firewall, RM0351 §4 (rsemu#275)",
+    },
+];
+/// The Mk3 board's params the Mk2 changes: SE1 is an ATECC508A.
+const MK2_PARAMS: &[(&str, &str)] = &[("se1-part", "atecc508a")];
 /// How a person presses the Mk3's numpad ([`Wallet::key_timing`]): held
 /// 100 ms, 200 ms apart, and the next key only once the screen has stayed
 /// still for 800 ms. Both of the Mk3's numpad drivers wake on a column edge
@@ -236,7 +301,7 @@ const MK4_FLASH: usize = 2 << 20;
 /// Where the application element of a release must sit, per generation.
 fn app_base(model: &Model) -> u32 {
     match model.internal {
-        "mk3" => 0x0800_8000,
+        "mk2" | "mk3" => 0x0800_8000,
         _ => 0x0802_0000,
     }
 }
@@ -249,9 +314,16 @@ fn boot_elements(
     image: &crate::firmware::dfuse::DfuSe,
     boot: &[u8],
 ) -> Result<Vec<crate::firmware::dfuse::Element>> {
+    boot_elements_around(image.elements(), boot)
+}
+
+/// The elements of `boot` that cover no byte of `kept`'s.
+fn boot_elements_around<'a>(
+    kept: impl Iterator<Item = &'a crate::firmware::dfuse::Element>,
+    boot: &[u8],
+) -> Result<Vec<crate::firmware::dfuse::Element>> {
     let boot = crate::firmware::dfuse::parse(boot)?;
-    let covered: Vec<(u64, u64)> = image
-        .elements()
+    let covered: Vec<(u64, u64)> = kept
         .map(|e| {
             (
                 u64::from(e.address),
@@ -283,26 +355,44 @@ pub(crate) fn open(
         return Err(Error::WrongModel);
     }
     match model.internal {
-        "mk3" => {
+        "mk2" | "mk3" => {
+            // A Mk2 runs its own bootloader, the ATECC508A build, which no
+            // release in the archive carries: theirs is the Mk3's, which
+            // stops at `#fwf` on a 508A (docs/wallets/coldcard.md, "Mk2").
+            // So on a Mk2 a bootloader given beside the release takes the
+            // place of the release's, around its application, as on the
+            // device, where an upgrade never touches the bootloader.
+            let base = app_base(model);
+            let own_boot = boot.is_some() && model.internal == "mk2";
             let extra = match boot {
+                Some(b) if own_boot => {
+                    boot_elements_around(dfu.elements().filter(|e| e.address == base), b)?
+                }
                 Some(b) => boot_elements(&dfu, b)?,
                 None => Vec::new(),
             };
+            let kept = dfu.elements().filter(|e| !own_boot || e.address == base);
             // Erased flash reads 0xFF; each element lands at its own address.
             let mut flash = vec![0xFFu8; MK3_FLASH];
-            for e in dfu.elements().chain(extra.iter()) {
+            for e in kept.chain(extra.iter()) {
                 let off = e.address.checked_sub(FLASH_BASE).map(|o| o as usize);
                 let range = off.and_then(|o| Some(o..o.checked_add(e.data.len())?));
                 let range = range
                     .filter(|r| r.end <= MK3_FLASH)
-                    .ok_or(Error::BadImage("element outside the Mk3 flash"))?;
+                    .ok_or(Error::BadImage("element outside the Mk2/Mk3 flash"))?;
                 flash[range].copy_from_slice(&e.data);
             }
+            // The Mk2 is the Mk3 board on its own MCU and SE1 part.
+            let (mcu, edits, params) = if model.internal == "mk2" {
+                (MK2_MCU, MK2_EDITS, MK2_PARAMS)
+            } else {
+                (MK3_MCU, MK3_EDITS, &[][..])
+            };
             let board = Board {
-                mcu: MK3_MCU,
-                edits: MK3_EDITS,
+                mcu,
+                edits,
                 wiring: MK3_BOARD,
-                params: &[],
+                params,
                 entropy: MK3_ENTROPY,
             };
             let mut cc =
@@ -745,7 +835,7 @@ impl Coldcard {
     /// wltemu knows it for (hw-reference platform.md, `rom_secrets_t`).
     fn secrets_page(&self) -> Option<u32> {
         match self.model.internal {
-            "mk3" => Some(0x0800_7800),
+            "mk2" | "mk3" => Some(0x0800_7800),
             "mk4" | "mk5" | "q1" => Some(0x0801_c000),
             _ => None,
         }
@@ -991,7 +1081,7 @@ impl Wallet for Coldcard {
 
     fn key_timing(&self) -> KeyTiming {
         match self.model.internal {
-            "mk3" => MK3_KEY_TIMING,
+            "mk2" | "mk3" => MK3_KEY_TIMING,
             _ => KeyTiming::DEFAULT,
         }
     }

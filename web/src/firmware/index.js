@@ -68,7 +68,7 @@ async function cachedAny(urls, parse) {
 // `<date>T<hhmm>-v<version>-[<board>-]coldcard[-factory].dfu`. Coinkite's board
 // names: none (Mk2/Mk3), `mk3`, `mk4`, `mk` (Mk4 and Mk5), `q1`.
 const CC_NAME = /^(\d{4}-\d{2}-\d{2})T(\d{4})-v(\d+(?:\.\d+)*Q?X?)-(?:(mk3|mk4|mk|q1)-)?coldcard(-factory)?\.dfu$/;
-const CC_BOARDS = { mk3: ["", "mk3"], mk4: ["mk4", "mk"], mk5: ["mk"], q1: ["q1"] };
+const CC_BOARDS = { mk2: [""], mk3: ["", "mk3"], mk4: ["mk4", "mk"], mk5: ["mk"], q1: ["q1"] };
 
 // Verified once per page load: the text is only trusted after the check.
 let signedList = null;
