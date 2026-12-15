@@ -38,6 +38,7 @@ pub mod catcard;
 #[cfg(feature = "btc")]
 pub mod ckcc;
 pub mod glyph;
+pub mod jade;
 pub mod keepkey;
 pub mod library;
 pub mod png;

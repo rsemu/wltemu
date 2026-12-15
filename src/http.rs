@@ -55,6 +55,24 @@ fn once(
     body: Option<(&str, &[u8])>,
 ) -> Result<Response, String> {
     https_only(url)?;
+    match send(method, url, extra, body, false) {
+        // A server that speaks only HTTP/1.1 and answers an offer of h2
+        // alone with TLS's `no_application_protocol` alert (RFC 7301 §3.2;
+        // jadefw.blockstream.com does) refuses rsurl's h2 attempt before
+        // rsurl falls back: ask again for HTTP/1.1, which offers no ALPN.
+        Err(e) if e.contains("NoApplicationProtocol") => send(method, url, extra, body, true),
+        r => r,
+    }
+}
+
+/// [`once`]'s request, HTTP/1.1 only when `http11`.
+fn send(
+    method: &str,
+    url: &str,
+    extra: &[(&str, &str)],
+    body: Option<(&str, &[u8])>,
+    http11: bool,
+) -> Result<Response, String> {
     let mut req = rsurl::Request::new(method, url)
         .map_err(|e| format!("{url}: {e}"))?
         .follow_redirects(false)
@@ -65,6 +83,9 @@ fn once(
     }
     for (k, v) in extra {
         req = req.header(k, v);
+    }
+    if http11 {
+        req = req.http11_only();
     }
     let r = req.send().map_err(|e| format!("{url}: {e}"))?;
     Ok(Response {

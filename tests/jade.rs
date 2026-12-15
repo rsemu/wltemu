@@ -101,10 +101,31 @@ fn a_release_boots() {
                 .collect()
         })
         .unwrap_or_default();
+    // `WLTEMU_JADE_SEND=<ms>:<hex>,...`: bytes to send on the host link then.
+    let send: Vec<(u64, Vec<u8>)> = std::env::var("WLTEMU_JADE_SEND")
+        .ok()
+        .map(|v| {
+            v.split(',')
+                .map(|item| {
+                    let (at, hex) = item.split_once(':').expect("<ms>:<hex>");
+                    let bytes = (0..hex.len())
+                        .step_by(2)
+                        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex"))
+                        .collect();
+                    (at.parse().expect("ms"), bytes)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let mut done = 0;
     let mut shown = u64::MAX;
     let mut serial = Vec::new();
     while done < ms {
+        for (at, b) in &send {
+            if *at == done {
+                w.usb_send(b);
+            }
+        }
         for &(at, index) in &keys {
             if at == done {
                 w.input(InputEvent::Button { index, down: true });
@@ -222,5 +243,26 @@ fn single_step() {
             break;
         }
         c.step();
+    }
+}
+
+#[test]
+fn the_scenarios_parse() {
+    let inc = |name: &str| -> Result<String, String> {
+        Ok(match name {
+            "first-screen.inc" => include_str!("../scenarios/jade-v1-1/first-screen.inc"),
+            "restore-abandon.inc" => include_str!("../scenarios/jade-v1-1/restore-abandon.inc"),
+            "words-abandon.inc" => include_str!("../scenarios/jade-v1-1/words-abandon.inc"),
+            _ => return Err(format!("no {name}")),
+        }
+        .into())
+    };
+    for text in [
+        include_str!("../scenarios/jade-v1-1/boot.wlt"),
+        include_str!("../scenarios/jade-v1-1/new-wallet.wlt"),
+        include_str!("../scenarios/jade-v1-1/restore-usb.wlt"),
+        include_str!("../scenarios/jade-v1-1/sign-psbt.wlt"),
+    ] {
+        wltemu::drive::script::parse_with(text, &mut |name| inc(name)).expect("parses");
     }
 }

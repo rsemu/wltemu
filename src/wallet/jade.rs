@@ -40,6 +40,7 @@ use rsemu_dev_periph::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
 use super::{CameraImage, EntropyCount, Frame, InputEvent, Wallet};
 use crate::board::Edit;
 use crate::catalog::{Input, Model};
+use crate::drive::jade::Cbor;
 use crate::firmware::Image;
 use crate::firmware::jade::{self as fw, Chip, JadeImage};
 use crate::{Error, Result};
@@ -68,6 +69,8 @@ struct BoardSpec {
     camera: bool,
     /// The host link: the character port the CBOR RPC runs on.
     link: &'static str,
+    /// The host link is a UART that needs [`fill`] (rsemu#282).
+    fifo_stopgap: bool,
 }
 
 /// rsemu's `esp32` as it is: the v1.1 board.
@@ -86,6 +89,7 @@ const V1_1: BoardSpec = BoardSpec {
     edits: &[],
     camera: true,
     link: "console",
+    fifo_stopgap: true,
 };
 
 /// rsemu's `esp32s3` as it is: the Plus.
@@ -99,6 +103,7 @@ const PLUS: BoardSpec = BoardSpec {
     edits: &[],
     camera: true,
     link: "usb-serial",
+    fifo_stopgap: false,
 };
 
 fn spec(model: &Model) -> Result<&'static BoardSpec> {
@@ -179,6 +184,65 @@ fn rotate_left(glass: &Surface, out: &mut Vec<u8>) {
     }
 }
 
+/// The UART FIFO's depth (ESP32 TRM v5.9 §13.3.3: 128 bytes).
+const FIFO: usize = 128;
+
+/// Stop-gap for rsemu#282 (rsemu's UART does not keep `MEM_RX_STATUS`, so
+/// ESP-IDF's driver reads a whole 128-byte FIFO load whenever any byte is
+/// in it, and the zeros past the request break the next one): `burst`
+/// filled to a whole number of FIFO loads with `ping` requests (Jade
+/// answers them at once, `main/wire.c`), whose replies [`is_filler_reply`]
+/// recognises and the board drops. A request of `{"id": "p", "method":
+/// "ping", "params": h'..'}` is 26 bytes and more, so a load whose last
+/// part is shorter takes one more load.
+fn fill(burst: &mut Vec<u8>) {
+    let mut room = burst.len().next_multiple_of(FIFO) - burst.len();
+    if room > 0 && room < 26 {
+        room += FIFO;
+    }
+    while room > 0 {
+        // A filler of at most 282 bytes (255 bytes of params), at least 26.
+        let take = if room > 282 {
+            (room - 26).min(256)
+        } else {
+            room
+        };
+        let n = filler(take);
+        debug_assert_eq!(n.len(), take);
+        burst.extend_from_slice(&n);
+        room -= take;
+    }
+}
+
+/// A `ping` request exactly `len` (26 to 282) bytes long.
+fn filler(len: usize) -> Vec<u8> {
+    let make = |id: &str, n: usize| {
+        Cbor::Map(alloc::vec![
+            (Cbor::Text("id".into()), Cbor::Text(id.into())),
+            (Cbor::Text("method".into()), Cbor::Text("ping".into())),
+            (Cbor::Text("params".into()), Cbor::Bytes(alloc::vec![0; n])),
+        ])
+        .encode()
+    };
+    // 25 bytes and a one-byte length header up to 23 bytes of params, a
+    // two-byte one from 24: 26..=48, then 51..=282; 49 and 50 by a longer id.
+    for id in ["p", "pp", "ppp"] {
+        let base = make(id, 0).len();
+        for n in [len.saturating_sub(base), len.saturating_sub(base + 1)] {
+            let e = make(id, n);
+            if e.len() == len {
+                return e;
+            }
+        }
+    }
+    make("p", 0)
+}
+
+/// Whether a reply answers a [`filler`].
+fn is_filler_reply(item: &Cbor) -> bool {
+    matches!(item.get("id"), Some(Cbor::Text(t)) if t.bytes().all(|b| b == b'p'))
+}
+
 /// The save state's board section (`Wallet::save_board`).
 const STATE_TAG: &str = "jade/1";
 
@@ -204,7 +268,12 @@ pub struct Jade {
     keys: Arc<Keys>,
     scene: Option<Arc<Scene>>,
     link: Arc<CharPort>,
+    /// What came from the device and the host has not taken.
     rx: Vec<u8>,
+    /// Host bytes not yet a whole request (the FIFO stop-gap, [`fill`]).
+    tx: Vec<u8>,
+    /// Device bytes not yet a whole reply (the FIFO stop-gap).
+    from_device: Vec<u8>,
 }
 
 impl core::fmt::Debug for Jade {
@@ -310,6 +379,8 @@ impl Jade {
             scene,
             link,
             rx: Vec::new(),
+            tx: Vec::new(),
+            from_device: Vec::new(),
         };
         j.refresh();
         Ok(j)
@@ -323,7 +394,18 @@ impl Jade {
             rotate_left(&self.surface, &mut self.screen);
             self.generation += 1;
         }
-        self.link.drain_into(&mut self.rx);
+        if self.board.fifo_stopgap {
+            self.link.drain_into(&mut self.from_device);
+            // Whole replies, the fillers' dropped.
+            while let Ok(Some((item, n))) = Cbor::decode(&self.from_device) {
+                if !is_filler_reply(&item) {
+                    self.rx.extend_from_slice(&self.from_device[..n]);
+                }
+                self.from_device.drain(..n);
+            }
+        } else {
+            self.link.drain_into(&mut self.rx);
+        }
     }
 
     /// Core `n` (0 the PRO CPU, 1 the APP CPU), for a debugger: its
@@ -409,6 +491,10 @@ impl Wallet for Jade {
                 if c.is_waiting() { "waiti " } else { "" }
             );
         }
+        let waiting = self.link.pending_input();
+        if waiting > 0 {
+            s += &alloc::format!("link: {waiting} bytes not read yet ");
+        }
         if let Some(e) = self.boot.last_error() {
             s += &alloc::format!("boot: {e} ");
         }
@@ -431,7 +517,23 @@ impl Wallet for Jade {
     }
 
     fn usb_send(&mut self, data: &[u8]) {
-        self.link.feed(data);
+        if !self.board.fifo_stopgap {
+            self.link.feed(data);
+            return;
+        }
+        // Whole requests, each burst filled to whole FIFO loads.
+        self.tx.extend_from_slice(data);
+        let mut whole = 0;
+        while let Ok(Some((_, n))) = Cbor::decode(&self.tx[whole..]) {
+            whole += n;
+        }
+        if whole == 0 && self.tx.len() < 4096 {
+            return;
+        }
+        let whole = if whole == 0 { self.tx.len() } else { whole };
+        let mut burst: Vec<u8> = self.tx.drain(..whole).collect();
+        fill(&mut burst);
+        self.link.feed(&burst);
     }
 
     /// The machine: both cores, RAM, the flash with what the firmware
@@ -445,5 +547,28 @@ impl Wallet for Jade {
         self.seen = u64::MAX;
         self.refresh();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fillers_fill_whole_fifo_loads() {
+        for len in 1..600 {
+            let mut b = alloc::vec![0xa0; len];
+            fill(&mut b);
+            assert_eq!(b.len() % FIFO, 0, "{len}");
+            let mut at = len;
+            while at < b.len() {
+                let (item, n) = Cbor::decode(&b[at..]).unwrap().unwrap();
+                assert!(item.get("method").is_some());
+                at += n;
+            }
+        }
+        for len in 26..=282 {
+            assert_eq!(filler(len).len(), len);
+        }
     }
 }

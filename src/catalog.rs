@@ -1475,9 +1475,10 @@ pub static MODELS: &[Model] = &[
             },
             FirmwareSource::JadeFw { board: "jade1.1" },
         ],
-        // The development builds reach Jade's first screen; the production
-        // builds stop in their NVS start-up (docs/wallets/jade.md).
-        status: Status::Boots,
+        // The development builds run: set-up, restore, signing over USB
+        // (scenarios/jade-v1-1/); the production builds stop in their NVS
+        // start-up (docs/wallets/jade.md).
+        status: Status::Runs,
     },
     Model {
         id: "jade-plus",

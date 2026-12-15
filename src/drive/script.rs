@@ -351,6 +351,9 @@ pub enum Command {
     /// `catcard ...`: CatCard's own USB protocol and its paired encrypted
     /// channel, spoken natively (`drive::catcard`).
     Catcard(super::catcard::Step),
+    /// `jade ...`: Blockstream Jade's CBOR RPC on its serial link, spoken
+    /// natively (`drive::jade`).
+    Jade(super::jade::Step),
 }
 
 /// A `bitbox` step.
@@ -970,6 +973,9 @@ fn command(w: &[String]) -> Result<Command, String> {
         "trezor" => trezor_command(w)?,
         "ckcc" => Command::Ckcc(ckcc_command(w)?),
         "bitbox" => Command::Bitbox(bitbox_command(w)?),
+        "jade" => Command::Jade(super::jade::parse(w, &|t: &str| {
+            parse_duration(t).ok_or_else(|| format!("{t:?} is not a duration"))
+        })?),
         "catcard" => Command::Catcard(super::catcard::parse(w, &|t: &str| {
             parse_duration(t).ok_or_else(|| format!("{t:?} is not a duration"))
         })?),
@@ -1811,6 +1817,8 @@ struct State {
     /// The `catcard` steps' host: its channel and the last reply.
     #[cfg(feature = "btc")]
     catcard: super::catcard::Host,
+    /// The `jade` steps' host: the next request id, what came back.
+    jade: super::jade::Host,
     /// The result of the last `rpc` step.
     rpc_last: String,
     /// The innermost `repeat`'s pass, from 1: `$N` unless a variable of
@@ -1833,6 +1841,7 @@ impl State {
             ckcc_last: Vec::new(),
             #[cfg(feature = "btc")]
             catcard: Default::default(),
+            jade: Default::default(),
             rpc_last: String::new(),
             pass: None,
             snapshots: Vec::new(),
@@ -2874,6 +2883,7 @@ fn step(
         Command::Ckcc(c) => ckcc_step(d, c, st, host),
         Command::Bitbox(c) => bitbox_step(d, c, st),
         Command::Catcard(c) => catcard_step(d, c, st, host, log),
+        Command::Jade(c) => jade_step(d, c, st, host),
     };
     if let Some(s) = d.attachment_mut::<super::trezor::Session>() {
         for l in core::mem::take(&mut s.log) {
@@ -3692,6 +3702,33 @@ fn ckcc_step(
     Err(DriveError::Unsupported(
         "ckcc steps: built without the `btc` feature".into(),
     ))
+}
+
+/// Run a `jade` step (`drive::jade`): a request out, or the next reply
+/// checked, its result in `$JADE`.
+fn jade_step(
+    d: &mut Driver,
+    c: &super::jade::Step,
+    st: &mut State,
+    host: &mut dyn Host,
+) -> Result<(), DriveError> {
+    use super::jade::Step as J;
+    match c {
+        J::Send(method, args) => {
+            let args: Vec<String> = args.iter().map(|a| st.expand(a)).collect();
+            let sent = st.jade.send(d, &st.expand(method), &args)?;
+            host.log(&format!("jade: sent {} bytes", sent.len()));
+        }
+        J::Expect(ok, args, limit) => {
+            let reply = st.jade.reply(d, *limit)?;
+            let args: Vec<String> = args.iter().map(|a| st.expand(a)).collect();
+            let text = super::jade::check(&reply, *ok, &args)?;
+            let shown: String = text.chars().take(120).collect();
+            host.log(&format!("jade: {shown}"));
+            st.set("JADE", text);
+        }
+    }
+    Ok(())
 }
 
 /// Run a `catcard` step (`drive::catcard`).
