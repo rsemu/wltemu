@@ -1,0 +1,25 @@
+  # A production Jade v1.0 / v1.1: what the ESP32 board adds when it runs a
+  # release image (flash encryption and secure boot burnt in its eFuses).
+  #
+  # Spliced after the board's own fragment by src/wallet/jade.rs, for a
+  # signed image only.
+
+  # -- Stop-gap: the flash-encryption block ------------------------------------
+  #
+  # ESP-IDF writes to an encrypted partition through the ESP32's flash
+  # encryption block at 0x3FF5B000 (DR_REG_SPI_ENCRYPT_BASE, ESP-IDF's
+  # `soc/esp32/register/soc/reg_base.h`; `hal/esp32/.../
+  # spi_flash_encrypted_ll.h`): eight words of plaintext at +0x00, START at
+  # +0x20, the flash address at +0x24, DONE (bit 0) at +0x28, polled until
+  # set; the SPI1 page program that follows then takes the block's
+  # ciphertext. rsemu maps nothing there (a bus fault) and models no flash
+  # encryption at all: its cache reads the flash as stored (rsemu's
+  # `esp32.cache`, "Transparent flash decryption is not modelled"), so the
+  # program writing the plaintext SPI1 was given is the matching half. A
+  # read-only block of ones takes the writes and answers DONE at once
+  # (rsemu#289, docs/wallets/jade.md, *Production images*). Jade's NVS
+  # key partition and OTA data, the encrypted partitions it writes, are
+  # then stored in clear; everything the firmware reads back is what it
+  # wrote.
+  object flashcrypt "rom" { size = 4K, fill = 0xff }
+  map mem 0x3ff5b000 size 4K = flashcrypt

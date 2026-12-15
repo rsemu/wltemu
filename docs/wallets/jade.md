@@ -75,13 +75,56 @@ Stop-gaps (each named in the board file and in the code):
 - **The wheel** (rsemu#283, v1.0): rsemu has no rotary encoder; the board
   closes and opens the wheel's two contacts (keypad columns) in quadrature,
   2 ms apart, one detent per press of `wheel-left` / `wheel-right`.
+- **The flash's dual and quad reads** (rsemu#287, ESP32): ESP-IDF reads the
+  ESP32's flash in DIO/QIO mode with a 28-bit address phase (the address
+  and four mode bits, `hal/spi_flash_hal_common.inc`), which rsemu's SPI1
+  sends shifted by four bits, so every `esp_flash_read` reads a sixteenth
+  of the way into the flash. NVS writes its items, reads them back from
+  erased flash, and erases them: nothing Jade stores survives, and with an
+  idle timeout of 0 its idle task dims the screen at every one-minute
+  check, so the next press only wakes it (*Input*). The board moves the
+  `flash.spinor` to a bus of its own and puts `FlashReadFix` in its place,
+  which re-cuts a `BBh`/`EBh` read's address bytes from the 28-bit value
+  and passes everything else through.
 
-A **production** image (Secure Boot V2 signature block present) gets the
-production eFuses: flash encryption and secure boot enabled (rsemu's
-`flash-encryption` and `secure-boot`, keys as data, the flash plaintext).
-It starts, and then stops in `storage_init` (NVS with keys in the
-`nvs_key` partition) with `ESP_ERR_NVS_NOT_INITIALIZED`, which Jade turns
-into an abort: see *Open questions*.
+### Production images
+
+A **production** image (a Secure Boot V2 signature block after the image)
+runs on a production board: flash encryption and secure boot enabled in its
+eFuses (rsemu's `flash-encryption` and `secure-boot`: keys minted from the
+seed, as data), and what a provisioned unit's first boot has burnt besides.
+Production 1.0.42 runs the v1.1 scenarios as the development build does.
+Two stop-gaps get it there, both for the ESP32 boards:
+
+- **The eFuses of a provisioned unit** (rsemu#288). ESP-IDF's start-up
+  (`init_efuse`) finds `FLASH_CRYPT_CNT` not in release mode and
+  `UART_DOWNLOAD_DIS` clear (Jade builds with
+  `CONFIG_SECURE_DISABLE_ROM_DL_MODE`) and burns them; rsemu's eFuse
+  controller has `EFUSE_CONF`'s program and read opcodes swapped (ESP-IDF
+  `efuse_defs.h`: write 0x5A5A, read 0x5AA5), so nothing is burnt, the
+  check of the written data fails, `init_efuse` returns `ESP_FAIL` and the
+  app aborts before its scheduler runs (Jade's `abort()` wrapper then
+  faults on a missing task). The board burns, through the controller under
+  both opcode pairs, what ESP-IDF's release-mode, Secure Boot V2 first boot
+  leaves (`bootloader_support`'s `esp_flash_encryption_enable_secure_features`,
+  `esp_flash_encryption_set_release_mode`,
+  `esp_secure_boot_enable_secure_features`): `FLASH_CRYPT_CNT` 0x7F,
+  `UART_DOWNLOAD_DIS`, `DISABLE_DL_ENCRYPT`/`DECRYPT`/`CACHE`,
+  `JTAG_DISABLE`, `CONSOLE_DEBUG_DISABLE`, and the write disables of
+  `EFUSE_RD_DISABLE` and `DIS_CACHE` (`src/wallet/jade.rs`, `provision`).
+- **The flash-encryption block** (rsemu#289). Jade's NVS is encrypted, its
+  keys in the encrypted `nvs_key` partition; ESP-IDF writes an encrypted
+  partition through the ESP32's flash-encryption block at 0x3FF5B000, which
+  rsemu does not map. rsemu models no flash encryption at all (the cache
+  reads the flash as stored), so a read-only block of ones stands in
+  (`machines/jade-esp32-production.board`): `DONE` reads set, and the page
+  program writes the plaintext, which the cache reads back. The NVS keys
+  are then ESP-IDF's fixed patterns `nvs_flash_generate_keys` writes (on a
+  real unit they are those patterns decrypted with the unit's key); NVS
+  encryption itself runs on them as on the part.
+
+The Plus and Core production builds are not run yet (their S3 eFuses have
+the same opcode swap; no stop-gap there).
 
 ## The host link
 
@@ -98,6 +141,31 @@ signer (Options -> Temporary Signer) needs no PIN: `auth_user` answers
 `true` at once. A wallet set up on the device would set its PIN with
 Blockstream's PIN server through the companion app, which no scenario
 models yet.
+
+## Input
+
+The v1.1's jog switch and front button, and the v1.0's wheel push and
+front button, are ESP-IDF `iot_button`s polled every 5 ms; a press is
+taken on release (`main/input/navbtns.inc`, `selectbtn.inc`). Two things
+about the firmware itself decide how a script presses:
+
+- **Redraws lag.** Text on the recovery-phrase pages, the word quiz and the
+  digit spinners is drawn over random letters ("noise", `main/gui.c`), one
+  `get_random()` per character, and on the v1 boards each of those reads
+  the AXP192's VBUS voltage and current with a 20 ms sleep between the two
+  registers of each (`main/power/jadev11.inc`, `power_get_vusb`,
+  `power_get_iusb`). A recovery-phrase page takes 1.4 to 1.8 s to appear.
+  A press made before a redraw has landed acts on what the firmware has,
+  not what the screen shows: scripts wait for the screen to change, then
+  settle, before the next press (`scenarios/jade-v1-1/words-abandon.inc`).
+- **A dimmed screen eats a press.** Jade's idle task checks once a minute
+  and dims the backlight after 90 s without a press (or at once if its
+  idle timeout reads as 0); a press on a dimmed screen only wakes it
+  (`main/idletimer.c`, `idletimer_register_activity`). The backlight is the
+  AXP192's and does not show in the picture. Before the flash read
+  stop-gap (rsemu#287) every setting read back as missing, so every
+  one-minute check dimmed the screen and the next press was lost: the
+  "every other press" the scenarios used to retry.
 
 ## Status
 
@@ -149,26 +217,16 @@ it at the word entry: recovery by BIP-39 word number arrived in 1.0.42
 releases take each word on a letter keyboard ("Insert word N"), which no
 scenario drives yet.
 
-The production builds of every release stop as 1.0.42's does (*Firmware
-and boot*).
+Production 1.0.42 (`jade`, `noradio`) passes all four v1.1 scenarios
+(2026-12-15, `wltemu script ... --image`), in 4 to 169 s of virtual time
+each, as the development build does (*Production images*).
 
 ## Open questions
 
-- **Production builds stop in their NVS start-up.** With the production
-  eFuses (flash encryption on), `nvs_flash_generate_keys` /
-  `nvs_flash_read_security_cfg` on the encrypted `nvs_key` partition end in
-  `ESP_ERR_NVS_NOT_INITIALIZED`; without them Jade's own check
-  (`JADE_ASSERT(part_keys->encrypted)`) fails. Which part of rsemu's
-  flash-encryption emulation (the ROM's encrypted writes, the cache's
-  reads of them) differs from the part is not established yet.
 - **The camera delivers no frame when scanning (v1.1).** The QR scanner's
   screen stays black and `esp_camera_fb_get` returns nothing after the
   scanner re-initialises the camera; boot's entropy capture runs. Not
   root-caused; restore and signing go over USB instead.
-- **The v1.1's front button is sometimes not taken** on the continue and
-  recovery-phrase screens (every other press); the scenarios press again
-  until the screen changes. The jog switch's steps are always taken. Not
-  root-caused (iot_button's power-save wake-up on GPIO 33 is a suspect).
 - **Save states do not load** (rsemu#281: a SPI DMA walk), so the
   scenarios use no `checkpoint`.
 - **1.0.30 restarts early** (about 3 s into the boot, after the splash)

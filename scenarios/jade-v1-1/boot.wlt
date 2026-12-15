@@ -19,11 +19,7 @@ expect  region 27 0 100 28 ~ "Jade "
 settle  500ms                                  within 5s
 png     jade-first-screen.png
 
-# The jog switch steps the carousel. The first press after start-up is
-# swallowed (it only wakes the UI, as rsemu's notes on this board say too),
-# so the first step takes two.
-press   right
-run     1s
+# The jog switch steps the carousel.
 press   right
 wait    region 0 70 150 28 ~ "Scan SeedQR"     within 5s
 press   right

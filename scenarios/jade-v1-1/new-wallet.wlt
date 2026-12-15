@@ -6,10 +6,10 @@
 # would set the PIN with Blockstream's PIN server; over the CBOR RPC its
 # state is then "unsaved" (keys in memory, no PIN yet).
 #
-# A select press on these screens is sometimes not taken (the word pages,
-# the continue screens): each is pressed again, up to three times, until
-# the screen changes, two seconds apart (docs/wallets/jade.md, *Open
-# questions*).
+# The word pages and the quiz take Jade up to two seconds to draw: their
+# words are drawn over random letters, and each random byte costs two
+# AXP192 reads that sleep 20 ms each (docs/wallets/jade.md, *Input*). So
+# each press there waits for the screen to change before going on.
 #
 #   wltemu script scenarios/jade-v1-1/new-wallet.wlt
 
@@ -30,38 +30,20 @@ settle  500ms                                  within 5s
 
 # The recovery phrase, four words a page.
 mark
-repeat  3
 press   front
-repeat  10
-run     200ms
-break if screen changed
-end
-break if screen changed
-end
+wait    screen changed                         within 5s
 settle  500ms                                  within 10s
 wait    screen ~ "Recovery Phrase"             within 5s
 capture WORDS region 0 28 240 107 words
 png     jade-words-1.png
 mark
-repeat  3
 press   front
-repeat  10
-run     200ms
-break if screen changed
-end
-break if screen changed
-end
+wait    screen changed                         within 5s
 settle  500ms                                  within 10s
 append  WORDS region 0 28 240 107 words
 mark
-repeat  3
 press   front
-repeat  10
-run     200ms
-break if screen changed
-end
-break if screen changed
-end
+wait    screen changed                         within 5s
 settle  500ms                                  within 10s
 append  WORDS region 0 28 240 107 words
 btc     mnemonic $WORDS count 12
@@ -71,14 +53,8 @@ btc     mnemonic $WORDS count 12
 # two before the last), so the one of the three rows that reads word N is
 # the carousel.
 mark
-repeat  3
 press   front
-repeat  10
-run     200ms
-break if screen changed
-end
-break if screen changed
-end
+wait    screen changed                         within 5s
 settle  500ms                                  within 10s
 repeat  8
 break if not screen ~ "Confirm word"
@@ -92,14 +68,8 @@ break if region 50 95 140 36 ~ "$WANT"
 press   right
 end
 mark
-repeat  3
 press   front
-repeat  10
-run     200ms
-break if screen changed
-end
-break if screen changed
-end
+wait    screen changed                         within 5s
 settle  500ms                                  within 10s
 end
 

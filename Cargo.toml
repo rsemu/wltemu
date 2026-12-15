@@ -386,6 +386,8 @@ jade = [
     # The Plus's and Core's USB: the host end of the OTG port
     # (src/wallet/usb.rs), on which Jade's TinyUSB CDC carries its RPC.
     "rsemu-bus/bus-usb",
+    # The ESP32 flash's read-address stop-gap (rsemu#287, src/wallet/jade.rs).
+    "rsemu-bus/bus-spi",
 ]
 
 # SeedSigner: a Raspberry Pi Zero (BCM2835, ARM1176JZF-S) with the Waveshare

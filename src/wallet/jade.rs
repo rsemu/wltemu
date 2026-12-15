@@ -25,8 +25,11 @@
 //! **Stop-gaps** for what rsemu does not do yet, each named where it is
 //! made: the padding segment at address 0 (rsemu#279, the board files), the
 //! RTC registers the bootloader leaves ([`handoff`], rsemu#280), whole
-//! FIFO loads on UART0 ([`fill`], rsemu#282), and the v1.0's wheel turned
-//! in quadrature here (rsemu#283).
+//! FIFO loads on UART0 ([`fill`], rsemu#282), the v1.0's wheel turned
+//! in quadrature here (rsemu#283), the ESP32 flash's dual and quad reads
+//! re-aligned ([`FlashReadFix`], rsemu#287), and on a production board the
+//! eFuses a provisioned unit has ([`provision`], rsemu#288) and the
+//! flash-encryption block (rsemu#289, `machines/jade-esp32-production.board`).
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -34,11 +37,13 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use crate::emu::capture;
+use rsemu_bus::spi::{ChipSelect, Format, Lines, MemoryArray, SpiBus, SpiSlave};
 use rsemu_core::Captured;
 use rsemu_core::clock::GlobalTime;
 use rsemu_core::host::chardev::{CharPort, ports};
 use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
 use rsemu_core::machine::{BuildOptions, Machine};
+use rsemu_core::sync::{LockRank, Mutex};
 use rsemu_cpu_xtensa::Cpu;
 use rsemu_dev_display::lcd::panel_display::PanelScanout;
 use rsemu_dev_esp32::boot::Boot;
@@ -84,6 +89,14 @@ struct BoardSpec {
     fifo_stopgap: bool,
 }
 
+/// The ESP32 boards' flash part moves to its own bus, behind
+/// [`FlashReadFix`] (rsemu#287).
+const FLASH_BUS_EDIT: Edit = Edit {
+    find: "  object flash \"flash.spinor\" { size = flash-size, bus = \"flash\", cs = 0, image = \"flash\" }\n",
+    replace: "  object flash \"flash.spinor\" { size = flash-size, bus = \"flash-part\", cs = 0, image = \"flash\" }\n",
+    why: "the flash part sits behind the read-address stop-gap (rsemu#287)",
+};
+
 /// rsemu's `esp32` as it is: the v1.1 board.
 const V1_1: BoardSpec = BoardSpec {
     board_type: "JADE_V1.1",
@@ -97,7 +110,7 @@ const V1_1: BoardSpec = BoardSpec {
         ("front", "key1"),
     ],
     fragment: include_str!("../../machines/jade-v1-1.board"),
-    edits: &[],
+    edits: &[FLASH_BUS_EDIT],
     camera: true,
     link: "console",
     fifo_stopgap: true,
@@ -128,6 +141,7 @@ const V1_0: BoardSpec = BoardSpec {
     keys: &[("wheel", "wheel-push"), ("front", "front")],
     fragment: include_str!("../../machines/jade-v1.board"),
     edits: &[
+        FLASH_BUS_EDIT,
         Edit {
             find: "  wire gpio.out13 -> tft.dc\n",
             replace: "  wire gpio.out12 -> tft.dc\n",
@@ -257,6 +271,255 @@ fn handoff(machine: &Machine, chip: Chip) -> Result<()> {
     for (off, v) in [(0xb0, reg(40)), (0xb4, reg(80_000_000 >> 12))] {
         mem.write(rtc + off, Width::U32, v, MemAttrs::DEFAULT)
             .map_err(|e| Error::Emulator(alloc::format!("RTC_CNTL {off:#x}: {e}")))?;
+    }
+    Ok(())
+}
+
+/// Stop-gap for rsemu#287: the ESP32 flash part's dual and quad reads, with
+/// their address put back where ESP-IDF meant it.
+///
+/// ESP-IDF reads an ESP32's flash in DIO or QIO mode (`BBh`, `EBh`) with a
+/// 28-bit address phase, the 24-bit address and the first four of the
+/// read's mode bits (`hal/spi_flash_hal_common.inc`: "On ESP32 (QIO) ...
+/// addr_bitlen: 24 + 4 = 28"; ESP-IDF v5.5, Apache-2.0). rsemu's SPI1 sends
+/// those 28 bits as four bytes taken from bit 31 down rather than from bit
+/// 27, so the part sees the address shifted right by four bits: every
+/// `esp_flash_read` (NVS, all of it) reads a sixteenth of the way into the
+/// flash, while page programs and the cache land where they should. NVS
+/// then finds each item it wrote unreadable and erases it; Jade loses its
+/// settings and, its idle timeout reading as 0, dims the screen at each
+/// one-minute idle check, so that the next button press only wakes it
+/// (docs/wallets/jade.md, *Input*).
+///
+/// The board moves the `flash.spinor` to a bus of its own (`flash-part`,
+/// [`FLASH_BUS_EDIT`]) and puts this on the controllers' bus in its place:
+/// every frame goes through unchanged, except a `BBh`/`EBh` read's four
+/// address bytes, which are re-cut from the 28-bit value the controller
+/// meant (`A[23:0]` and a mode byte of ones, which keeps the part out of
+/// continuous-read mode, as ESP-IDF intends). The mapping side
+/// ([`SpiSlave::memory`]) is the part's own. Tied to rsemu-dev-esp32 0.2.3:
+/// a release that fixes rsemu#287 sends the right bytes, which this would
+/// then shift, so it goes when that is taken.
+struct FlashReadFix {
+    part: Arc<SpiBus>,
+    state: Mutex<ReadFixState>,
+}
+
+/// Where a frame through [`FlashReadFix`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadFixPhase {
+    /// The first byte: the command.
+    Command,
+    /// A dual or quad read's address bytes, held back.
+    Address,
+    /// Everything else goes straight through.
+    Through,
+}
+
+#[derive(Debug)]
+struct ReadFixState {
+    phase: ReadFixPhase,
+    addr: [u8; 4],
+    held: usize,
+    lines: Lines,
+}
+
+impl core::fmt::Debug for FlashReadFix {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("FlashReadFix").finish_non_exhaustive()
+    }
+}
+
+impl FlashReadFix {
+    fn new(part: Arc<SpiBus>) -> FlashReadFix {
+        FlashReadFix {
+            part,
+            state: Mutex::with_rank(
+                LockRank::DEVICE,
+                ReadFixState {
+                    phase: ReadFixPhase::Command,
+                    addr: [0; 4],
+                    held: 0,
+                    lines: Lines::SINGLE,
+                },
+            ),
+        }
+    }
+
+    fn inner(&self) -> Option<Arc<dyn SpiSlave>> {
+        self.part.slave(ChipSelect(0))
+    }
+
+    /// The address bytes the part should have had, from the four the
+    /// controller sent: the 28-bit phase's value, right-aligned.
+    fn realign(sent: [u8; 4]) -> [u8; 4] {
+        let a = u32::from_be_bytes(sent) >> 4;
+        [(a >> 16) as u8, (a >> 8) as u8, a as u8, 0xff]
+    }
+}
+
+impl SpiSlave for FlashReadFix {
+    fn format(&self) -> Format {
+        self.inner().map_or(Format::DEFAULT, |p| p.format())
+    }
+
+    fn select(&self, selected: bool) {
+        let Some(part) = self.inner() else {
+            return;
+        };
+        if !selected {
+            // A frame cut short in its address: what was held goes on as sent.
+            let (held, addr, lines) = {
+                let mut s = self.state.lock();
+                let r = (s.held, s.addr, s.lines);
+                s.held = 0;
+                s.phase = ReadFixPhase::Command;
+                r
+            };
+            for &b in &addr[..held] {
+                part.transfer_wide(u32::from(b), lines);
+            }
+        } else {
+            let mut s = self.state.lock();
+            s.phase = ReadFixPhase::Command;
+            s.held = 0;
+        }
+        part.select(selected);
+    }
+
+    fn transfer(&self, mosi: u32) -> u32 {
+        self.transfer_wide(mosi, Lines::SINGLE)
+    }
+
+    fn transfer_wide(&self, mosi: u32, lines: Lines) -> u32 {
+        let Some(part) = self.inner() else {
+            return u32::MAX;
+        };
+        let release = {
+            let mut s = self.state.lock();
+            match s.phase {
+                ReadFixPhase::Command => {
+                    s.phase = if matches!(mosi & 0xff, 0xbb | 0xeb) {
+                        ReadFixPhase::Address
+                    } else {
+                        ReadFixPhase::Through
+                    };
+                    None
+                }
+                ReadFixPhase::Address => {
+                    let at = s.held;
+                    s.addr[at] = mosi as u8;
+                    s.held += 1;
+                    s.lines = lines;
+                    if s.held < 4 {
+                        // The controller ignores what comes back in the
+                        // address phase.
+                        return u32::MAX;
+                    }
+                    s.held = 0;
+                    s.phase = ReadFixPhase::Through;
+                    Some(FlashReadFix::realign(s.addr))
+                }
+                ReadFixPhase::Through => None,
+            }
+        };
+        match release {
+            Some(bytes) => {
+                let mut last = u32::MAX;
+                for b in bytes {
+                    last = part.transfer_wide(u32::from(b), lines);
+                }
+                last
+            }
+            None => part.transfer_wide(mosi, lines),
+        }
+    }
+
+    fn peek(&self) -> u32 {
+        self.inner().map_or(u32::MAX, |p| p.peek())
+    }
+
+    fn memory(&self) -> Option<MemoryArray> {
+        self.inner().and_then(|p| p.memory())
+    }
+
+    fn seen_only_through_master(&self) -> bool {
+        self.inner().is_some_and(|p| p.seen_only_through_master())
+    }
+}
+
+/// The ESP32 production board's addition (a signed image only).
+const ESP32_PRODUCTION: &str = include_str!("../../machines/jade-esp32-production.board");
+
+/// The eFuses of a provisioned production Jade v1.0 / v1.1 beyond the
+/// flash-encryption and secure-boot keys rsemu mints (its `flash-encryption`
+/// and `secure-boot` parameters): what ESP-IDF's bootloader burns on the
+/// first boot of a release-mode, Secure Boot V2 unit
+/// (`bootloader_support`: `esp_flash_encryption_enable_secure_features`,
+/// `esp_flash_encryption_set_release_mode`,
+/// `esp_secure_boot_enable_secure_features`; ESP-IDF v5.5, Apache-2.0,
+/// read as data), as BLOCK0 words 0 and 6 (bit positions from ESP-IDF's
+/// `efuse/esp32/esp_efuse_table.csv`).
+///
+/// Word 0: `WR_DIS` bit 0 (`EFUSE_RD_DISABLE`) and bit 3 (`DIS_CACHE`),
+/// `FLASH_CRYPT_CNT` at its maximum, 0x7F (bits 20-26: release mode; seven
+/// bits set, an odd count, so encryption stays on), `UART_DOWNLOAD_DIS`
+/// (bit 27). Word 6: `CONSOLE_DEBUG_DISABLE` (bit 2), `JTAG_DISABLE` (6),
+/// `DISABLE_DL_ENCRYPT` (7), `DISABLE_DL_DECRYPT` (8), `DISABLE_DL_CACHE` (9).
+const ESP32_PRODUCTION_FUSES: [(usize, u32); 2] = [
+    (0, (1 << 0) | (1 << 3) | (0x7f << 20) | (1 << 27)),
+    (6, (1 << 2) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9)),
+];
+
+/// Stop-gap: burn [`ESP32_PRODUCTION_FUSES`] before the firmware starts, so
+/// it finds a provisioned unit and burns nothing itself.
+///
+/// The app's own start-up would burn the missing bits (ESP-IDF's
+/// `init_efuse`: `esp_flash_encryption_init_checks`, then
+/// `esp_efuse_disable_rom_download_mode` for Jade's
+/// `CONFIG_SECURE_DISABLE_ROM_DL_MODE`), and fails: rsemu's eFuse
+/// controller has the two `EFUSE_CONF` opcodes the wrong way round (ESP-IDF
+/// `soc/esp32/include/soc/efuse_defs.h`: `EFUSE_WRITE_OP_CODE` 0x5A5A,
+/// `EFUSE_READ_OP_CODE` 0x5AA5; the ESP32 TRM's eFuse Controller chapter,
+/// *Programming* and *Software Reading*), so a burn changes
+/// nothing, ESP-IDF's check of the written data fails, `init_efuse`
+/// returns `ESP_FAIL` and start-up aborts before the scheduler runs
+/// (rsemu#288; docs/wallets/jade.md, *Production images*).
+///
+/// The burn goes through the controller as firmware would: the write
+/// registers (BLOCK0's at 0x3FF5_A01C), then the program command under
+/// both opcodes, then the read command under both, so it holds whichever
+/// way rsemu reads them. A program only ever sets bits.
+fn provision(machine: &Machine, chip: Chip) -> Result<()> {
+    use rsemu_core::space::MemAttrs;
+    use rsemu_core::value::Width;
+    const EFUSE: u64 = 0x3ff5_a000;
+    const WDATA0: u64 = 0x1c;
+    const CONF: u64 = 0xfc;
+    const CMD: u64 = 0x104;
+    if chip != Chip::Esp32 {
+        return Ok(());
+    }
+    let mem = machine
+        .space("mem")
+        .ok_or(Error::Unimplemented("the machine has no `mem` space"))?;
+    let w = |off: u64, v: u32| {
+        mem.write(EFUSE + off, Width::U32, u64::from(v), MemAttrs::DEFAULT)
+            .map_err(|e| Error::Emulator(alloc::format!("eFuse {off:#x}: {e}")))
+    };
+    for (word, bits) in ESP32_PRODUCTION_FUSES {
+        w(WDATA0 + 4 * word as u64, bits)?;
+    }
+    for op in [0x5aa5, 0x5a5a] {
+        w(CONF, op)?;
+        w(CMD, 2)?;
+    }
+    for (word, _) in ESP32_PRODUCTION_FUSES {
+        w(WDATA0 + 4 * word as u64, 0)?;
+    }
+    for op in [0x5a5a, 0x5aa5] {
+        w(CONF, op)?;
+        w(CMD, 1)?;
     }
     Ok(())
 }
@@ -403,8 +666,14 @@ impl Jade {
         let entry = cat.machine(board.machine).ok_or(Error::Unimplemented(
             "rsemu was built without the ESP32 machines",
         ))?;
-        let source =
-            crate::board::compose_with(entry.source, board.edits, model.id, board.fragment)?;
+        // A release image runs on a production board: the ESP32's adds the
+        // flash-encryption block's stand-in (machines/jade-esp32-production.board).
+        let fragment = if img.signed && board.chip == Chip::Esp32 {
+            alloc::format!("{}{}", board.fragment, ESP32_PRODUCTION)
+        } else {
+            String::from(board.fragment)
+        };
+        let source = crate::board::compose_with(entry.source, board.edits, model.id, &fragment)?;
 
         let captured: Arc<Captured<Cpu>> = Arc::new(Captured::new());
         let kept = Arc::clone(&captured);
@@ -447,6 +716,15 @@ impl Jade {
             params.push((String::from("seed"), alloc::format!("{s}")));
         }
         capture::install(&mut options).map_err(rs)?;
+        if board.chip == Chip::Esp32 {
+            // The flash part behind the read-address stop-gap (rsemu#287).
+            let part =
+                rsemu_bus::spi::buses::open(&options.realize.hosts, "flash-part").map_err(rs)?;
+            let flash = rsemu_bus::spi::buses::open(&options.realize.hosts, "flash").map_err(rs)?;
+            flash
+                .attach(ChipSelect(0), Arc::new(FlashReadFix::new(part)))
+                .map_err(rs)?;
+        }
         let keys = keys::open(&options.realize.hosts, DEFAULT_KEYPAD_PORT).map_err(rs)?;
         let scene = if board.camera {
             Some(scene::open(&options.realize.hosts, CAMERA).map_err(rs)?)
@@ -475,6 +753,9 @@ impl Jade {
         let machine =
             rsemu_core::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
         handoff(&machine, board.chip)?;
+        if img.signed {
+            provision(&machine, board.chip)?;
+        }
         let cores = captured.all();
         let boot = boot_slot
             .all()
@@ -786,6 +1067,18 @@ impl Wallet for Jade {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dual_read_address_is_realigned() {
+        // rsemu sends the 28-bit phase `A << 4` as four bytes from bit 31.
+        let a = 0x00_a1_80u32;
+        let sent = (a << 4).to_be_bytes();
+        assert_eq!(FlashReadFix::realign(sent), [0x00, 0xa1, 0x80, 0xff]);
+        assert_eq!(
+            FlashReadFix::realign((0x3f_f0_10u32 << 4).to_be_bytes()),
+            [0x3f, 0xf0, 0x10, 0xff]
+        );
+    }
 
     #[test]
     fn fillers_fill_whole_fifo_loads() {
