@@ -56,6 +56,13 @@ broadcast.
    The scenarios look beside themselves, then in
    `~/.local/share/wltemu/glyphs/`. See *Learning the font*.
 
+**On a Mk2.** The scenarios are the Mk2's too, unchanged: `wltemu script
+onboarding.wlt --model coldcard-mk2` (prefix states are keyed by model).
+They need a Mk2 bootloader beside the release (`bootloader FILE`): the one
+every fetchable release carries is the Mk3's, which stops at `#fwf` on the
+Mk2's ATECC508A (`../coldcard-mk2-boot.wlt`, docs/wallets/coldcard.md,
+*Mk2*), and none carries a Mk2's.
+
 ## Running
 
 ```sh

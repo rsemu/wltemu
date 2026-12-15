@@ -11,7 +11,9 @@ and the rest. **Unmodified vendor firmware**, current and past versions, runs
 as machine code, the way it runs on the device, so it can be evaluated,
 compared across versions, and driven by scripts.
 
-- **Coldcard**: Mk3, Mk4, Mk5, Q, with stock firmware and [CatCard](../coldcard/catcard)
+- **Coldcard**: Mk3, Mk4, Mk5, Q, with stock firmware and [CatCard](../coldcard/catcard);
+  the Mk2 board too, which no fetchable image starts (its releases carry
+  the Mk3's bootloader: [`docs/wallets/coldcard.md`](docs/wallets/coldcard.md), *Mk2*)
 - **Trezor**: Model One, Model T, Safe 3, Safe 5, Safe 7
 - **OneKey**: Classic, Classic 1S, Touch, Pro
 - **BitBox02**: with the ATECC608 or the OPTIGA Trust M, and the Nova

@@ -19,13 +19,15 @@ does not reuse that code path — the core and STM32 peripherals come from rsemu
 
 | model | MCU | SE1 | SE2 | display | input | extra |
 |---|---|---|---|---|---|---|
+| Mk2 | STM32L475RG `[?]` (modelled on rsemu's L476) | ATECC508A (1-wire over UART) | — | as Mk3 | as Mk3 | as Mk3 `[?]` |
 | Mk3 | STM32L496RGT6, 80 MHz | ATECC608A (1-wire over UART) | — | SSD1306 128×64 (SPI1) | 12-key membrane | SPI NOR, microSD |
 | Mk4 | STM32L4S5VIT6, 120 MHz | ATECC608B | DS28C36B (I²C) | SSD1306 128×64 | 12-key membrane | QSPI PSRAM, ST25DV NFC, microSD |
 | Mk5 | as Mk4, `STRAP_MK5` (PE0) low | as Mk4 | as Mk4 | SSD1306 (10 MHz-rated panel) | as Mk4 | as Mk4 |
 | Q | STM32L4S5VIT6 | ATECC608B | DS28C36B | ST7789 320×240 RGB565, via an STM32C011 GPU co-processor | QWERTY | QR module (USART2), battery, NFC, microSD |
 
-Mk2 (STM32L475-class, ATECC508A) runs the untagged images too; it is not
-planned until its MCU is confirmed.
+The Mk2 board is built (below, "Mk2"), but no image wltemu can fetch
+starts it: the untagged releases name the Mk2 in their header, and the
+bootloader they carry is the Mk3's, which stops on the Mk2's ATECC508A.
 
 ## Boot
 
@@ -304,6 +306,72 @@ rsemu 0.0.25, as of 2026-12-05:
 - `tests/coldcard_mk3.rs` builds and runs the board on a synthetic image in
   CI. With `WLTEMU_MK3_DFU=<release.dfu>` it checks the stock first screen
   and the whole factory flow to the firmware handover.
+
+**Mk2** (`machines/coldcard-mk3.board` with `se1-part = "atecc508a"`,
+`src/wallet/coldcard.rs`), on rsemu 0.2, 2026-12-15. **The archive's
+releases do not start on it.**
+
+- **What a Mk2 is** (hw-reference generations-mk2-q-mk5.md, "Mk2 — the
+  508A generation", tagged `[I]` there; platform.md; secure-elements.md):
+  an STM32L4 that is not the L496, ~128 KiB of RAM and 1 MiB of flash, an
+  ATECC508A as SE1 with its own key-slot map (pairing 1, words 2, pin_1..4,
+  lastgood_1/2, secret_1..4: the primary and secondary wallets of that
+  era) and PIN callgate magic V1 (`0x2eaf6311`, a 248-byte attempt struct;
+  gate18-pin-state-machine.md); OLED, numpad, no SE2 or NFC. The MCU is
+  taken to be the Mk1's STM32L475RG, which the same document reads from
+  the Mk1 board file `[?]`: no Mk2 BOM or schematic is in the clean-room
+  material. Nothing there says the Mk3 moved a pin from the Mk2, and
+  v3.0.6 reads MARK2 (PA10) low as "a Mk2 or later" (Mk3 above), so the
+  Mk2 is the Mk3 board (`[?]`), down to the SPI NOR's part.
+- **The board**: rsemu has no STM32L475; its `stm32l476` is the same die
+  (RM0351 §48.6.1, `DEV_ID` 0x415 for every L47x/L48x) plus the segment
+  LCD controller the L475 lacks, which nothing on a Mk2 drives
+  ([rsemu#276](https://github.com/rsemu/rsemu/issues/276) asks for an
+  L475). The L476 file places no firewall, and the stock bootloader's
+  first `FW_CSSA` write bus-faulted at `0x40011C20`;
+  `MK2_EDITS` splices it into the core's and the DMA's path as rsemu's
+  L496 file does, with the L47x's `vds-bits` 17 and SRAM1's 96 KiB
+  (STOP-GAP, [rsemu#275](https://github.com/rsemu/rsemu/issues/275)).
+  The ATECC508A is rsemu's `atmel.atecc` with `part = "atecc508a"`.
+  `tests/coldcard_mk2.rs` builds it, checks the firewall answers and the
+  two TRNGs.
+- **Every release stops at `#fwf`** (black-box, 2026-12-15). The fifteen
+  fetchable untagged releases, 3.0.6 to 4.2.0, all carry `hw_compat` `0x06`
+  (`MK_2_OK | MK_3_OK`; 3.0.6 `0x00`, any) in their header
+  (firmware-signing.md §1), and all carry the same bootloader element at
+  `0x08000000` but for 3.0.6's (two builds, 30 KiB each). On the Mk2 both
+  wake SE1, try `Info` (GPIO), read the four blocks of its configuration
+  zone and draw `#fwf`, the fatal-assertion screen (coldcard-emu
+  BOOT-SEQUENCE.md §3), within a second of reset; SE1 is never written.
+  The two configuration zones differ only where the parts do: RevNum
+  `00 00 50 00` against the 608A's `00 00 60 02`, and byte 13
+  (`AES_Enable`, the 608's) 0 against 1. Two controls settle which half of
+  the board it is: the same releases on the **L476 with an ATECC608A**
+  provision SE1, replug and run 4.2.0 to its self-test (so the MCU, the
+  firewall edit and the 128 KiB of RAM are not it: the application runs on
+  them), and the **Mk3 board with an ATECC508A** stops at the same `#fwf`
+  after the same six commands. So the bootloader in the releases is a
+  608 build, the Mk3's, and refuses the part a Mk2 has.
+  `scenarios/coldcard-mk2-boot.wlt` checks that frame; `wltemu matrix
+  --scenario scenarios/coldcard-mk2-boot.wlt --versions all --jobs 2`:
+  **15 of 16** (4.1.0 is not in the archive), 117 s.
+- **Why the releases still say Mk2**: a firmware upgrade writes the
+  application and never the bootloader (docs/firmware.md: the bootloader
+  element in a release only matters to a blank unit), so a real Mk2 runs
+  these applications under its **own** bootloader, the 508A build (PIN
+  magic V1) it left the factory with. No image in the archive or in
+  Coinkite's signed list carries that bootloader: the list starts at
+  3.0.6, after the Mk3 shipped. Until one is found, a Mk2 cannot be
+  emulated with stock firmware; a Mk2 bootloader given beside a release
+  (`bootloader FILE` in a scenario, a DfuSe file with an element at
+  `0x08000000`) takes the place of the release's on this board, as on the
+  device, and then the Mk3's scenarios run unchanged with `--model
+  coldcard-mk2` (their prefix states are keyed by model).
+- **CatCard** has no Mk2 build (its boards are `mk3`, `mk4-mk5` and
+  `q1`), so there is nothing of ours to run there either.
+- The catalog lists the model as **boots** (the board builds and the
+  bootloader runs), with the releases offered as on the Mk3 but only the
+  untagged ones.
 
 **Mk4 and Mk5** (`machines/coldcard-mk4.board`, `src/wallet/coldcard.rs`);
 the history below is on rsemu 0.0.27 and master (2026-12-06), the current
@@ -1355,6 +1423,11 @@ chips on one board with the I2C bridge and shared SPI (#184).
 
 Open:
 
+- The Mk2 (2026-12-15): [rsemu#275](https://github.com/rsemu/rsemu/issues/275)
+  (`stm32l476` places no firewall; wltemu splices one in, STOP-GAP
+  `MK2_EDITS`) and [rsemu#276](https://github.com/rsemu/rsemu/issues/276)
+  (an STM32L475 machine). The ATECC508A is there already (`atmel.atecc`,
+  `part = "atecc508a"`).
 - Speed: since 0.0.26 the wired SPI clocks a frame per scheduler event
   (#124) and the RNG is an event only with `IE` set (#125), so the Mk3 runs
   faster than real time (30 virtual seconds of stock 4.2.0 in about 23 s of
@@ -1674,5 +1747,15 @@ the local #91 fix (both in 0.0.25 since):
   pulls it down: 3.0.6 reads it to tell a Mk1 from a Mk2/Mk3, above). A
   real Mk3 on 3.0.6 would also show whether its PIN entry is as slow to
   redraw as the emulated one (two steps ~650 ms apart).
+- **The Mk2's own bootloader** (the ATECC508A build, PIN magic V1): no
+  published image in reach carries it ("Mk2" above). A dump from a Mk2,
+  or an early (pre-3.0.6) release `.dfu` from Coinkite with a trusted
+  checksum, would let the board run stock firmware. Whether those early
+  `.dfu` files carry their bootloader element as the 3.x ones do is not
+  known here.
+- **The Mk2's MCU and wiring**: the STM32L475RG and the Mk3's pin map are
+  inferred `[?]` (the Mk1 board file, the MARK2 strap); a Mk2 BOM, board
+  photo or its bootloader's behaviour would confirm them, and its clock
+  (the Mk3 bootloader sets 80 MHz; the UART4 edit assumes the same).
 - The Q's SD_MUX (PC13): what holds the select while the pin is an input
   (the board assumes a pull-down [?]), and the mux part.

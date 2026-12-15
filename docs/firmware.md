@@ -66,6 +66,9 @@ v0.0.3Q –), `edge-mk/`, `edge-q1/` (experimental). File names:
 `<UTC build timestamp>-v<version>[-<board>]-coldcard[-factory].dfu`
 (`firmware::sources::parse_coldcard_name`). Untagged files are the Mk2/Mk3
 builds (newer files also say `mk3`); `mk4` runs on Mk4, `mk` on Mk4 and Mk5.
+The Mk2 is offered the untagged files only, whose header names it
+(`hw_compat` 0x06), but their bootloader is the Mk3's and stops on the
+Mk2's ATECC508A (docs/wallets/coldcard.md, *Mk2*).
 
 **Which images carry the bootloader** (seen in the images, 2026-12-05): a Mk3
 release `.dfu` has two elements, the application at `0x08008000` and the
