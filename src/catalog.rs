@@ -1124,8 +1124,9 @@ pub static MODELS: &[Model] = &[
             height: 320,
             format: PixelFormat::Rgb565,
         },
-        // The Founder's labels, by the netlist's key names (KBD_K0-K17 on
-        // the same switches on both boards); machines/passport-batch2.board.
+        // The Founder's labels, each on the pin the firmware's own key table
+        // gives that key (from the image's code; the netlist's key names do
+        // not match the Founder's); machines/passport-batch2.board.
         input: &[Input::Keypad(&[
             "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "up", "down", "left", "right",
             "back", "select", "fn", "power",

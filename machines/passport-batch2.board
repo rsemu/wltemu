@@ -88,13 +88,19 @@
   # PE2, at 0x34 (data sheet, -R7) ------------------------------------------
   #
   # As on the Founder's board, every switch goes from one ADP5587 pin to
-  # ground, but the pins are wired differently. The netlist names the key
-  # nets KBD_K0-K17 on both boards, on the same switch designators (SW7 is
-  # K0 on both...), so each key keeps its Founder's label [?]; the ADP5587
-  # pins by the LFCSP-24 pinout (data sheet: 1-8 R7-R0, 9-18 C0-C9).
-  # The power key of the Founder's board (K16, SW6) is a keypad switch on
-  # this one, to C8 and nothing else; the side power button (SW19) is
-  # PWR_SW, to the load switch U12 and, through D1, to PB0.
+  # ground and the firmware takes all 18 pins as GPI events (from the image's
+  # code: GPI_EM_REG1-3 = FF FF 03), but the pins are wired differently. The
+  # netlist's key names (KBD_K0-K17) are not the same keys on the two boards,
+  # so each label here is the key the firmware makes of the pin: v2.4.0's
+  # key table (from the image's code, 0x08199510: an ADP5587 GPI event code
+  # and the LVGL key or character it gives) next to the Founder's image's
+  # (0x081792DC), the label being the one the Founder's board gives that
+  # key. The `fn` label is the key the firmware calls '#' and `power` the
+  # one it calls backspace, as on the Founder's (whose `power` is the
+  # keypad's power switch, through D1); on this board the side power button
+  # (SW19) is PWR_SW instead, to the load switch U12 and, through D1, to
+  # PB0, and is not modelled. The ADP5587 pins by the LFCSP-24 pinout (data
+  # sheet: 1-8 R7-R0, 9-18 C0-C9).
   object kbd "adi.adp5587" {
     clock    = hse / 8
     clock-hz = 1000000
@@ -117,24 +123,24 @@
   }
   wire gnd         -> keys2.row0
   wire gnd         -> keys.row0
-  wire keys.col0   -> kbd.c6 { pull = "up" }
-  wire keys.col1   -> kbd.c4 { pull = "up" }
-  wire keys.col2   -> kbd.c1 { pull = "up" }
-  wire keys.col3   -> kbd.r3 { pull = "up" }
-  wire keys.col4   -> kbd.c5 { pull = "up" }
-  wire keys.col5   -> kbd.r5 { pull = "up" }
-  wire keys.col6   -> kbd.c2 { pull = "up" }
-  wire keys.col7   -> kbd.r1 { pull = "up" }
-  wire keys.col8   -> kbd.r6 { pull = "up" }
-  wire keys.col9   -> kbd.c3 { pull = "up" }
+  wire keys.col0   -> kbd.c8 { pull = "up" }
+  wire keys.col1   -> kbd.c1 { pull = "up" }
+  wire keys.col2   -> kbd.r5 { pull = "up" }
+  wire keys.col3   -> kbd.c5 { pull = "up" }
+  wire keys.col4   -> kbd.c4 { pull = "up" }
+  wire keys.col5   -> kbd.r4 { pull = "up" }
+  wire keys.col6   -> kbd.c6 { pull = "up" }
+  wire keys.col7   -> kbd.c3 { pull = "up" }
+  wire keys.col8   -> kbd.r1 { pull = "up" }
+  wire keys.col9   -> kbd.r2 { pull = "up" }
   wire keys.col10  -> kbd.r0 { pull = "up" }
-  wire keys.col11  -> kbd.c9 { pull = "up" }
-  wire keys.col12  -> kbd.r7 { pull = "up" }
-  wire keys.col13  -> kbd.c7 { pull = "up" }
-  wire keys.col14  -> kbd.r2 { pull = "up" }
-  wire keys.col15  -> kbd.c0 { pull = "up" }
-  wire keys2.col0  -> kbd.r4 { pull = "up" }
-  wire keys2.col1  -> kbd.c8 { pull = "up" }
+  wire keys.col11  -> kbd.c0 { pull = "up" }
+  wire keys.col12  -> kbd.c9 { pull = "up" }
+  wire keys.col13  -> kbd.r7 { pull = "up" }
+  wire keys.col14  -> kbd.c7 { pull = "up" }
+  wire keys.col15  -> kbd.r6 { pull = "up" }
+  wire keys2.col0  -> kbd.r3 { pull = "up" }
+  wire keys2.col1  -> kbd.c2 { pull = "up" }
 
   # -- camera: OVM7690 (U29) on the DCMI, SCCB on I2C1 (SCL PB6, SDA PB9) ---
   #
