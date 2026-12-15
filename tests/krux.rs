@@ -291,6 +291,21 @@ fn a_release_boots() {
                 .collect()
         })
         .unwrap_or_default();
+    // `WLTEMU_KRUX_TOUCH=<ms>:<x>:<y>,...`: tap the touch panel (80 ms)
+    // that many ms into the run, the board's diagnostics (the touch
+    // controller's report and interrupt line) printed every 10 ms of it.
+    let taps: Vec<(u64, u16, u16)> = std::env::var("WLTEMU_KRUX_TOUCH")
+        .ok()
+        .map(|v| {
+            v.split(',')
+                .map(|t| {
+                    let f: Vec<&str> = t.split(':').collect();
+                    let n = |i: usize| f.get(i).and_then(|v| v.parse().ok()).expect("<ms>:<x>:<y>");
+                    (n(0), n(1) as u16, n(2) as u16)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let mut done = 0;
     let mut shown = u64::MAX;
     while done < ms {
@@ -299,6 +314,17 @@ fn a_release_boots() {
                 w.input(InputEvent::Button { index, down: true });
                 w.run_for(100_000_000).expect("runs");
                 w.input(InputEvent::Button { index, down: false });
+            }
+        }
+        for &(at, x, y) in &taps {
+            if at == done {
+                for t in 0..20 {
+                    if t == 0 || t == 8 {
+                        w.input(InputEvent::Touch { x, y, down: t == 0 });
+                    }
+                    w.run_for(10_000_000).expect("runs");
+                    eprintln!("tap +{:>3} ms {}", (t + 1) * 10, w.diag());
+                }
             }
         }
         // `WLTEMU_KRUX_STEP=<ns>`: run in slices that short (bring-up).

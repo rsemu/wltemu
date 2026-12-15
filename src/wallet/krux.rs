@@ -599,6 +599,24 @@ impl Wallet for Krux {
                 c.mtval
             );
         }
+        // The touch controller's report state and its interrupt line.
+        match &self.touch {
+            Some(TouchPanel::Ft6x06(p)) => {
+                s += &alloc::format!(
+                    "touch td={:#x} int={} ",
+                    p.register(0x02),
+                    if p.interrupting() { "low" } else { "high" }
+                );
+            }
+            Some(TouchPanel::Gt911(p)) => {
+                s += &alloc::format!(
+                    "touch status={:#x} int={:?} ",
+                    p.register(0x814e),
+                    p.int_level()
+                );
+            }
+            None => {}
+        }
         let tail = self.log.rsplit(|&b| b == b'\n').find(|l| !l.is_empty());
         if let Some(line) = tail {
             s += &alloc::format!("console: {:?}", String::from_utf8_lossy(line));
