@@ -110,7 +110,8 @@ Buttons, by the catalog's labels: `back` (BTN_1), `ok` (BTN_2), `up`
   rsemu's camera scaler to 320 x 240 YCbCr 4:2:2, then T.81 baseline with
   the Annex K tables at quality 50, integer DCT) and shows the sensor that.
   A QR code's frame comes to about 11 KB, inside the firmware's 15 534-byte
-  capture buffer.
+  capture buffer. (Checked: the frame reaches the DCMI; what happens next
+  waits on rsemu, *Signing* below.)
 
 Not modelled: the camera's XCLK (rsemu's sensor runs on its own clock),
 USER_BTN on PD4 (an output the firmware never reads), the supply.
@@ -158,6 +159,33 @@ cycle.
 |---|---|
 | `first-screen.wlt` | boots to the onboarding screen, read; `down` moves the selection |
 | `restore.wlt` | Restore: "abandon" x 23 "art" entered a letter and a word at a time, PIN 1234 set and confirmed, the device asks to be unplugged; a power cycle, the PIN entered, the main menu; ADDRESS: the zpub and first address read off the screen and checked against the words (`btc xpub`, `btc address`) |
+
+## Signing: blocked on rsemu
+
+Signing goes through the camera only: the phone app shows the unsigned
+transaction as QR codes, `(i/n)` and a piece of
+`base64(unsigned transaction):base64(per input: u16 chain, u16 index,
+u64 amount, little-endian)` each (main.cpp, `scan_qr_code_end`,
+`combine_psbt`); the device shows each output and the fee, asks for the
+PIN, signs every input as P2WPKH under m/84'/0'/0'/chain/index, and shows
+the signed transaction as `NN/MM:`-prefixed QR codes of its Base64 (not a
+PSBT). The scenario for it is written against that format, and stops at
+the camera: no frame reaches quirc, for two reasons in rsemu, both checked
+with a debugger's view of the run (2026-12-16):
+
+- **rsemu#314.** The firmware sets the DCMI's `VSPOL` low and leaves the
+  OV2640's `COM10` at 0, the usual STM32 and OV2640 set-up, which works on
+  hardware; rsemu's sensor holds VSYNC high through the blanking, so the
+  DCMI takes the blanking for the picture and captures nothing. With
+  `VSPOL` forced to 1 the JPEG comes through.
+- **rsemu#313.** The DCMI's DMA stream reads words and writes bytes
+  (`PSIZE` word, `MSIZE` byte, FIFO mode); rsemu's stream face does not
+  unpack, so the frame buffer gets one byte in four and holds no JPEG.
+
+Neither can be stood in for from the board without rewriting what a DMA
+controller or a sensor does, so they wait for rsemu. The JPEG stand-in and
+the DCMI snapshot stand-in are in place for when they land, and the same
+path serves the video entropy of a new seed.
 
 ## Open questions
 
