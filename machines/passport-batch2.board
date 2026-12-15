@@ -29,10 +29,11 @@
   #
   # Not here: the backlight (BKLED_EN PB8 to a BCR421 linear driver), the
   # power latch (PWR_SHDN PD14), the charger's control and status lines
-  # (CHG_CTRL PB15, CHG_STAT_B PE8), the fuel gauge's interrupts
-  # (CHG_BAT_LOW PE9, CHG_SOC_INT PE10), the avalanche-noise channels (PC0,
-  # PC1) and their enables (PD9, PD10), the keypad LED enable (PA1, its FET
-  # U26 not fitted), the camera's clock out (PB1, DCMI_XVCLK).
+  # (CHG_CTRL PB15, CHG_STAT_B PE8), the EEPROM (CAT24C04, rsemu#278), the
+  # fuel gauge's interrupts (CHG_BAT_LOW PE9, CHG_SOC_INT PE10), the
+  # avalanche-noise channels (PC0, PC1) and their enables (PD9, PD10), the
+  # keypad LED enable (PA1, its FET U26 not fitted), the camera's clock out
+  # (PB1, DCMI_XVCLK).
 
   # -- display: 2" IPS TFT on SPI1, ST7789-class controller [?] ---------------
   #
@@ -141,6 +142,21 @@
   wire keys.col15  -> kbd.r6 { pull = "up" }
   wire keys2.col0  -> kbd.r3 { pull = "up" }
   wire keys2.col1  -> kbd.c2 { pull = "up" }
+
+  # -- fuel gauge: TI BQ27520-G4 (U27) on I2C2 at 0x55 (SLUSB09), with the
+  # keypad controller; CHG_SOC_INT to PE10, CHG_BAT_LOW to PE9 (not
+  # modelled). A STOP-GAP until rsemu models the part (rsemu#277): its
+  # standard commands answered from one fixed battery
+  # (src/wallet/passport/gauge.rs). The cell is a 3-pin Li-ion [?]; what a
+  # unit's gauge reports is not known [?].
+  object gauge "passport.bq27520" {
+    bus            = "i2c2"
+    soc            = 80
+    voltage-mv     = 3900
+    current-ma     = -60
+    temperature-dk = 2982
+    design-mah     = 1000
+  }
 
   # -- camera: OVM7690 (U29) on the DCMI, SCCB on I2C1 (SCL PB6, SDA PB9) ---
   #

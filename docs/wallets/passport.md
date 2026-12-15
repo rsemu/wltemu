@@ -507,9 +507,29 @@ the model. The rest of the boot is the Founder's: direct, no signature check,
 the SE configured and locked as a bootloader leaves it, the SRAMs with
 rsemu's power-on pattern.
 
-**Not modelled.** The fuel gauge ([rsemu#277](https://github.com/rsemu/rsemu/issues/277)):
-nothing answers at 0x55, and v2.4.0 carries on (its `fuelgauge` task's reads
-fail; the battery indicator is drawn regardless). The EEPROM
+**The fuel gauge: a declared STOP-GAP** for
+[rsemu#277](https://github.com/rsemu/rsemu/issues/277)
+(`src/wallet/passport/gauge.rs`, class `passport.bq27520`, the board's
+`gauge`). The firmware reads the BQ27520-G4 (from the image's code: its
+driver around `0x08083FF8`, `HAL_I2C_Mem_Read`/`Mem_Write` at 0xAA with a
+one-byte register address): `Control(DEVICE_TYPE)` against 0x0520,
+`Control(CONTROL_STATUS)` for `SS` and then `Control(SEALED)` when it is
+clear, `Temperature()`, `Voltage()` (taken when at most 6000 mV),
+`Flags()` for `BAT_DET`, the capacities (0x0C, 0x0E, 0x10, 0x12),
+`DesignCapacity()` 0x2E, `StateOfCharge()` (taken when at most 100) and
+`OperationConfiguration()` 0x2C; MicroPython's `fuelgauge` module
+(`read_soc`, `read_volt`, `read_temp`, `read_remaining_capacity`,
+`read_full_charge_capacity`, `read_time_to_empty`,
+`is_battery_detected`) is the firmware's way to them. With nothing at
+0x55 every read failed and the indicator showed a full battery; the
+stop-gap answers the standard commands of SLUSB09 from one fixed battery
+the board file sets (80 %, 3900 mV, -60 mA, 25 C, 1000 mAh design: all
+`[?]`, what a unit's cell reads is not known), and the indicator now shows
+four fifths. Not modelled: Impedance Track (the charge never moves), data
+flash, the other `Control()` subcommands (answer 0), the `SOC_INT` and
+`BAT_LOW` outputs, charging.
+
+**Not modelled.** The EEPROM
 ([rsemu#278](https://github.com/rsemu/rsemu/issues/278)): v2.4.0 does not
 address it (no 0xA0/0xA2 transfer in the image's code). The charger and its
 status lines, the backlight's brightness, the side power button (PB0) and

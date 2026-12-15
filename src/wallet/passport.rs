@@ -53,6 +53,7 @@ use crate::firmware::Image;
 use crate::firmware::passport::{self as fw, PassportImage};
 use crate::{Error, Result};
 
+mod gauge;
 pub mod provision;
 mod stub;
 use provision::Provision;
@@ -90,7 +91,7 @@ static BATCH2: Board = Board {
     edition: fw::Edition::Batch2,
     fragment: include_str!("../../machines/passport-batch2.board"),
     edits: BATCH2_EDITS,
-    state_tag: "passport-batch2/1",
+    state_tag: "passport-batch2/2",
     leftovers: &[],
 };
 
@@ -354,15 +355,17 @@ impl Passport {
 
         let cores: Arc<Captured<ArmV7m>> = Arc::new(Captured::new());
         let kept = Arc::clone(&cores);
-        let registry = cat.registry().clone();
+        let mut registry = cat.registry().clone();
+        let mut classes = cat.classes().clone();
         let mut bindings = cat.bindings().clone();
         bindings.replace("cpu.arm.v7m", move |props| {
             let cpu = Arc::new(crate::board::cortex_m(props, engine)?);
             kept.push(&cpu);
             Ok(cpu)
         });
+        gauge::install(&mut registry, &mut classes, &mut bindings).map_err(rs)?;
         let mut options = BuildOptions::new()
-            .with_classes(cat.classes().clone())
+            .with_classes(classes)
             .with_bindings(bindings)
             .with_includes(cat.includes());
         options.realize.media.insert("firmware", flash);
