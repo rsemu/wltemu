@@ -37,11 +37,24 @@ env     EXPECT "right acid medal protect man cricket mad ticket dog reason dry p
 env     MOVES "press left press down left press press right press up right press right press down press press press left press right press press right press right press right press left press up right press left press down right press up left press press left press right press down press up press down left press right press left press up press left press down left press up left press press press down right press left press left press right press up right press down left press up press right press down right press press up right press press down right press up right press down right press"
 
 # Tools (bottom left) -> New seed (dice), its second entry -> 12 words.
+# Before 0.8.0, Home is drawn while a background thread still imports
+# embit and the views, and the button loop runs in the gaps it leaves: a
+# direction can be read just before its release, whose callback (it
+# unlocks the next click) then runs before the loop locks it, and the
+# click is not taken; the next release unlocks it again. As a person does
+# when nothing happens, the click is pressed again until Tools shows.
 press   down
 wait    screen changed                    within 5s
 settle  500ms                             within 10s
-press   press
-wait    region 50 10 185 28 ~ "Tools"     within 10s
+repeat  4
+  press press
+  repeat 100
+    run 100ms
+    break if region 50 10 185 28 ~ "Tools"
+  end
+  break if region 50 10 185 28 ~ "Tools"
+end
+wait    region 50 10 185 28 ~ "Tools"     within 1s
 settle  500ms                             within 10s
 press   down
 settle  500ms                             within 10s
