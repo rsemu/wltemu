@@ -116,6 +116,27 @@ fn the_scenarios_parse() {
 }
 
 #[test]
+fn the_batch2_scenarios_parse() {
+    let inc = |name: &str| -> Result<String, String> {
+        Ok(match name {
+            "setup.inc" => include_str!("../scenarios/passport-batch2/setup.inc"),
+            "abandon.inc" => include_str!("../scenarios/passport-batch2/abandon.inc"),
+            "about.inc" => include_str!("../scenarios/passport-batch2/about.inc"),
+            "address.inc" => include_str!("../scenarios/passport-batch2/address.inc"),
+            _ => return Err(format!("no {name}")),
+        }
+        .into())
+    };
+    for text in [
+        include_str!("../scenarios/passport-batch2/onboarding.wlt"),
+        include_str!("../scenarios/passport-batch2/restore.wlt"),
+        include_str!("../scenarios/passport-batch2/sign-psbt.wlt"),
+    ] {
+        wltemu::drive::script::parse_with(text, &mut |name| inc(name)).expect("parses");
+    }
+}
+
+#[test]
 fn a_truncated_image_is_refused() {
     let mut img = image(&[0u8; 16]);
     img.pop();
