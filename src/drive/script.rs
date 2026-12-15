@@ -354,6 +354,10 @@ pub enum Command {
     /// `jade ...`: Blockstream Jade's CBOR RPC on its serial link, spoken
     /// natively (`drive::jade`).
     Jade(super::jade::Step),
+    /// `lnbits ...`: the LNbits hardware wallet's (Bowser's) serial
+    /// commands and its paired encrypted session, spoken natively
+    /// (`drive::lnbits`).
+    Lnbits(super::lnbits::Step),
 }
 
 /// A `bitbox` step.
@@ -974,6 +978,9 @@ fn command(w: &[String]) -> Result<Command, String> {
         "ckcc" => Command::Ckcc(ckcc_command(w)?),
         "bitbox" => Command::Bitbox(bitbox_command(w)?),
         "jade" => Command::Jade(super::jade::parse(w, &|t: &str| {
+            parse_duration(t).ok_or_else(|| format!("{t:?} is not a duration"))
+        })?),
+        "lnbits" => Command::Lnbits(super::lnbits::parse(w, &|t: &str| {
             parse_duration(t).ok_or_else(|| format!("{t:?} is not a duration"))
         })?),
         "catcard" => Command::Catcard(super::catcard::parse(w, &|t: &str| {
@@ -1819,6 +1826,8 @@ struct State {
     catcard: super::catcard::Host,
     /// The `jade` steps' host: the next request id, what came back.
     jade: super::jade::Host,
+    /// The `lnbits` steps' host: the session key, what came back.
+    lnbits: super::lnbits::Host,
     /// The result of the last `rpc` step.
     rpc_last: String,
     /// The innermost `repeat`'s pass, from 1: `$N` unless a variable of
@@ -1842,6 +1851,7 @@ impl State {
             #[cfg(feature = "btc")]
             catcard: Default::default(),
             jade: Default::default(),
+            lnbits: Default::default(),
             rpc_last: String::new(),
             pass: None,
             snapshots: Vec::new(),
@@ -2885,6 +2895,7 @@ fn step(
         Command::Bitbox(c) => bitbox_step(d, c, st),
         Command::Catcard(c) => catcard_step(d, c, st, host, log),
         Command::Jade(c) => jade_step(d, c, st, host),
+        Command::Lnbits(c) => lnbits_step(d, c, st, host),
     };
     if let Some(s) = d.attachment_mut::<super::trezor::Session>() {
         for l in core::mem::take(&mut s.log) {
@@ -3719,6 +3730,55 @@ fn ckcc_step(
     Err(DriveError::Unsupported(
         "ckcc steps: built without the `btc` feature".into(),
     ))
+}
+
+/// Run an `lnbits` step (`drive::lnbits`): pairing, a command out, the
+/// next answer to one checked (its words in `$LNBITS`), or a PSBT sent.
+fn lnbits_step(
+    d: &mut Driver,
+    c: &super::lnbits::Step,
+    st: &mut State,
+    host: &mut dyn Host,
+) -> Result<(), DriveError> {
+    use super::lnbits::Step as L;
+    let mut skipped = Vec::new();
+    let r = match c {
+        L::Pair => {
+            let code = st.lnbits.pair(d, &mut skipped)?;
+            host.log(&format!("lnbits: paired, code {code}"));
+            st.set("LNBITS", code);
+            Ok(())
+        }
+        L::Send(line) => {
+            let line = st.expand(line);
+            let wire = st.lnbits.send(d, &line)?;
+            let shown: String = line.chars().take(80).collect();
+            host.log(&format!("lnbits: sent {shown} ({} bytes)", wire.len() + 1));
+            Ok(())
+        }
+        L::Expect(command, want, limit) => {
+            let want: Vec<String> = want.iter().map(|a| st.expand(a)).collect();
+            let r = st
+                .lnbits
+                .expect(d, &st.expand(command), &want, *limit, &mut skipped);
+            r.map(|text| {
+                let shown: String = text.chars().take(120).collect();
+                host.log(&format!("lnbits: {command} {shown}"));
+                st.set("LNBITS", text);
+            })
+        }
+        L::Psbt(network, b64) => {
+            let b64 = st.expand(b64);
+            st.lnbits
+                .psbt(d, &st.expand(network), &b64, &mut skipped)
+                .map(|n| host.log(&format!("lnbits: PSBT sent in {n} chunks")))
+        }
+    };
+    for l in skipped {
+        let shown: String = l.chars().take(120).collect();
+        host.log(&format!("lnbits: < {shown}"));
+    }
+    r
 }
 
 /// Run a `jade` step (`drive::jade`): a request out, or the next reply

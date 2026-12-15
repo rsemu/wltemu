@@ -41,6 +41,7 @@ pub mod glyph;
 pub mod jade;
 pub mod keepkey;
 pub mod library;
+pub mod lnbits;
 pub mod png;
 pub mod proto;
 pub mod qr;

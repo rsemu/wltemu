@@ -43,6 +43,21 @@
   # puts the address back (src/wallet/lnbits/dioaddr.rs).
   object flashaddr "wltemu.esp32-dio-address" { bus = "flash", flash = "flash-part", cs = 0 }
 
+  # -- Stop-gap: the internal pull-ups of the keyboard module's rows --------
+  #
+  # Bowser scans the optional keyboard module at every prompt (its profile
+  # says the board has one) and waits for every key to be up first
+  # (`armInputForPrompt`, `wallet/210_keypad.ino`). With no module plugged,
+  # its four row pins read high through the pad pull-ups the firmware
+  # enables (`INPUT_PULLUP`: IO_MUX `FUN_WPU`). rsemu's IO_MUX is storage
+  # and an unwired input reads what the pin drives, low (rsemu#300), so
+  # every key would read as held and no prompt would ever take a press.
+  # The pulls are tied high here instead.
+  wire vcc -> gpio.in21
+  wire vcc -> gpio.in27
+  wire vcc -> gpio.in26
+  wire vcc -> gpio.in22
+
   # -- Stop-gap: the image's padding segment ----------------------------------
   #
   # A release's app ends in esptool's padding segment, loaded at address 0,

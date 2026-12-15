@@ -1756,10 +1756,11 @@ pub static MODELS: &[Model] = &[
         ],
         status: Status::Runs,
     },
-    // The "Cheap Yellow Display": an ESP32-WROOM-32 with a 2.8" 240 x 320
+    // The "Cheap Yellow Display": an ESP32 module [?] with a 2.8" 240 x 320
     // ILI9341 on HSPI and an XPT2046 resistive touch controller on its own
-    // pins (Bowser's `boards/esp32_2432s028r/`). rsemu has neither part yet
-    // (docs/wallets/lnbits.md, *Not yet*).
+    // pins (Bowser's `boards/esp32_2432s028r/tft_setup.h`: `ILI9341_DRIVER`;
+    // `profile.h`: the XPT2046's pins). rsemu has neither part yet
+    // (rsemu#301, #302; docs/wallets/lnbits.md).
     Model {
         id: "lnbits-cyd",
         vendor: Vendor::Lnbits,
@@ -1769,12 +1770,12 @@ pub static MODELS: &[Model] = &[
         mcu: LNBITS_WROOM,
         secure: &[],
         other: &[Chip {
-            part: "XPT2046 [?]",
-            role: "resistive touch controller (bit-banged SPI)",
+            part: "XPT2046",
+            role: "resistive touch controller, bit-banged from GPIO 25/32/39/33, IRQ 36",
             trng: false,
         }],
         display: Display {
-            controller: "ILI9341 [?]",
+            controller: "ILI9341",
             width: 320,
             height: 240,
             format: PixelFormat::Rgb565,
@@ -1787,8 +1788,9 @@ pub static MODELS: &[Model] = &[
         }],
         status: Status::Planned,
     },
-    // A 3.5" 320 x 480 ST7796 [?] with a GT911 capacitive touch panel
-    // (Bowser's `boards/esp32_3248s035c/`).
+    // A 3.5" 320 x 480 ST7796 with a GT911 capacitive touch panel (Bowser's
+    // `boards/esp32_3248s035c/tft_setup.h`: `ST7796_DRIVER`; `profile.h`:
+    // the GT911). rsemu has no ST7796 yet (rsemu#303).
     Model {
         id: "lnbits-3248s035c",
         vendor: Vendor::Lnbits,
@@ -1799,7 +1801,7 @@ pub static MODELS: &[Model] = &[
         secure: &[],
         other: &[],
         display: Display {
-            controller: "ST7796 [?]",
+            controller: "ST7796",
             width: 480,
             height: 320,
             format: PixelFormat::Rgb565,
