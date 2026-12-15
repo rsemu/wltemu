@@ -5,9 +5,9 @@
 # version: 984 is a Pure (*from the image's code*; docs/wallets/onekey.md,
 # *Classic 1S Pure*). With "abandon x11 about" restored, Settings, "About
 # Device", "Device Info" names the model; in the menus the status bar keeps
-# no room for a battery (on the 1S the lock and the plug icons sit apart,
-# the battery's place between them, empty: the co-processor model reports
-# no level).
+# no room for a battery (on the 1S the battery sits between the lock and
+# the charging bolt; the Pure draws none, and its co-processor model
+# reports none).
 
 include recover-abandon.inc
 # After the include, whose `model onekey-classic1s` it replaces (the last
@@ -16,18 +16,20 @@ model   onekey-classic1s-pure
 
 trezor  send   GetFeatures
 trezor  expect Features initialized=true within 10s
-# 3.21.0's menu typeface is not in the glyph font: the menus are walked
-# blind, and checked by the page they lead to. Settings (General,
-# Security, About Device, ...), the third item; About Device's first,
-# Device Info.
+# The menus, read line by line: a whole-screen read fails on them, since
+# the scroll bar down the right edge joins every line into one. The
+# selected item is drawn inverted, General at the top of Settings, then
+# the middle row as the list scrolls; About Device's first item, Device
+# Info, at its top.
 press   ok
-run     1s
+wait    region 1 10 120 8 ~ "General"       within 10s
 png     pure-settings.png
 press   down
 press   down
+wait    region 1 20 120 9 ~ "About Device"  within 10s
 press   ok
-run     1s
+wait    region 1 10 120 8 ~ "Device Info"   within 10s
 press   ok
-# "MODEL: OneKey Classic 1S Pure" (the capitals are not in the glyph font).
-wait    screen ~ "S Pure" within 10s
+wait    region 0 8 124 9 ~ "MODEL:"         within 10s
+expect  region 0 17 124 10 ~ "OneKey Classic 1S Pure"
 png     pure-device-info.png
