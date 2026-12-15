@@ -1,0 +1,29 @@
+  # Blockstream Jade v1.0: the board around the ESP32, with a true wheel.
+  #
+  # Spliced into rsemu's `esp32` machine (the v1.1 board) by src/board
+  # (board::compose) for the model `jade-v1` (src/wallet/jade.rs), with
+  # edits there to the v1.1's wiring:
+  #
+  #   * the ST7789's D/C on GPIO 12, not 13 (the panel is the v1.1's: the
+  #     BoM's ZJY 1.14" IPS, 135 x 240, at the same offsets);
+  #   * the inputs: the EVQWKA001 wheel (the v1.0 schematic, sheet 3: S1)
+  #     with its two contacts A and B on GPIO 37 and 38 and its push on
+  #     GPIO 33, and the front button (S2) on GPIO 21. The keypad's four
+  #     columns become wheel-a, wheel-b, wheel-push and front.
+  #
+  # Sources: the published v1.0 schematic and BoM (`hardware/jade_v1`, Rev
+  # A0, 2020) for the parts and the wheel; Jade's build configuration
+  # (`main/Kconfig.projbuild`, CONFIG_BOARD_TYPE_JADE) for the pins its
+  # firmware drives (INPUT_WHEEL_A/B 37/38, INPUT_WHEEL_SW 33,
+  # INPUT_FRONT_SW 21, DISPLAY_PIN_DC 12).
+  #
+  # Not here:
+  #   * A rotary encoder: rsemu has no model of one yet. The wheel's two
+  #     contacts are keypad columns, and src/wallet/jade.rs closes and
+  #     opens them in quadrature, one detent per press of `wheel-left` or
+  #     `wheel-right` (a stop-gap, rsemu issue).
+  #   * The CP2104 bridge and the battery, as on the v1.1.
+
+  # -- Stop-gap: the image's padding segment (see machines/jade-v1-1.board).
+  object padding "ram" { size = 64K }
+  map mem 0x0 size 64K = padding

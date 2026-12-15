@@ -367,6 +367,9 @@ jade = [
     "rsemu-dev-periph/dev-axp192",
     "rsemu-dev-periph/dev-camera",
     "rsemu-dev-periph/dev-keypad-matrix",
+    # The Plus's and Core's USB: the host end of the OTG port
+    # (src/wallet/usb.rs), on which Jade's TinyUSB CDC carries its RPC.
+    "rsemu-bus/bus-usb",
 ]
 
 # FAT card images (`wltemu::fat`): put files on an SD card image and take

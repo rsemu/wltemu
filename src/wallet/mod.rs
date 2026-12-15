@@ -48,7 +48,8 @@ pub mod trezor;
     feature = "bitbox",
     feature = "keepkey",
     feature = "onekey",
-    feature = "ledger"
+    feature = "ledger",
+    feature = "jade"
 ))]
 pub(crate) mod usb;
 

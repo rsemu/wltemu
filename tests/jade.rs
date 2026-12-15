@@ -60,7 +60,12 @@ fn app(chip: u16, board: &str, code: &[u8]) -> Vec<u8> {
 fn the_boards_build() {
     // `j .`: a loop in place (Xtensa J, offset -4: 0x00 0xff 0xff with op0=6).
     let spin = [0x06, 0xff, 0xff];
-    for (model, chip, board) in [("jade-v1-1", 0, "JADE_V1.1"), ("jade-plus", 9, "JADE_V2")] {
+    for (model, chip, board) in [
+        ("jade-v1", 0, "JADE"),
+        ("jade-v1-1", 0, "JADE_V1.1"),
+        ("jade-plus", 9, "JADE_V2"),
+        ("jade-core", 9, "JADE_V2C"),
+    ] {
         let img = app(chip, board, &spin);
         let mut w = open_board(model, &img).unwrap_or_else(|e| panic!("{model}: {e}"));
         w.run_for(1_000_000).expect("runs");
@@ -262,6 +267,9 @@ fn the_scenarios_parse() {
         include_str!("../scenarios/jade-v1-1/new-wallet.wlt"),
         include_str!("../scenarios/jade-v1-1/restore-usb.wlt"),
         include_str!("../scenarios/jade-v1-1/sign-psbt.wlt"),
+        include_str!("../scenarios/jade-v1/boot.wlt"),
+        include_str!("../scenarios/jade-plus/boot.wlt"),
+        include_str!("../scenarios/jade-core/boot.wlt"),
     ] {
         wltemu::drive::script::parse_with(text, &mut |name| inc(name)).expect("parses");
     }

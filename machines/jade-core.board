@@ -1,0 +1,21 @@
+  # Blockstream Jade Core: the Jade Plus's board without its camera.
+  #
+  # Spliced into rsemu's `esp32s3` machine by src/board (board::compose) for
+  # the model `jade-core` (src/wallet/jade.rs), with one edit there: the
+  # camera sensor is taken out. Everything else is the Plus's
+  # (machines/jade-plus.board).
+  #
+  # Sources: Jade's build configuration names the board "Jade Core (Jade
+  # v2, no camera, no battery)" (`main/Kconfig.projbuild`,
+  # CONFIG_BOARD_TYPE_JADE_V2C), and its pins are the Plus's
+  # (CONFIG_BOARD_TYPE_JADE_V2_ANY). No schematic or BoM of the Core is
+  # published, so that the rest of the board is the Plus's is the
+  # firmware's word [?].
+  #
+  # Not here:
+  #   * The battery: the power-management MCU stand-in answers as on the
+  #     Plus.
+
+  # -- Stop-gap: the image's padding segment (see machines/jade-plus.board).
+  object padding "ram" { size = 64K }
+  map mem 0x0 size 64K = padding

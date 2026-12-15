@@ -1454,7 +1454,10 @@ pub static MODELS: &[Model] = &[
             FirmwareSource::JadeFw { board: "jadedev" },
             FirmwareSource::JadeFw { board: "jade" },
         ],
-        status: Status::Planned,
+        // The development builds reach the first screen and are driven by
+        // the wheel (a stop-gap for rsemu#283) and the serial RPC
+        // (scenarios/jade-v1/); docs/wallets/jade.md.
+        status: Status::Runs,
     },
     Model {
         id: "jade-v1-1",
@@ -1513,7 +1516,9 @@ pub static MODELS: &[Model] = &[
             },
             FirmwareSource::JadeFw { board: "jade2.0" },
         ],
-        status: Status::Planned,
+        // The development builds reach the first screen and are driven by
+        // the buttons and the USB RPC (scenarios/jade-plus/).
+        status: Status::Runs,
     },
     Model {
         id: "jade-core",
@@ -1535,7 +1540,8 @@ pub static MODELS: &[Model] = &[
             },
             FirmwareSource::JadeFw { board: "jade2.0c" },
         ],
-        status: Status::Planned,
+        // As the Plus (scenarios/jade-core/).
+        status: Status::Runs,
     },
 ];
 

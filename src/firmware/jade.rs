@@ -177,8 +177,15 @@ struct Part {
     encrypted: bool,
 }
 
-/// The partition table's flash offset (`CONFIG_PARTITION_TABLE_OFFSET`).
-pub const TABLE_OFFSET: usize = 0x9000;
+/// The partition table's flash offset (`CONFIG_PARTITION_TABLE_OFFSET`):
+/// 0x9000 in the ESP32 boards' configurations, ESP-IDF's default 0x8000 in
+/// the S3 boards' (which do not set it).
+pub fn table_offset(chip: Chip) -> usize {
+    match chip {
+        Chip::Esp32 => 0x9000,
+        Chip::Esp32S3 => 0x8000,
+    }
+}
 
 /// Jade's partition table for `chip`, offsets laid out as ESP-IDF's
 /// `gen_esp32part.py` lays out a CSV with blank offsets (each app slot
@@ -318,7 +325,7 @@ pub fn partition_table(chip: Chip) -> Vec<u8> {
 }
 
 /// The whole flash (`size` bytes) of a Jade that has `img` installed:
-/// erased, the partition table at 0x9000, the app in `ota_0`. The NVS and
+/// erased, the partition table (0x9000, or 0x8000 on the S3), the app in `ota_0`. The NVS and
 /// OTA data partitions are erased, as on a device whose flash was wiped
 /// before the firmware was written: Jade starts as a new device.
 pub fn flash(img: &JadeImage, size: usize) -> Result<Vec<u8>> {
@@ -334,7 +341,8 @@ pub fn flash(img: &JadeImage, size: usize) -> Result<Vec<u8>> {
     }
     let mut f = vec![0xFF; size];
     let t = partition_table(img.chip);
-    f[TABLE_OFFSET..TABLE_OFFSET + t.len()].copy_from_slice(&t);
+    let at_table = table_offset(img.chip);
+    f[at_table..at_table + t.len()].copy_from_slice(&t);
     f[at..at + img.app.len()].copy_from_slice(&img.app);
     Ok(f)
 }
@@ -473,6 +481,7 @@ mod tests {
         let img = parse(&app(0, "JADE")).unwrap().unwrap();
         let f = flash(&img, 4 << 20).unwrap();
         assert_eq!(&f[0x10000..0x10000 + img.app.len()], img.app.as_slice());
+        const TABLE_OFFSET: usize = 0x9000;
         assert_eq!(&f[TABLE_OFFSET..TABLE_OFFSET + 2], &[0xAA, 0x50]);
         // Five entries, then the MD5 entry.
         assert_eq!(

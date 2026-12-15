@@ -43,6 +43,7 @@ use crate::catalog::{Input, Model};
 use crate::drive::jade::Cbor;
 use crate::firmware::Image;
 use crate::firmware::jade::{self as fw, Chip, JadeImage};
+use crate::wallet::usb::{FRAME_NS, UsbHost};
 use crate::{Error, Result};
 
 /// The scene the board's camera looks at (rsemu's `camera.sensor` default).
@@ -67,7 +68,9 @@ struct BoardSpec {
     edits: &'static [Edit],
     /// The board has a camera.
     camera: bool,
-    /// The host link: the character port the CBOR RPC runs on.
+    /// The host link: the character port the CBOR RPC runs on (UART0,
+    /// `console`), or `usb`: the OTG port, where Jade's TinyUSB presents a
+    /// CDC-ACM serial function.
     link: &'static str,
     /// The host link is a UART that needs [`fill`] (rsemu#282).
     fifo_stopgap: bool,
@@ -102,14 +105,96 @@ const PLUS: BoardSpec = BoardSpec {
     fragment: include_str!("../../machines/jade-plus.board"),
     edits: &[],
     camera: true,
-    link: "usb-serial",
+    link: "usb",
+    fifo_stopgap: false,
+};
+
+/// rsemu's `esp32` rewired as the v1.0: the panel's D/C on GPIO 12, the
+/// wheel's contacts on 37 and 38, its push on 33, the front button on 21
+/// (machines/jade-v1.board).
+const V1_0: BoardSpec = BoardSpec {
+    board_type: "JADE",
+    chip: Chip::Esp32,
+    machine: "esp32",
+    flash: 4 << 20,
+    keys: &[("wheel", "wheel-push"), ("front", "front")],
+    fragment: include_str!("../../machines/jade-v1.board"),
+    edits: &[
+        Edit {
+            find: "  wire gpio.out13 -> tft.dc\n",
+            replace: "  wire gpio.out12 -> tft.dc\n",
+            why: "the v1.0's panel D/C is GPIO 12",
+        },
+        Edit {
+            find: "    layout = \"left,right,press,key1\"\n",
+            replace: "    layout = \"wheel-a,wheel-b,wheel-push,front\"\n",
+            why: "the v1.0's inputs: a wheel and the front button",
+        },
+        Edit {
+            find: "  wire buttons.col1 -> gpio.in39 { pull = \"up\" }   # wheel: forward\n",
+            replace: "  wire buttons.col1 -> gpio.in38 { pull = \"up\" }   # wheel: contact B\n",
+            why: "the v1.0's wheel contact B is GPIO 38",
+        },
+        Edit {
+            find: "  wire buttons.col2 -> gpio.in38 { pull = \"up\" }   # wheel push\n",
+            replace: "  wire buttons.col2 -> gpio.in33 { pull = \"up\" }   # wheel push\n",
+            why: "the v1.0's wheel push is GPIO 33",
+        },
+        Edit {
+            find: "  wire buttons.col3 -> gpio.in33 { pull = \"up\" }   # front button\n",
+            replace: "  wire buttons.col3 -> gpio.in21 { pull = \"up\" }   # front button\n",
+            why: "the v1.0's front button is GPIO 21",
+        },
+    ],
+    camera: true,
+    link: "console",
+    fifo_stopgap: true,
+};
+
+/// A detent of the v1.0's wheel, as its two contacts close and open
+/// (`wheel-a`, `wheel-b`, pulled up, closed to ground): one full quadrature
+/// cycle, B leading A one way and A leading B the other (Panasonic
+/// EVQWKA001; the full-step table of Jade's `esp32-rotary-encoder`
+/// component reads it), each change `WHEEL_STEP_NS` after the last.
+const WHEEL_FORWARD: [(&str, bool); 4] = [
+    ("wheel-a", true),
+    ("wheel-b", true),
+    ("wheel-a", false),
+    ("wheel-b", false),
+];
+const WHEEL_BACK: [(&str, bool); 4] = [
+    ("wheel-b", true),
+    ("wheel-a", true),
+    ("wheel-b", false),
+    ("wheel-a", false),
+];
+/// 2 ms between contact changes: a detent in 6 ms, as a finger turns it.
+const WHEEL_STEP_NS: u64 = 2_000_000;
+
+/// rsemu's `esp32s3` without the camera: the Core.
+const CORE: BoardSpec = BoardSpec {
+    board_type: "JADE_V2C",
+    chip: Chip::Esp32S3,
+    machine: "esp32s3",
+    flash: 8 << 20,
+    keys: &[("left", "left"), ("right", "right"), ("front", "press")],
+    fragment: include_str!("../../machines/jade-core.board"),
+    edits: &[Edit {
+        find: "  object camsensor \"camera.sensor\" { model = camera, bus = \"i2c1\", port = \"dvp0\" }\n",
+        replace: "",
+        why: "the Jade Core has no camera",
+    }],
+    camera: false,
+    link: "usb",
     fifo_stopgap: false,
 };
 
 fn spec(model: &Model) -> Result<&'static BoardSpec> {
     match model.internal {
+        "jade" => Ok(&V1_0),
         "jade1.1" => Ok(&V1_1),
         "jade2.0" => Ok(&PLUS),
+        "jade2.0c" => Ok(&CORE),
         _ => Err(Error::Unimplemented("this Jade board")),
     }
 }
@@ -267,7 +352,16 @@ pub struct Jade {
     generation: u64,
     keys: Arc<Keys>,
     scene: Option<Arc<Scene>>,
-    link: Arc<CharPort>,
+    link: Option<Arc<CharPort>>,
+    /// The USB host on a board whose link is its OTG port.
+    usb: Option<UsbHost>,
+    /// UART0 when it is not the host link (the Plus and Core): what the
+    /// firmware printed there lately (a panic's report), for [`Wallet::diag`].
+    console: Option<Arc<CharPort>>,
+    log: Vec<u8>,
+    /// The v1.0 wheel's contact changes still to come: (virtual ns, key,
+    /// closed).
+    wheel: alloc::collections::VecDeque<(u64, &'static str, bool)>,
     /// What came from the device and the host has not taken.
     rx: Vec<u8>,
     /// Host bytes not yet a whole request (the FIFO stop-gap, [`fill`]).
@@ -350,7 +444,24 @@ impl Jade {
         } else {
             None
         };
-        let link = ports::open(&options.realize.hosts, board.link).map_err(rs)?;
+        let (link, usb) = if board.link == "usb" {
+            let bus = rsemu_bus::usb::buses::open(&options.realize.hosts, "usb", 1).map_err(rs)?;
+            // The CDC data interface (class 0x0A, CDC 1.2 §4.5): its bulk
+            // endpoints carry the serial bytes.
+            (None, Some(UsbHost::with_class(bus, 0x0A)))
+        } else {
+            (
+                Some(ports::open(&options.realize.hosts, board.link).map_err(rs)?),
+                None,
+            )
+        };
+        // UART0, where a board's link is elsewhere: what the firmware
+        // prints there (a panic's report).
+        let console = if board.link == "console" {
+            None
+        } else {
+            Some(ports::open(&options.realize.hosts, "console").map_err(rs)?)
+        };
 
         let machine =
             rsemu_core::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
@@ -378,6 +489,10 @@ impl Jade {
             keys,
             scene,
             link,
+            usb,
+            console,
+            log: Vec::new(),
+            wheel: Default::default(),
             rx: Vec::new(),
             tx: Vec::new(),
             from_device: Vec::new(),
@@ -394,8 +509,19 @@ impl Jade {
             rotate_left(&self.surface, &mut self.screen);
             self.generation += 1;
         }
-        if self.board.fifo_stopgap {
-            self.link.drain_into(&mut self.from_device);
+        if let Some(c) = &self.console {
+            c.drain_into(&mut self.log);
+            if self.log.len() > 4096 {
+                let cut = self.log.len() - 4096;
+                self.log.drain(..cut);
+            }
+        }
+        if let Some(u) = &mut self.usb {
+            self.rx.append(&mut u.received);
+        } else if let Some(link) = &self.link
+            && self.board.fifo_stopgap
+        {
+            link.drain_into(&mut self.from_device);
             // Whole replies, the fillers' dropped.
             while let Ok(Some((item, n))) = Cbor::decode(&self.from_device) {
                 if !is_filler_reply(&item) {
@@ -403,8 +529,8 @@ impl Jade {
                 }
                 self.from_device.drain(..n);
             }
-        } else {
-            self.link.drain_into(&mut self.rx);
+        } else if let Some(link) = &self.link {
+            link.drain_into(&mut self.rx);
         }
     }
 
@@ -413,6 +539,12 @@ impl Jade {
     /// time does not pass for the rest of the board).
     pub fn core(&self, n: usize) -> Option<&Arc<Cpu>> {
         self.cores.get(n)
+    }
+
+    /// What the firmware printed on UART0 lately, on a board whose host
+    /// link is elsewhere (empty on the v1 boards, where UART0 is the link).
+    pub fn console(&self) -> &[u8] {
+        &self.log
     }
 
     /// A debugger's read of a 32-bit word of the SoC's address space (no
@@ -433,9 +565,52 @@ impl Wallet for Jade {
     }
 
     fn run_for(&mut self, ns: u64) -> Result<()> {
-        let r = self.machine.run_for(GlobalTime::from_nanos(ns)).map_err(rs);
+        // The wheel's contact changes fall where they are due.
+        let end = self.machine.now().as_nanos() + ns;
+        while let Some(&(at, key, closed)) = self.wheel.front() {
+            if at > end {
+                break;
+            }
+            let now = self.machine.now().as_nanos();
+            if at > now {
+                self.machine
+                    .run_for(GlobalTime::from_nanos(at - now))
+                    .map_err(rs)?;
+            }
+            self.keys.press(key, closed);
+            self.wheel.pop_front();
+        }
+        let mut now = self.machine.now().as_nanos();
+        if let Some(u) = &mut self.usb {
+            // The host's 1 ms frames (USB 2.0 §8.4.3.1).
+            while now < end {
+                let step = (end - now).min(FRAME_NS);
+                self.machine
+                    .run_for(GlobalTime::from_nanos(step))
+                    .map_err(rs)?;
+                u.frame();
+                now += step;
+            }
+            self.refresh();
+            return Ok(());
+        }
+        let r = self
+            .machine
+            .run_for(GlobalTime::from_nanos(end.saturating_sub(now)))
+            .map_err(rs);
         self.refresh();
         r
+    }
+
+    fn usb_ready(&self) -> bool {
+        self.usb.as_ref().is_none_or(UsbHost::ready)
+    }
+
+    fn usb_configuration(&self) -> Vec<u8> {
+        self.usb
+            .as_ref()
+            .map(|u| u.configuration().to_vec())
+            .unwrap_or_default()
     }
 
     fn frame(&self) -> Frame<'_> {
@@ -458,6 +633,25 @@ impl Wallet for Jade {
         let Some(name) = labels.get(usize::from(index)) else {
             return;
         };
+        // The v1.0's wheel: a press turns it a detent.
+        let turn = match *name {
+            "wheel-right" => Some(&WHEEL_FORWARD),
+            "wheel-left" => Some(&WHEEL_BACK),
+            _ => None,
+        };
+        if let Some(seq) = turn {
+            if down {
+                let start = self
+                    .wheel
+                    .back()
+                    .map_or(self.machine.now().as_nanos(), |w| w.0);
+                for (i, &(key, closed)) in seq.iter().enumerate() {
+                    self.wheel
+                        .push_back((start + (i as u64 + 1) * WHEEL_STEP_NS, key, closed));
+                }
+            }
+            return;
+        }
         if let Some((_, key)) = self.board.keys.iter().find(|(l, _)| l == name) {
             self.keys.press(key, down);
         }
@@ -491,9 +685,18 @@ impl Wallet for Jade {
                 if c.is_waiting() { "waiti " } else { "" }
             );
         }
-        let waiting = self.link.pending_input();
-        if waiting > 0 {
-            s += &alloc::format!("link: {waiting} bytes not read yet ");
+        let tail = self.log.rsplit(|&b| b == b'\n').find(|l| !l.is_empty());
+        if let Some(line) = tail {
+            s += &alloc::format!("console: {:?} ", String::from_utf8_lossy(line));
+        }
+        if let Some(link) = &self.link {
+            let waiting = link.pending_input();
+            if waiting > 0 {
+                s += &alloc::format!("link: {waiting} bytes not read yet ");
+            }
+        }
+        if let Some(u) = &self.usb {
+            s += &u.describe();
         }
         if let Some(e) = self.boot.last_error() {
             s += &alloc::format!("boot: {e} ");
@@ -517,8 +720,17 @@ impl Wallet for Jade {
     }
 
     fn usb_send(&mut self, data: &[u8]) {
+        if let Some(u) = &mut self.usb {
+            for chunk in data.chunks(64) {
+                u.outgoing.push(chunk.to_vec());
+            }
+            return;
+        }
+        let Some(link) = &self.link else {
+            return;
+        };
         if !self.board.fifo_stopgap {
-            self.link.feed(data);
+            link.feed(data);
             return;
         }
         // Whole requests, each burst filled to whole FIFO loads.
@@ -533,17 +745,29 @@ impl Wallet for Jade {
         let whole = if whole == 0 { self.tx.len() } else { whole };
         let mut burst: Vec<u8> = self.tx.drain(..whole).collect();
         fill(&mut burst);
-        self.link.feed(&burst);
+        link.feed(&burst);
     }
 
     /// The machine: both cores, RAM, the flash with what the firmware
     /// wrote (NVS), the panel, the camera, the keys.
     fn save_board(&self) -> Result<Vec<u8>> {
-        crate::wallet::state::board_section(STATE_TAG, &self.machine, |_| Ok(()))
+        crate::wallet::state::board_section(STATE_TAG, &self.machine, |w| match &self.usb {
+            Some(u) => u.save(w),
+            None => Ok(()),
+        })
     }
 
     fn load_board(&mut self, bytes: &[u8]) -> Result<()> {
-        crate::wallet::state::load_board_section(STATE_TAG, bytes, &mut self.machine, |_| Ok(()))?;
+        let usb = &mut self.usb;
+        crate::wallet::state::load_board_section(
+            STATE_TAG,
+            bytes,
+            &mut self.machine,
+            |r| match usb {
+                Some(u) => u.load(r),
+                None => Ok(()),
+            },
+        )?;
         self.seen = u64::MAX;
         self.refresh();
         Ok(())
