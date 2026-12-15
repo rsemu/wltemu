@@ -48,14 +48,23 @@ run     1s
 checkpoint seedsigner-psbt-review
 
 # The overview animates its flow lines: no settling here, nor on the
-# screens after it. Each is waited for by its title, by the part every
-# release shares: 0.8.8's "Review Transaction", "Transaction Math" and
+# screens after it. The animation keeps SeedSigner drawing, and on 0.6.0
+# a press can come while it does and not be read: each screen's press is
+# made again if the screen has not gone 10 s later. Each is waited for
+# by its title, by the part every release shares: 0.8.8's "Review Transaction", "Transaction Math" and
 # "Sign Transaction" are "Review PSBT", "PSBT Math" and "Sign PSBT" on
 # 0.8.5 and earlier (and the title's first letter sits under the back
 # button on 0.8.8).
 png     seedsigner-psbt-review.png
 expect  region 75 58 150 28 ~ "60,000 sats"
-press   press
+repeat  3
+  press press
+  repeat 100
+    run 100ms
+    break if region 58 10 150 28 !~ "eview"
+  end
+  break if region 58 10 150 28 !~ "eview"
+end
 wait    region 50 10 185 28 ~ "Math"   within 30s
 run     500ms
 png     seedsigner-psbt-math.png
@@ -63,7 +72,14 @@ png     seedsigner-psbt-math.png
 # it sits against the rule under it, which no region separates from it.
 expect  region 8 57 200 25 ~ "100,000input"
 expect  region 8 84 200 24 ~ "-60,000recipient"
-press   press
+repeat  3
+  press press
+  repeat 100
+    run 100ms
+    break if region 50 10 185 28 !~ "Math"
+  end
+  break if region 50 10 185 28 !~ "Math"
+end
 wait    region 50 10 185 28 ~ "Will Send"  within 30s
 run     500ms
 png     seedsigner-psbt-send.png
@@ -71,17 +87,42 @@ expect  screen ~ "60,000 sats"
 expect  screen ~ "bc1qw508d6qejx"
 expect  screen ~ "tdg4y5r3zarvary"
 expect  screen ~ "0c5xw7kv8f3t4"
-press   press
+repeat  3
+  press press
+  repeat 100
+    run 100ms
+    break if region 50 10 185 28 !~ "Will Send"
+  end
+  break if region 50 10 185 28 !~ "Will Send"
+end
 wait    region 50 10 185 28 ~ "Your Change" within 30s
 run     500ms
 png     seedsigner-psbt-change.png
 expect  screen ~ "39,000 sats"
-expect  screen ~ "Address verified!"
-press   press
+# 0.6.0 scrolls the change's details (its derivation, then "Address
+# verified!") over the address: wait for the line.
+expect  screen ~ "Address verified!"     within 15s
+repeat  3
+  press press
+  repeat 100
+    run 100ms
+    break if region 50 10 185 28 !~ "Your Change"
+  end
+  break if region 50 10 185 28 !~ "Your Change"
+end
 wait    region 50 10 185 28 ~ "Sign"   within 30s
+# 0.6.0 draws the title before the button: wait for "Approve" ("Approve
+# PSBT" before 0.8.5).
+wait    region 14 203 212 27 ~ "Approve" within 30s
 run     500ms
-expect  region 14 203 212 27 ~ "Approve"
-press   press
+repeat  3
+  press press
+  repeat 100
+    run 100ms
+    break if region 50 10 185 28 !~ "Sign"
+  end
+  break if region 50 10 185 28 !~ "Sign"
+end
 
 # The signed PSBT, as many UR parts as SeedSigner animates.
 capture SIGNED qr parts                   within 120s

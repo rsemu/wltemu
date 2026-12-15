@@ -54,34 +54,79 @@ wait    region 50 10 185 28 ~ "Dice Roll 1/50" within 10s
 settle  500ms                             within 10s
 png     seedsigner-dice-keypad.png
 
-# Each step once the keypad has drawn the last one.
+# Each step changes the screen (the selection moves, or a roll is added).
+# SeedSigner reads the buttons only between its passes of drawing, and a
+# press that comes while it is still busy is never read: right after the
+# keypad first shows, and on 0.6.0 for a while after each entry. As a
+# person does when nothing happens, a step is pressed again if the screen
+# has not changed 3 s after it; a press that is read changes it well
+# within that.
 repeat  106
   nth   K "$MOVES" $N
-  press $K
-  settle 300ms                            within 10s
+  repeat 3
+    mark  screen
+    press $K
+    repeat 30
+      run 100ms
+      break if screen changed
+    end
+    break if screen changed
+  end
+  expect screen changed
+  run   500ms
 end
 
-# A dire warning ("I understand"; "I Understand" on 0.8.0), then the
-# words, four a page, numbered. Both pulse a red frame and never settle:
-# each is waited for by its text.
+# A dire warning ("I understand"; "I Understand" on 0.8.0 and 0.6.0),
+# then the words, four a page, numbered. Both pulse a red frame and never
+# settle: each is waited for by its text. The pulse keeps SeedSigner
+# drawing, and on 0.6.0 a press can come while it does and not be read:
+# each page's press is made again if the page has not gone 10 s later.
 wait    region 14 203 212 27 ~ "nderstand" within 60s
 run     500ms
 png     seedsigner-dice-warning.png
-press   press
+repeat  3
+  press press
+  repeat 100
+    run 100ms
+    break if region 14 203 212 27 !~ "nderstand"
+  end
+  break if region 14 203 212 27 !~ "nderstand"
+end
 wait    region 50 10 185 28 ~ "Seed Words: 1/3" within 30s
-run     500ms
+run     2s
 png     seedsigner-dice-words1.png
 capture NEW region 97 45 136 150 words
-press   press
+repeat  3
+  press press
+  repeat 100
+    run 100ms
+    break if region 50 10 185 28 !~ "Seed Words: 1/3"
+  end
+  break if region 50 10 185 28 !~ "Seed Words: 1/3"
+end
 wait    region 50 10 185 28 ~ "Seed Words: 2/3" within 30s
-run     500ms
+run     2s
 append  NEW region 97 45 136 150 words
-press   press
+repeat  3
+  press press
+  repeat 100
+    run 100ms
+    break if region 50 10 185 28 !~ "Seed Words: 2/3"
+  end
+  break if region 50 10 185 28 !~ "Seed Words: 2/3"
+end
 wait    region 50 10 185 28 ~ "Seed Words: 3/3" within 30s
-run     500ms
+run     2s
 append  NEW region 89 45 144 150 words
 btc     mnemonic "$NEW" count 12
-press   press
+repeat  3
+  press press
+  repeat 100
+    run 100ms
+    break if region 50 10 185 28 !~ "Seed Words: 3/3"
+  end
+  break if region 50 10 185 28 !~ "Seed Words: 3/3"
+end
 
 # The backup test: skipped. Finalize Seed shows the fingerprint.
 wait    region 14 167 212 27 ~ "Verify"   within 30s

@@ -16,4 +16,12 @@ font    seedsigner.glyphs
 # The kernel, the initramfs, Python, the splash: about 22 s of virtual time.
 wait    screen ~ "Home"                   within 90s
 settle  1s                                within 10s
+# Until 0.8.0, Home is drawn while a background thread still imports embit
+# and the views (`BackgroundImportThread`, controller.py), and the button
+# loop runs in the gaps it leaves: a press then risks being read just
+# before its release, whose edge callback (it unlocks the next click) runs
+# before the loop locks it, and the next press is not taken (0.7.x's Home
+# after a direction). A person waits for the device to be ready: so does
+# the scenario. 0.8.0 imports them before Home.
+run     3s
 checkpoint seedsigner-home
