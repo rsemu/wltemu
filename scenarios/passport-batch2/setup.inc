@@ -43,6 +43,16 @@ wait    region 10 55 220 235 ~ "setup guide"            within 10s
 press   select
 wait    region 10 55 220 235 ~ "Terms of Use"           within 10s
 press   select
+# The releases before v2.4.0 ask here for the supply-chain Security Check:
+# a QR code from Foundation's validation service, signed by Foundation for
+# a unit it provisioned. Nothing an emulated unit can answer, and the flow
+# has no way past it (Foundation's setup guide documents no skip; v2.4.0
+# removed the step). Stop with that said, rather than time out.
+repeat  1
+break if region 10 55 220 235 ~ "time to set"
+wait    region 10 55 220 235 ~ "tampered"               within 10s
+fail    the supply-chain Security Check needs an answer signed by Foundation (the releases before v2.4.0; docs/wallets/passport.md)
+end
 wait    region 10 55 220 235 ~ "time to set"            within 10s
 press   select
 wait    region 10 55 220 235 ~ "no way to"              within 10s

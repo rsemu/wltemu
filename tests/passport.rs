@@ -110,6 +110,7 @@ fn the_scenarios_parse() {
         include_str!("../scenarios/passport/passphrase.wlt"),
         include_str!("../scenarios/passport/sign-psbt.wlt"),
         include_str!("../scenarios/passport/sign-qr.wlt"),
+        include_str!("../scenarios/passport/sign-qr-single.wlt"),
     ] {
         wltemu::drive::script::parse_with(text, &mut |name| inc(name)).expect("parses");
     }
@@ -131,6 +132,9 @@ fn the_batch2_scenarios_parse() {
         include_str!("../scenarios/passport-batch2/onboarding.wlt"),
         include_str!("../scenarios/passport-batch2/restore.wlt"),
         include_str!("../scenarios/passport-batch2/sign-psbt.wlt"),
+        include_str!("../scenarios/passport-batch2/passphrase.wlt"),
+        include_str!("../scenarios/passport-batch2/sign-qr.wlt"),
+        include_str!("../scenarios/passport-batch2/sign-qr-single.wlt"),
     ] {
         wltemu::drive::script::parse_with(text, &mut |name| inc(name)).expect("parses");
     }
