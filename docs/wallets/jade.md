@@ -123,8 +123,15 @@ Two stop-gaps get it there, both for the ESP32 boards:
   real unit they are those patterns decrypted with the unit's key); NVS
   encryption itself runs on them as on the part.
 
-The Plus and Core production builds are not run yet (their S3 eFuses have
-the same opcode swap; no stop-gap there).
+The Plus and Core production builds stop in ESP-IDF's start-up: the S3's
+eFuse HAL programs through the ROM's `ets_efuse_clear_program_registers`,
+which rsemu's S3 ROM model lacks (rsemu#293), and the S3 controller has the
+opcode swap too (rsemu#288). The ESP32's stop-gap would carry over (burn
+what a provisioned S3 has, so that the app burns nothing: `SPI_BOOT_CRYPT_CNT`
+at 7, the key blocks' and key purposes' write disables, the unused
+secure-boot digests revoked, the download-mode settings), but the S3's
+list is longer and its flash-encryption registers are untried; not done
+yet.
 
 ## The host link
 
@@ -269,7 +276,14 @@ stop-gap: a ROM function cannot be supplied from a board. 1.0.31
   work. No board-side stop-gap (the receiver's `data-shift` stops at 8):
   restore and signing go over USB until rsemu takes the fix.
 - **Save states do not load** (rsemu#281: a SPI DMA walk), so the
-  scenarios use no `checkpoint`.
+  scenarios use no `checkpoint`. Checked 2026-12-15: rsemu#279 – #283 are
+  all open and rsemu-dev-esp32 0.2.3 / rsemu-core 0.2.7 are the newest
+  releases, so every stop-gap stays.
+- **1.0.21 – 1.0.30** panic early and do not come back (rsemu#291,
+  rsemu#292; *Older releases*).
+- **Plus and Core production builds** stop in their eFuse start-up
+  (rsemu#293, rsemu#288; *Production images*).
+- The Plus's camera (GC0308 on the S3's LCD_CAM) is untried.
 - The `ble` builds: no radio is modelled (rsemu's Bluetooth registers are
   storage).
 - The Plus's power MCU is rsemu's register-file stand-in: the battery reads

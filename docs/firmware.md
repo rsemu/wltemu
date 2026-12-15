@@ -307,9 +307,10 @@ the file as published) and `fwhash` (that of the image inflated). The
 files are the ESP-IDF app images, zlib-compressed (RFC 1950); Jade's OTA
 takes them so and inflates them itself.
 
-`wltemu fw list jade-v1-1` lists the development builds first (`jadedev`,
-the ones that run: docs/wallets/jade.md), then the production builds
-(`jade`), newest first, a version's `noradio` build before its `ble` one;
+`wltemu fw list jade-v1-1` lists the development builds first (`jadedev`;
+`fw:VERSION` names them), then the production builds (`jade`; on the v1.0
+and v1.1 they run as the development builds do: docs/wallets/jade.md),
+newest first, a version's `noradio` build before its `ble` one;
 each download is checked against its `cmphash`
 (`firmware::sources::jade_release_entries`; the page's `jadeList`, the
 same rule). The server answers an HTTP/2-only ALPN offer with TLS's
