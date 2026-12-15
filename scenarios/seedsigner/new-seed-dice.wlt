@@ -61,9 +61,10 @@ repeat  106
   settle 300ms                            within 10s
 end
 
-# A dire warning, then the words, four a page, numbered. Both pulse a red
-# frame and never settle: each is waited for by its text.
-wait    region 14 203 212 27 ~ "I understand" within 60s
+# A dire warning ("I understand"; "I Understand" on 0.8.0), then the
+# words, four a page, numbered. Both pulse a red frame and never settle:
+# each is waited for by its text.
+wait    region 14 203 212 27 ~ "nderstand" within 60s
 run     500ms
 png     seedsigner-dice-warning.png
 press   press
@@ -92,6 +93,6 @@ press   press
 wait    screen ~ "Finalize Seed"          within 30s
 settle  500ms                             within 10s
 png     seedsigner-dice-finalize.png
-capture FP region 94 94 90 20 nospace
+capture FP region 94 92 98 24 nospace
 btc     fingerprint "$NEW" $FP
 btc     fingerprint "$EXPECT" $FP

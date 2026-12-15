@@ -140,6 +140,26 @@ made. `btc psbt ... spends ADDRESS AMOUNT` does the same with the outputs
 it is told the inputs spend (`btc::psbt::with_spent`), then finalizes and
 verifies.
 
+## Release matrix
+
+`wltemu matrix --model seedsigner --versions all` over the nine `pi0`
+images, 0.6.0 to 0.8.8 (2026-12-15, release build, two jobs, prefix states
+kept). Every image boots Linux and the application to Home.
+
+| scenario | passes | does not |
+|---|---|---|
+| `first-screen.wlt` | 0.7.0-rc1 to 0.8.8 (8) | 0.6.0: its text renders with other bitmaps, the font is still being taught them |
+| `restore.wlt` | 0.8.7, 0.8.8 | 0.7.0-rc1 to 0.8.6 load the SeedQR and pass both fingerprint checks, then stop: their Export xpub asks for a coordinator instead of the QR format (the scenario's header); 0.6.0: font |
+| `new-seed-dice.wlt` | 0.8.0 to 0.8.8 (6): the same twelve words and fingerprint on every one | 0.7.0-rc1, 0.7.0: Home does not take the joystick's press after a direction (*Open questions*); 0.6.0: font |
+| `sign-psbt.wlt` | 0.7.0-rc1 to 0.8.8 (8): the same signed transaction from each, verified | 0.6.0: font |
+
+Between releases the screens differ in words ("Review PSBT" until 0.8.5,
+"Review Transaction" on 0.8.8; "I Understand" and "I understand"), in
+layout (the Tools menu, the seed's options) and in the text's bitmaps
+(0.6.0's face, the hex digits before 0.8.5): the scenarios wait for the
+part of a title every release shares, read amounts and addresses over the
+whole screen, and the font holds each release's variant of a letter.
+
 ### The font
 
 SeedSigner draws antialiased TrueType text (OpenSans) with PIL; the glyph
@@ -156,6 +176,16 @@ the repository (docs/automation.md, *Reading text*).
 
 - Whether the Pi Zero's RNG block feeds SeedSigner OS's entropy pool on the
   device (the catalog marks the BCM2835 as the entropy source `[?]`).
+- 0.7.0 and 0.7.0-rc1 on Home: after a joystick direction, the press is not
+  taken, however long after the release it comes (300 ms and 1.5 s tried).
+  Those releases (and 0.8.0, where it works) lock a click until
+  `RPi.GPIO`'s rising-edge callback for the last button's release has run
+  (`HardwareButtons.wait_for`'s `release_lock`, read in their source). The
+  board's side was measured: `GPREN0` has the eight buttons' bits set, the
+  release latches `GPEDS0` and raises GPU IRQ 49, and the kernel clears it
+  within 20 us. Where the callback is lost, between the kernel's GPIO IRQ,
+  sysfs and the Python thread, is not established; a real 0.7.0 unit was
+  not to hand to compare.
 
 ## Next
 

@@ -40,42 +40,47 @@ nth     PART "$PARTS" $N
 camera  qr $PART
 run     700ms
 end
-break if region 50 10 172 28 ~ "Review Transactio"
+break if region 58 10 150 28 ~ "eview"
 end
 camera  none
-wait    region 50 10 172 28 ~ "Review Transactio" within 60s
+wait    region 58 10 150 28 ~ "eview"   within 60s
 run     1s
 checkpoint seedsigner-psbt-review
 
 # The overview animates its flow lines: no settling here, nor on the
-# screens after it. Each is waited for by its title.
+# screens after it. Each is waited for by its title, by the part every
+# release shares: 0.8.8's "Review Transaction", "Transaction Math" and
+# "Sign Transaction" are "Review PSBT", "PSBT Math" and "Sign PSBT" on
+# 0.8.5 and earlier (and the title's first letter sits under the back
+# button on 0.8.8).
 png     seedsigner-psbt-review.png
 expect  region 75 58 150 28 ~ "60,000 sats"
 press   press
-wait    region 50 10 185 28 ~ "Transaction Math" within 30s
+wait    region 50 10 185 28 ~ "Math"   within 30s
 run     500ms
 png     seedsigner-psbt-math.png
-expect  region 8 58 200 24 ~ "100,000input"
+# The input and the recipient. The fee row is not read: on some releases
+# it sits against the rule under it, which no region separates from it.
+expect  region 8 57 200 25 ~ "100,000input"
 expect  region 8 84 200 24 ~ "-60,000recipient"
-expect  region 8 110 200 24 ~ "-1,000fee"
 press   press
 wait    region 50 10 185 28 ~ "Will Send"  within 30s
 run     500ms
 png     seedsigner-psbt-send.png
-expect  region 75 62 150 28 ~ "60,000 sats"
-expect  region 20 101 200 26 ~ "bc1qw508d6qejx"
-expect  region 20 129 200 26 ~ "tdg4y5r3zarvary"
-expect  region 20 157 200 22 ~ "0c5xw7kv8f3t4"
+expect  screen ~ "60,000 sats"
+expect  screen ~ "bc1qw508d6qejx"
+expect  screen ~ "tdg4y5r3zarvary"
+expect  screen ~ "0c5xw7kv8f3t4"
 press   press
 wait    region 50 10 185 28 ~ "Your Change" within 30s
 run     500ms
 png     seedsigner-psbt-change.png
-expect  region 75 57 150 28 ~ "39,000 sats"
-expect  region 69 155 160 24 ~ "Address verified!"
+expect  screen ~ "39,000 sats"
+expect  screen ~ "Address verified!"
 press   press
-wait    region 50 10 185 28 ~ "Sign Transaction" within 30s
+wait    region 50 10 185 28 ~ "Sign"   within 30s
 run     500ms
-expect  region 14 203 212 27 ~ "Approve transaction"
+expect  region 14 203 212 27 ~ "Approve"
 press   press
 
 # The signed PSBT, as many UR parts as SeedSigner animates.

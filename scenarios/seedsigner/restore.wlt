@@ -9,6 +9,11 @@
 # the screen: `[73c5da0a/84h/0h/0h]zpub...`, the key with its origin,
 # checked by `btc xpub` (fingerprint, path and key) against the words.
 #
+# The export as written is 0.8.7's and later's: before it, Export xpub asks
+# for a coordinator (BlueWallet, Nunchuk, Sparrow, Specter Desktop, Keeper)
+# and its QR code is that coordinator's format, so earlier releases pass
+# the fingerprint checks of `load-abandon.inc` and stop at the script type.
+#
 #   wltemu script scenarios/seedsigner/restore.wlt [--prefix-state DIR]
 
 model   seedsigner
@@ -17,9 +22,9 @@ font    seedsigner.glyphs
 
 include load-abandon.inc
 
-# Export xpub, the second entry.
+# Export xpub, the second entry ("Export Xpub" before 0.8.5).
 press   down
-wait    region 14 95 212 28 ~ "Export xpub"   within 10s
+wait    region 14 95 212 28 ~ "Export"   within 10s
 settle  500ms                             within 10s
 press   press
 wait    region 14 113 212 27 ~ "Single Sig"   within 30s
