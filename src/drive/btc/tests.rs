@@ -545,6 +545,17 @@ fn scenario_checks() {
         .neuter()
         .encode(XPUB);
     assert_eq!(check_xpub(ABANDON, "", "m/84h/0h/0h", &x).unwrap(), XPUB);
+    // With its origin, as a descriptor (and SeedSigner's static QR code)
+    // writes it: the fingerprint and the path must be the wallet's too.
+    let origin = alloc::format!("[73c5da0a/84'/0'/0']{zpub}");
+    assert_eq!(
+        check_xpub(ABANDON, "", "m/84h/0h/0h", &origin).unwrap(),
+        ZPUB
+    );
+    let wrong_fp = alloc::format!("[73c5da0b/84h/0h/0h]{zpub}");
+    assert!(check_xpub(ABANDON, "", "m/84h/0h/0h", &wrong_fp).is_err());
+    let wrong_path = alloc::format!("[73c5da0a/84h/0h/1h]{zpub}");
+    assert!(check_xpub(ABANDON, "", "m/84h/0h/0h", &wrong_path).is_err());
     let e = check_xpub(ABANDON, "", "m/84h/0h/1h", zpub).unwrap_err();
     assert!(e.to_string().contains("zpub"), "{e}");
     assert_eq!(last_word("signature: abc"), "abc");

@@ -53,13 +53,17 @@ fn the_scenarios_parse() {
     let inc = |name: &str| -> Result<String, String> {
         Ok(match name {
             "boot.inc" => include_str!("../scenarios/seedsigner/boot.inc"),
+            "load-abandon.inc" => include_str!("../scenarios/seedsigner/load-abandon.inc"),
             _ => return Err(format!("no {name}")),
         }
         .to_string())
     };
     for text in [
         include_str!("../scenarios/seedsigner/boot.inc"),
+        include_str!("../scenarios/seedsigner/load-abandon.inc"),
         include_str!("../scenarios/seedsigner/first-screen.wlt"),
+        include_str!("../scenarios/seedsigner/restore.wlt"),
+        include_str!("../scenarios/seedsigner/new-seed-dice.wlt"),
     ] {
         wltemu::drive::script::parse_with(text, &mut |name| inc(name)).expect("parses");
     }

@@ -2468,9 +2468,10 @@ fn step(
             }
         }
         Command::Run(ns) => d.run(*ns),
-        Command::Press(k) => d.press(k),
-        Command::Hold(k) => d.hold(k),
-        Command::Release(k) => d.release(k),
+        // A key may be a variable (`nth K "$MOVES" $N`, then `press $K`).
+        Command::Press(k) => d.press(&st.expand(k)),
+        Command::Hold(k) => d.hold(&st.expand(k)),
+        Command::Release(k) => d.release(&st.expand(k)),
         Command::Touch(x, y) => d.touch(*x, *y),
         Command::TouchContact(x, y, down) => d.touch_contact(*x, *y, *down),
         Command::Swipe(x0, y0, x1, y1, t) => d.swipe(*x0, *y0, *x1, *y1, *t),
@@ -5449,6 +5450,31 @@ mod tests {
             host.log
         );
         assert!(o.virtual_ns >= 500_000_000);
+    }
+
+    /// A key named by a variable: a path of presses worked out beforehand
+    /// and walked with `nth` in a `repeat`.
+    #[test]
+    fn press_takes_a_key_from_a_variable() {
+        let s = parse(
+            "wait screen ~ \"HI\" within 2s\n\
+             env PATH \"1 2 1\"\n\
+             repeat 3\n\
+             \x20 nth K \"$PATH\" $N\n\
+             \x20 press $K\n\
+             end\n\
+             expect screen ~ \"OKO\"\n\
+             env K nope\n\
+             press $K\n",
+        )
+        .unwrap();
+        let mut d = Driver::new(Box::new(Fake::new()));
+        d.set_font(Some(font()));
+        let mut host = MemoryHost::default();
+        let o = run(&s, &mut d, &mut host);
+        let f = o.failure().unwrap();
+        assert_eq!(f.line, 9, "{f:?}");
+        assert!(f.error.as_ref().unwrap().contains("nope"), "{f:?}");
     }
 
     /// The font is not in a prefix state's key: a font that learned more

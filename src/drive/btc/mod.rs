@@ -480,8 +480,35 @@ pub fn check_address_as(
 /// key all equal. The version bytes (`xpub`, `ypub`, `zpub`, …) only say
 /// which script the key is meant for, so they are returned (an
 /// [`outscript::bip32`] version constant), not compared.
+///
+/// A key with its origin in front, as a descriptor writes it (BIP-380 *Key
+/// origin*: `[73c5da0a/84h/0h/0h]zpub...`, what SeedSigner's static xpub
+/// QR code holds), must also name the mnemonic's master fingerprint and
+/// `path` (`'` and `h` alike).
 pub fn check_xpub(mnemonic: &str, passphrase: &str, path: &str, xpub: &str) -> Result<u32, Error> {
-    let xpub = xpub.trim();
+    let mut xpub = xpub.trim();
+    if let Some(rest) = xpub.strip_prefix('[') {
+        let (origin, key) = rest.split_once(']').ok_or_else(|| Error::Mismatch {
+            what: "key origin".into(),
+            expected: "[fingerprint/path]key".into(),
+            got: xpub.into(),
+        })?;
+        let (fp, steps) = origin.split_once('/').unwrap_or((origin, ""));
+        check_fingerprint(mnemonic, passphrase, fp)?;
+        let norm = |p: &str| -> String {
+            p.trim_start_matches("m/")
+                .trim_start_matches('m')
+                .replace(['\'', 'H'], "h")
+        };
+        if norm(steps) != norm(path) {
+            return Err(Error::Mismatch {
+                what: "key origin path".into(),
+                expected: path.into(),
+                got: steps.into(),
+            });
+        }
+        xpub = key.trim();
+    }
     let (version, want) = ExtendedKey::decode(xpub)?;
     let got = derive_key(mnemonic, passphrase, path)?.neuter();
     if got != want.to_public() {
