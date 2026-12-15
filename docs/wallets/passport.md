@@ -544,7 +544,18 @@ keypad controller is found ("keypad: using rev A keypad controller
 address"), the SE answers and the unit is blank (`pin_setup_attempt()
 ERROR: 3 (BLANK PIN!)`), and "Welcome to Passport" is up in colour about
 2.1 s after power-on. The keys the scenarios use (the digits, the
-navigation keys, `select`, `back`) do what their labels say.
+navigation keys, `select`, `back`) do what their labels say. All six of the
+Founder's scenarios pass on it (*Scenarios (Batch 2)*), the camera ones
+included, and the fuel gauge answers through its stop-gap.
+
+rsemu issues this board has filed: [rsemu#277](https://github.com/rsemu/rsemu/issues/277)
+(BQ27520-G4; the stop-gap above meanwhile),
+[rsemu#278](https://github.com/rsemu/rsemu/issues/278) (CAT24C04; no
+release found using it), [rsemu#294](https://github.com/rsemu/rsemu/issues/294)
+(`SYST_CSR.COUNTFLAG` never seen by thread code when the SysTick handler
+reads it: v2.0.1 to v2.0.3 hang) and
+[rsemu#295](https://github.com/rsemu/rsemu/issues/295) (the ST7789's
+wired SPI link costs a scheduler round per edge: *Speed* below).
 
 **Speed: about x0.09 of real time** (2026-12-15, interpreter, the same
 shared host): 9.4 s of virtual time from power-on took 101 s; the import
@@ -607,53 +618,78 @@ instead of timing out on the PIN page.
 
 ### Across releases (Batch 2)
 
-`wltemu matrix --scenario scenarios/passport-batch2/restore.wlt,sign-psbt.wlt,onboarding.wlt
---versions all --jobs 2` (2026-12-15, rsemu-core 0.2.7, rsemu-dev-stm32
-0.3.3): 22 published Batch 2 images, v2.0.1 to v2.4.0 (those before v2.3.8
-without a GitHub digest, first-seen SHA-256 pinned).
+`wltemu matrix --scenario restore.wlt,sign-psbt.wlt,onboarding.wlt,passphrase.wlt,sign-qr.wlt,sign-qr-single.wlt
+--versions all --jobs 2` in `scenarios/passport-batch2` (2026-12-15,
+rsemu-core 0.2.7, rsemu-dev-stm32 0.3.3, with the fuel gauge stop-gap): 22
+published Batch 2 images, v2.0.1 to v2.4.0 (those before v2.3.8 without a
+GitHub digest, first-seen SHA-256 pinned).
 
-| releases | restore | sign-psbt | onboarding | where the others stop |
-|---|---|---|---|---|
-| v2.4.0, v2.4.0-beta-7 | **pass** (104.6 s virtual) | **pass** (104.3 s) | **pass** (81.6 s) | — |
-| v2.2.0-beta-13, 2.2.0, 2.3.0-beta-10, 2.3.0, 2.3.1, 2.3.2-beta-12, 2.3.5, 2.3.8, 2.3.9, 2.3.10, 2.3.11 (11) | fail | fail | fail | the Security Check after the Terms of Use (`setup.inc`, waiting for the PIN page) |
-| v2.1.1, v2.1.2 | fail | fail | fail | the welcome screen, drawn but unread (another text rendering) |
-| v2.0.1, 2.0.2, 2.0.3, 2.0.4-beta, 2.0.4, 2.0.6, 2.0.7 (7) | fail | fail | fail | no screen at all |
+| releases | restore | sign-psbt | onboarding | passphrase | sign-qr | sign-qr-single | where the others stop |
+|---|---|---|---|---|---|---|---|
+| v2.4.0, v2.4.0-beta-7 | **pass** (104.6 s virtual) | **pass** (104.3 s) | **pass** (81.7 s) | **pass** (108.0 s) | **pass** (107.8 s) | **pass** (102.8 s) | — |
+| v2.0.4-beta, 2.0.4, 2.0.6, 2.0.7, 2.1.1, 2.1.2, 2.2.0-beta-13, 2.2.0, 2.3.0-beta-10, 2.3.0, 2.3.1, 2.3.2-beta-12, 2.3.5, 2.3.8, 2.3.9, 2.3.10, 2.3.11 (17) | fail | fail | fail | fail | fail | fail | the supply-chain Security Check after the Terms of Use (`setup.inc`'s `fail`) |
+| v2.0.1, 2.0.2, 2.0.3 | fail | fail | fail | fail | fail | fail | no screen: a delay that never ends, [rsemu#294](https://github.com/rsemu/rsemu/issues/294) |
 
-**6 of 66.** The two v2.4.0 releases end every scenario on the same virtual
-time (within 40 ms) and final screen hash, and their onboarding makes the
-same 12 words (the emulator's entropy is seeded): the same firmware where
-these flows go. The matrix's first pass ran every release from power-on;
-the two v2.4.0 lines were then re-run alone from the prefix states it kept
-(the first pass was cut short after their restores had passed): 1850 s for
-the six, restore 6 min and sign-psbt 5.5 min each from `passport-batch2-abandon`,
-onboarding 14 to 16 min from `passport-batch2-seed-menu`.
+**12 of 132** (the earlier matrix, three scenarios: 6 of 66). The two
+v2.4.0 releases end every scenario within 110 ms of virtual time of each
+other, on the same final screen hash where checked (restore, onboarding),
+and their onboarding makes the same 12 words (fingerprint C93CE884; the
+emulator's entropy is seeded). 10 787 s for the matrix on the shared host:
+restore 1305 s from power-on (making the prefix states), then from them
+sign-psbt 195 to 266 s, passphrase 300 to 403 s, onboarding 613 to 769 s,
+sign-qr-single 274 s and sign-qr 473 to 485 s; each failing run 1 to 2 min.
+Every release before v2.4.0 now stops at the Security Check or at
+rsemu#294, none for want of a font or a part of the board.
 
 Why the earlier releases stop, each black-box:
 
-- **v2.2.0-beta-13 to v2.3.11: the supply-chain Security Check.** After the
-  Terms of Use these releases ask to "confirm Passport was not tampered
+- **Every release before v2.4.0: the supply-chain Security Check.** After
+  the Terms of Use these releases ask to "confirm Passport was not tampered
   with during shipping" and then to scan the Security Check QR code from
-  `validate.foundation.xyz` (from a run of v2.3.11). That code comes from
+  `validate.foundation.xyz` (from a run of v2.3.11; v2.1.1, and v2.0.1
+  with its delay unblocked as below, show the same first page). That code comes from
   Foundation's validation service for a unit Foundation provisioned; an
   emulated unit, its secure element minted here, has neither, and the flow
-  offers no way past it (back returns to the Terms of Use). Not a gap to
-  close in the emulator: the scenarios stop there, at `setup.inc`'s wait
-  for the PIN page. v2.4.0 and its beta go from the Terms of Use to the PIN.
-  These releases also go from the welcome screen straight to the setup
-  choice (no "quiet and secure place" page), which `setup.inc` allows.
-- **v2.1.1, v2.1.2: another text rendering.** The welcome screen is up, but
-  its text is drawn with other anti-aliasing (`656565` and more grey
-  levels, where v2.4.0 draws `6d6d6d`), so `passport-batch2.glyphs`, learned
-  on v2.4.0, reads none of it. A font for those releases would have to be
-  learned from their own screens; they would then meet the Security Check
-  as well `[?]`.
-- **v2.0.1 to v2.0.7: no screen.** v2.0.1 prints its banner on USART2
-  ("Passport by Foundation Devices Inc. (C) 2021-2022") and then never
-  draws, never addresses the secure element (no SE draw in 5 s) and never
-  probes the keypad controller; the core sits in its SysTick delay loop.
-  The cause is open (below): its LCD driver is the same as v2.4.0's (from
-  the image's code: `CASET`/`RASET`/`RAMWR` only), so the stand-in's set-up
-  is not it.
+  offers no way past it (back returns to the Terms of Use). Foundation's
+  own documentation has no skip either: its setup guide lists the Security
+  Check as a step, and says "From firmware 2.4.0, Passport Core no longer
+  asks for a Security Check (Supply Chain Validation) during setup" and
+  that "the check has also been removed from Settings > Advanced"
+  (docs.foundation.xyz/passport/setup); the v2.4.0 release notes give the
+  reason, "Since Passport Core has not been sold for more than 1 year, the
+  Security Check has been removed from onboarding and Settings". Not a gap
+  to close in the emulator, and nothing is forged: `setup.inc` stops there
+  with a `fail` that says so. These releases also go from the welcome
+  screen straight to the setup choice (no "quiet and secure place" page),
+  which `setup.inc` allows.
+- **v2.0.4-beta to v2.1.2: another text rendering, now read.** Their
+  text is drawn with finer anti-aliasing (`656565` and more than a dozen
+  grey levels, glyphs placed at sub-pixel offsets), where v2.4.0 draws
+  three greys (`6d6d6d`, `9e9e9e`, `cfcfcf`), so the same letter
+  binarises to another shape. `passport-batch2.glyphs` now holds those shapes as well, learned
+  from these releases' own screens (welcome, setup choice, Terms of Use,
+  Security Check; a second template per letter, never a relabel), with
+  `space 5` kept as v2.4.0 learned it. They read up to the Security Check,
+  and stop there as the releases above. (The earlier matrix had v2.0.4-beta
+  to v2.0.7 drawing nothing: they draw, as v2.1.x, and were unread.)
+- **v2.0.1, v2.0.2, v2.0.3: a delay that never ends, [rsemu#294](https://github.com/rsemu/rsemu/issues/294).**
+  v2.0.1 prints its banner on USART2 and then never draws: the core sits
+  in a millisecond delay that counts `SYST_CSR.COUNTFLAG` (from the image's
+  code: `0x080B4DAC`, called with a random 1 to 10 ms by the security
+  call gate at `0x080B27DC` before every secure-element operation, and for
+  the SE wake's 1.5 ms), while the SysTick handler (`0x080AAFAC`, the
+  MicroPython port's) reads `SYST_CSR` itself and so clears the flag. In
+  rsemu the exception is always taken before the thread's next load, so
+  the thread never sees the flag (`r2` stays 7 for seconds); on silicon a
+  load of `SYST_CSR` in flight when the counter wraps reads it first, so
+  the delay only runs a few ticks long. Confirmed with a scratch copy of
+  the image whose handler does not read `SYST_CSR` (never committed): the
+  SE answers (`pin_setup_attempt() ERROR: 3 (BLANK PIN!)`, as on v2.4.0),
+  the welcome screen is drawn, and setup runs to the Security Check.
+  From v2.0.4-beta on the loop is gone (the image's code has no
+  `COUNTFLAG` poll; the delay waits on the HAL tick). Blocked on
+  rsemu#294; the firmware is not patched. Once it is fixed these releases
+  will stop at the Security Check as well.
 
 ## Passport Prime: feasibility (research only, 2026-12-15)
 
