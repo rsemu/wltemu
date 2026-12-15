@@ -6,11 +6,11 @@
 # words and the passphrase (the values are computed by the `btc` steps,
 # not compared with constants).
 #
-# The keypad (Krux's `Keypad`: 30 cells, five a row, 64 pixels square from
-# row 83) holds a keyset, then "ABC" (the next keyset), "<", "Esc" and
-# "Go", each row left to right ("a b c d e"; Go bottom right, as Krux
-# lays it out: docs/wallets/krux.md, "The panel's mirror"). Columns at x
-# 36, 98, 160, 222, 284; rows at y 114, 178, 242, 306, 370, 434.
+# The keypad (Krux's `Keypad`: 30 cells, five a row) holds a keyset, then
+# "ABC" (the next keyset), "<", "Esc" and "Go", each row left to right
+# ("a b c d e"; Go bottom right). Columns at x 27, 74, 120, 167, 213;
+# rows at y 76, 119, 161, 204, 247, 289 (the Amigo's, scaled to 240 x
+# 320).
 #
 #   wltemu script scenarios/krux-touch/passphrase.wlt [--prefix-state DIR]
 
