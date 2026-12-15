@@ -27,6 +27,7 @@ the Batch 2 images, whose names end as the Founder's do).
 | BitBox02 / Nova | GitHub releases API, `BitBoxSwiss/bitbox02-firmware` (`firmware-bitbox02[nova]-*`, `firmware.v*`, `firmware-btc.v*`) | `gh-release.tibane.net/...` | the asset's `digest` (9.23.0 and later carry one) |
 | KeepKey | GitHub releases API, `keepkey/keepkey-firmware` (`v*` tags) | `gh-release.tibane.net/...`, GitHub's download host as the fallback | the asset's `digest` (2026 releases on); before that none: **unverified** |
 | Blockstream Jade | `jadefw.blockstream.com/bin/<board>/index.json` (Blockstream's own server, HTTPS) | the same directory | each file's `cmphash` (the SHA-256 of the file as published) |
+| LNbits (Bowser) | GitHub releases API, `lnbits/hardware-wallet` (`Bowser-*-<target>.zip`, `Bowser-HWW-firmware-*.zip`) | `gh-release.tibane.net/...` | the asset's `digest` (every release with assets carries one) |
 
 **Trezor fallback.** Trezor's own GitHub repository `trezor/data` carries the
 same `firmware/<slug>/releases.json` (identical for all six models, checked
@@ -316,6 +317,20 @@ then. It sends `Access-Control-Allow-Origin: *`: the page fetches it
 directly. `firmware::jade` inflates an image and checks it is Jade's (an
 ESP-IDF app, its `esp_app_desc_t`, a `BOARD_TYPE` string); a bare app image
 is taken too.
+
+## LNbits
+
+`lnbits/hardware-wallet` releases (checked 2026-12-15): 0.7.1, 0.8.0 – 0.8.3
+carry assets; 0.2 and 0.5 carry none, and 0.1 – 0.5 live only in the
+repository's `installer/firmware/esp32/` (not fetched). Each available
+board gets `Bowser-Wallet-v<version>-<target>.zip` (`Bowser-HWW-v0.8.0-<target>.zip`;
+0.7.1: `Bowser-HWW-firmware-v0.7.1.zip`, the T-Display's), the bare app
+`.bin` and `ESP_IMAGE_SHA256.txt`. wltemu offers the zips: they hold the
+bootloader, the partition table, the OTA data, the app and the manifest
+that places them (`firmware::lnbits`, docs/wallets/lnbits.md). The sources
+are the generic GitHub-release kind with a `*` pattern
+(`Bowser-*-lilygo_tdisplay.zip`), so the page lists and fetches them the
+same way, through the proxy, each file checked against its GitHub digest.
 
 ## Ledger
 

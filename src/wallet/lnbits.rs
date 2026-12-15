@@ -203,10 +203,11 @@ fn fill(burst: &mut Vec<u8>) {
 /// the rate the host opened the port at, 9600 baud for Bowser
 /// (`Serial.begin(9600)`, `wallet/800_setup.ino`; the companion web app
 /// opens it so), ten bits a byte (8N1). rsemu's UART takes bytes from its
-/// port at its pump rate, far faster; fed at once, a long command overruns
-/// the Arduino core's 256-byte receive buffer while the firmware is busy,
-/// which a 9600-baud line cannot do. The board hands the bytes over a FIFO
-/// load at a time, each when the line would have delivered it.
+/// port at its pump rate, far faster; fed at once, a long command left 0.8.0
+/// deaf to every later one (the Arduino core's 256-byte receive buffer
+/// overrunning, likely), which a 9600-baud line does not do. The board
+/// hands the bytes over a FIFO load at a time, each when the line would
+/// have delivered it.
 const LOAD_NS: u64 = FIFO as u64 * 10 * 1_000_000_000 / 9600;
 
 /// The save state's board section (`Wallet::save_board`).

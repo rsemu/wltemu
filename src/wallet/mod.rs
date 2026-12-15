@@ -796,7 +796,7 @@ pub fn open_opts(id: &str, image: &[u8], opts: OpenOptions<'_>) -> Result<Box<dy
         )
     {
         return Err(Error::Unimplemented(
-            "a machine seed on this board (only the Trezor, OneKey, KeepKey, Ledger, Jade and Bowser boards take one yet)",
+            "a machine seed on this board (its family takes none yet)",
         ));
     }
     // Boards whose images have no container `firmware::identify` knows:

@@ -925,6 +925,29 @@ jade    expect ok                              within 20s
 btc     xpub "$WORDS" m/84h/0h/0h $JADE
 ```
 
+### LNbits steps: Bowser's serial commands and its paired session
+
+The LNbits hardware wallet (Bowser) reads one command per line on its
+serial link and answers in lines; after `/pair` the commands and their
+answers are AES-256-CBC under an ECDH secret, as hex (`src/drive/lnbits.rs`;
+docs/wallets/lnbits.md, *The host link*).
+
+| step | meaning |
+|---|---|
+| `lnbits pair` | `/pair` with the host's key (minted from a fixed label), the device's key from its `/pair 0 <key>`, the session key their ECDH secret. `$LNBITS` is the code the device shows (`Code: XXXXX`) |
+| `lnbits send /COMMAND [ARG ...]` | one command line, variables expanded; encrypted once paired, except `/ping`, `/pair`, `/check-pairing` |
+| `lnbits expect /COMMAND [WORD ...] [within <time>]` | the next line answering `/COMMAND` (decrypted when it is a session line; other lines, `/log` and the like, are logged and passed), each WORD the answer's word at that place (`*` any; default limit 60 s). `$LNBITS` is the rest of the answer after those words: `lnbits expect /sign 1` leaves the signed PSBT |
+| `lnbits psbt NETWORK BASE64` | `/psbt-begin`, the 64-character `/psbt-chunk`s and `/psbt-commit`, each acknowledgement awaited; the review that follows is the device's |
+
+```text
+lnbits  pair
+wait    screen ~ "Code: $LNBITS"                within 5s
+lnbits  send /restore password1 $WORDS
+lnbits  expect /restore 1                       within 90s
+lnbits  send /xpub Mainnet m/84'/0'/0'
+lnbits  expect /xpub 1                          within 30s
+```
+
 ## Cards: microSD images
 
 `Wallet::insert_card(slot, image)`, `card(slot)`, `eject_card(slot)` and
