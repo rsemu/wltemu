@@ -21,7 +21,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -32,7 +32,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -43,7 +43,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -54,7 +54,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -73,7 +73,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -84,7 +84,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -95,7 +95,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -106,7 +106,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -125,7 +125,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -136,7 +136,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -147,7 +147,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -158,7 +158,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -177,7 +177,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -188,7 +188,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -199,7 +199,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -210,7 +210,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -229,7 +229,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -240,7 +240,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -251,7 +251,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -262,7 +262,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -281,7 +281,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -292,7 +292,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -303,7 +303,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -314,7 +314,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -333,7 +333,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -344,7 +344,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -355,7 +355,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -366,7 +366,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -385,7 +385,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -396,7 +396,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -407,7 +407,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -418,7 +418,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -437,7 +437,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -448,7 +448,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -459,7 +459,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -470,7 +470,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -489,7 +489,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -500,7 +500,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -511,7 +511,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -522,7 +522,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -541,7 +541,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -552,7 +552,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -563,7 +563,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -574,7 +574,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "1"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -601,7 +601,7 @@ wait    region 0 0 240 30 ~ "/12"   within 5s
 repeat  12
 break if region 50 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -612,7 +612,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 85 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -623,7 +623,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 120 58 34 30 ~ "0"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end
@@ -634,7 +634,7 @@ settle  200ms                        within 3s
 repeat  12
 break if region 155 58 34 30 ~ "4"
 mark
-press   right
+press   $NEXT
 wait    screen changed               within 3s
 settle  200ms                        within 3s
 end

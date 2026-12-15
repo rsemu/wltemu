@@ -7,7 +7,10 @@
 #
 #   wltemu script scenarios/jade-v1-1/restore-usb.wlt
 
-include restore-abandon.inc
+env     PREV left
+env     NEXT right
+
+include ../jade-v1-1/restore-abandon.inc
 
 jade    send get_version_info
 jade    expect ok BOARD_TYPE=JADE_V1.1 JADE_STATE=TEMP

@@ -13,7 +13,7 @@
 #
 #   wltemu script scenarios/jade-v1-1/new-wallet.wlt
 
-include first-screen.inc
+include ../jade-v1-1/first-screen.inc
 
 press   front
 wait    screen ~ "For setup instructions"      within 5s

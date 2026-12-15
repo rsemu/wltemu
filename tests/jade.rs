@@ -253,13 +253,35 @@ fn single_step() {
 
 #[test]
 fn the_scenarios_parse() {
+    // An include is named from the top scenario's directory: the v1.1's
+    // and the Plus's are shared by the v1.0 and the Core as
+    // `../jade-v1-1/...` and `../jade-plus/...`.
     let inc = |name: &str| -> Result<String, String> {
+        let name = name
+            .strip_prefix("../jade-v1-1/")
+            .map(|n| ("v1-1", n))
+            .or_else(|| name.strip_prefix("../jade-plus/").map(|n| ("plus", n)))
+            .unwrap_or(("v1-1", name));
         Ok(match name {
-            "first-screen.inc" => include_str!("../scenarios/jade-v1-1/first-screen.inc"),
-            "restore-abandon.inc" => include_str!("../scenarios/jade-v1-1/restore-abandon.inc"),
-            "words-abandon.inc" => include_str!("../scenarios/jade-v1-1/words-abandon.inc"),
-            "letters-abandon.inc" => include_str!("../scenarios/jade-v1-1/letters-abandon.inc"),
-            _ => return Err(format!("no {name}")),
+            ("v1-1", "first-screen.inc") => include_str!("../scenarios/jade-v1-1/first-screen.inc"),
+            ("v1-1", "restore-abandon.inc") => {
+                include_str!("../scenarios/jade-v1-1/restore-abandon.inc")
+            }
+            ("v1-1", "words-abandon.inc") => {
+                include_str!("../scenarios/jade-v1-1/words-abandon.inc")
+            }
+            ("v1-1", "letters-abandon.inc") => {
+                include_str!("../scenarios/jade-v1-1/letters-abandon.inc")
+            }
+            ("plus", "first-screen.inc") => include_str!("../scenarios/jade-plus/first-screen.inc"),
+            ("plus", "new-wallet.inc") => include_str!("../scenarios/jade-plus/new-wallet.inc"),
+            ("plus", "restore-abandon.inc") => {
+                include_str!("../scenarios/jade-plus/restore-abandon.inc")
+            }
+            ("plus", "words-abandon.inc") => {
+                include_str!("../scenarios/jade-plus/words-abandon.inc")
+            }
+            (_, n) => return Err(format!("no {n}")),
         }
         .into())
     };
@@ -269,8 +291,17 @@ fn the_scenarios_parse() {
         include_str!("../scenarios/jade-v1-1/restore-usb.wlt"),
         include_str!("../scenarios/jade-v1-1/sign-psbt.wlt"),
         include_str!("../scenarios/jade-v1/boot.wlt"),
+        include_str!("../scenarios/jade-v1/new-wallet.wlt"),
+        include_str!("../scenarios/jade-v1/restore-usb.wlt"),
+        include_str!("../scenarios/jade-v1/sign-psbt.wlt"),
         include_str!("../scenarios/jade-plus/boot.wlt"),
+        include_str!("../scenarios/jade-plus/new-wallet.wlt"),
+        include_str!("../scenarios/jade-plus/restore-usb.wlt"),
+        include_str!("../scenarios/jade-plus/sign-psbt.wlt"),
         include_str!("../scenarios/jade-core/boot.wlt"),
+        include_str!("../scenarios/jade-core/new-wallet.wlt"),
+        include_str!("../scenarios/jade-core/restore-usb.wlt"),
+        include_str!("../scenarios/jade-core/sign-psbt.wlt"),
     ] {
         wltemu::drive::script::parse_with(text, &mut |name| inc(name)).expect("parses");
     }

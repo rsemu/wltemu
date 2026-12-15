@@ -21,7 +21,7 @@ wait    screen ~ "nsert word 1"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -31,7 +31,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -51,7 +51,7 @@ wait    screen ~ "nsert word 2"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -61,7 +61,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -81,7 +81,7 @@ wait    screen ~ "nsert word 3"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -91,7 +91,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -111,7 +111,7 @@ wait    screen ~ "nsert word 4"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -121,7 +121,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -141,7 +141,7 @@ wait    screen ~ "nsert word 5"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -151,7 +151,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -171,7 +171,7 @@ wait    screen ~ "nsert word 6"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -181,7 +181,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -201,7 +201,7 @@ wait    screen ~ "nsert word 7"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -211,7 +211,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -231,7 +231,7 @@ wait    screen ~ "nsert word 8"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -241,7 +241,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -261,7 +261,7 @@ wait    screen ~ "nsert word 9"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -271,7 +271,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -291,7 +291,7 @@ wait    screen ~ "nsert word 10"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -301,7 +301,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -321,7 +321,7 @@ wait    screen ~ "nsert word 11"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -331,7 +331,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -360,7 +360,7 @@ wait    screen ~ "nsert word 12"   within 10s
 settle  300ms                        within 5s
 repeat  40
 break if region 5 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 5 59 14 16 colour 1D9773 50
@@ -370,7 +370,7 @@ wait    screen changed               within 3s
 settle  300ms                        within 5s
 repeat  40
 break if region 29 59 14 16 colour 1D9773 50
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 29 59 14 16 colour 1D9773 50
@@ -382,7 +382,7 @@ wait    screen ~ "Select word 12"   within 10s
 settle  300ms                        within 5s
 repeat  12
 break if region 20 72 200 28 ~ "about"
-press   right
+press   $NEXT
 settle  200ms                        within 3s
 end
 expect  region 20 72 200 28 ~ "about"

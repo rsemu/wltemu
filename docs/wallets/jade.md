@@ -171,10 +171,10 @@ about the firmware itself decide how a script presses:
 
 | model | first screen | driven | scenarios |
 |---|---|---|---|
-| `jade-v1-1` | 1.0.31 – 1.0.42, dev and production 1.0.42 | jog switch, front button, serial RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
-| `jade-v1` | 1.0.42 dev | wheel, front button, serial RPC | `boot.wlt` |
-| `jade-plus` | 1.0.42 dev | side and front buttons, USB RPC | `boot.wlt` |
-| `jade-core` | 1.0.42 dev | as Plus | `boot.wlt` |
+| `jade-v1-1` | 1.0.31 – 1.0.42, dev and production | jog switch, front button, serial RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
+| `jade-v1` | 1.0.42 dev | wheel, front button, serial RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
+| `jade-plus` | 1.0.42 dev | side and front buttons, USB RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
+| `jade-core` | 1.0.42 dev | as Plus | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
 
 `scenarios/jade-v1-1/` (`fw:1.0.42`, the development build; `jade-v1-1.glyphs`):
 
@@ -193,6 +193,21 @@ about the firmware itself decide how a script presses:
   output and the fee are read off the review screens, the signed PSBT
   finalizes to a transaction whose input verifies, and the home screen's
   fingerprint, 73C5DA0A, is the mnemonic's.
+
+`scenarios/jade-v1/` (the v1.0): the same four. The screens are the
+v1.1's, so its includes are shared (`../jade-v1-1/restore-abandon.inc`
+and the rest); they step with `$PREV`/`$NEXT`, which the v1.1's
+scenarios set to `left`/`right` and the v1.0's to the wheel's
+`wheel-left`/`wheel-right`.
+
+`scenarios/jade-plus/` and `scenarios/jade-core/` (`jade-plus.glyphs`,
+the Plus's 320 x 170 screen): the same four, on includes of their own in
+`jade-plus/` (`new-wallet.inc`, `restore-abandon.inc`, `words-abandon.inc`:
+the Plus's geometry), shared by the Core. The Core, with no camera, has no
+Scan SeedQR tile (Options is one step right, `$OPTIONS`), no Scan QR in its
+restore menu (`$TO12`), and neither the CompactSeedQR export nor the
+Select Connection screen. On the Plus the receive address is shown in
+groups of four characters.
 
 The matrix over releases: see *Matrix*.
 
@@ -218,9 +233,15 @@ restore takes whichever the release offers); the address on the PSBT
 review cut to one line before 1.0.42; "Sign Transaction" in 1.0.42,
 "Send Transaction" before.
 
-Production 1.0.42 (`jade`, `noradio`) passes all four v1.1 scenarios
-(2026-12-15, `wltemu script ... --image`), in 4 to 169 s of virtual time
-each, as the development build does (*Production images*).
+The v1.1's production builds (`--source jade`, the same scenarios,
+2026-12-15): **1.0.31 – 1.0.42 all four pass** (48 runs), as the
+development builds do (*Production images*).
+
+The other boards, 1.0.42 development builds (2026-12-15): `jade-v1`,
+`jade-plus` and `jade-core` pass `boot.wlt`, `new-wallet.wlt`,
+`restore-usb.wlt` and `sign-psbt.wlt`; `jade-v1`'s restore also passes on
+1.0.41 (the letter keyboard turned with the wheel). Their production
+builds and their other releases are not run yet.
 
 ### Older releases
 
@@ -231,7 +252,7 @@ installs it as each task's cleanup hook in its own `__sinit`, does not
 model it (rsemu#291): Jade deletes its boot camera task about 2.3 s in,
 the call raises, and Jade panics. The restart after the panic does not
 reboot the app (rsemu#292): the APP CPU is never released and the PRO CPU
-spins in a FreeRTOS list (1.0.22 – 1.0.30) or faults again and again
+spins in a FreeRTOS list (1.0.28, 1.0.30, traced) or faults again and again
 (1.0.21, which is also slow in wall time: why its runs never ended). No
 stop-gap: a ROM function cannot be supplied from a board. 1.0.31
 (ESP-IDF v5.2.2) and later do not call it.
