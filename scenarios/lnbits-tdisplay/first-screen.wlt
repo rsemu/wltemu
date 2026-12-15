@@ -7,7 +7,8 @@
 # release publishes as ESP_IMAGE_SHA256.txt (3927847b... for 0.8.3; the
 # scenario logs the hash it read). The accept button takes it; the pairing
 # window then counts down on "Bowser Wallet N" / "Open for pairing" with
-# the version and the board target under it.
+# the version and the board target under it ("Bowser HWW N" before 0.8.1,
+# "Bowser Wallet N" from it).
 #
 #   wltemu script scenarios/lnbits-tdisplay/first-screen.wlt
 
@@ -25,7 +26,7 @@ expect  screen ~ "Compare with release"
 
 press   accept
 wait    screen ~ "Open for pairing"             within 5s
-expect  screen ~ "Bowser Wallet"
+expect  screen ~ "Bowser"
 png     lnbits-pairing-window.png
 
 # A device with no wallet answers a ping with `/new`, then its id.

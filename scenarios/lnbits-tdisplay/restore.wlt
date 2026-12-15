@@ -34,6 +34,8 @@ press   accept
 settle  300ms                                   within 5s
 lnbits  send /address Mainnet m/84'/0'/0'/0/0 bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu
 lnbits  expect /address 1 bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu   within 30s
-wait    screen ~ "bc1qcr8te4kr609gcawut"        within 5s
+# Drawn at text size 1, wrapped after 39 characters.
+wait    region 0 27 240 8 ~ "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306"   within 5s
+wait    region 0 35 240 9 ~ "fyu"               within 5s
 png     lnbits-address.png
 btc     address "$ABANDON" m/84h/0h/0h/0/0 bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu

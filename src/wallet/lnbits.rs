@@ -21,7 +21,8 @@
 //! **Stop-gaps** for what rsemu does not do yet, each named where it is
 //! made: the address of a dual-I/O flash read ([`dioaddr`], rsemu#287),
 //! whole FIFO loads on UART0 ([`fill`], rsemu#282), the panel's BGR colour
-//! filter ([`bgr`], rsemu#TBD), and the padding segment at address 0
+//! filter ([`bgr`], rsemu#299), the pad pull-ups of the keyboard module's
+//! rows (rsemu#300, the board file), and the padding segment at address 0
 //! (rsemu#279, the board file).
 
 use alloc::boxed::Box;
@@ -176,7 +177,7 @@ fn rotate_left(glass: &Surface, out: &mut Vec<u8>) {
 /// for it (`ST7789_Defines.h`: `TFT_MAD_BGR` wherever `CGRAM_OFFSET` is set,
 /// as it is for the 135 x 240 module), so red is red on the glass. rsemu's
 /// `sitronix.st77xx` has no property for the filter order and applies the
-/// bit to an RGB glass: red and blue are swapped back here (rsemu#TBD).
+/// bit to an RGB glass: red and blue are swapped back here (rsemu#299).
 fn bgr(rgba: &mut [u8]) {
     for px in rgba.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
@@ -197,6 +198,16 @@ fn fill(burst: &mut Vec<u8>) {
     let n = burst.len().next_multiple_of(FIFO);
     burst.resize(n, b'\n');
 }
+
+/// How long one FIFO load takes on the line: the USB-UART bridge sends at
+/// the rate the host opened the port at, 9600 baud for Bowser
+/// (`Serial.begin(9600)`, `wallet/800_setup.ino`; the companion web app
+/// opens it so), ten bits a byte (8N1). rsemu's UART takes bytes from its
+/// port at its pump rate, far faster; fed at once, a long command overruns
+/// the Arduino core's 256-byte receive buffer while the firmware is busy,
+/// which a 9600-baud line cannot do. The board hands the bytes over a FIFO
+/// load at a time, each when the line would have delivered it.
+const LOAD_NS: u64 = FIFO as u64 * 10 * 1_000_000_000 / 9600;
 
 /// The save state's board section (`Wallet::save_board`).
 const STATE_TAG: &str = "lnbits/1";
@@ -222,6 +233,10 @@ pub struct Bowser {
     link: Arc<CharPort>,
     /// What came from the device and the host has not taken.
     rx: Vec<u8>,
+    /// What the host sent that is still on its way down the line, and
+    /// when (virtual ns) the next FIFO load of it may arrive ([`LOAD_NS`]).
+    tx: alloc::collections::VecDeque<u8>,
+    next_load: u64,
     /// The release's `ESP_IMAGE_SHA256.txt`.
     app_sha256: Option<String>,
 }
@@ -310,6 +325,8 @@ impl Bowser {
             keys,
             link,
             rx: Vec::new(),
+            tx: Default::default(),
+            next_load: 0,
             app_sha256: img.app_sha256.clone(),
         };
         b.refresh();
@@ -357,9 +374,32 @@ impl Wallet for Bowser {
     }
 
     fn run_for(&mut self, ns: u64) -> Result<()> {
-        let r = self.machine.run_for(GlobalTime::from_nanos(ns)).map_err(rs);
+        let end = self.machine.now().as_nanos() + ns;
+        // The host's bytes arrive a FIFO load at a time, at the line rate.
+        loop {
+            let now = self.machine.now().as_nanos();
+            if !self.tx.is_empty() && self.next_load <= now {
+                let n = self.tx.len().min(FIFO);
+                let load: Vec<u8> = self.tx.drain(..n).collect();
+                self.link.feed(&load);
+                self.next_load = now + LOAD_NS;
+            }
+            let until = if self.tx.is_empty() {
+                end
+            } else {
+                self.next_load.min(end)
+            };
+            if until > now {
+                self.machine
+                    .run_for(GlobalTime::from_nanos(until - now))
+                    .map_err(rs)?;
+            }
+            if until >= end {
+                break;
+            }
+        }
         self.refresh();
-        r
+        Ok(())
     }
 
     fn frame(&self) -> Frame<'_> {
@@ -432,7 +472,7 @@ impl Wallet for Bowser {
     fn usb_send(&mut self, data: &[u8]) {
         let mut burst = data.to_vec();
         fill(&mut burst);
-        self.link.feed(&burst);
+        self.tx.extend(burst);
     }
 
     /// The machine: both cores, RAM, the flash with what the firmware
