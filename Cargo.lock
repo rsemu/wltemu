@@ -198,6 +198,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsemu-cpu-xtensa"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c35d6ab928fb0281f05aea9fb377185cce282180ce1d15f4da963cb88262193"
+dependencies = [
+ "rsemu-core",
+ "rsemu-float",
+]
+
+[[package]]
 name = "rsemu-cpu-z80"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -215,6 +225,23 @@ dependencies = [
  "rsemu-bus",
  "rsemu-core",
  "rsemu-cpu-riscv",
+]
+
+[[package]]
+name = "rsemu-dev-esp32"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68f2acd3499b07702bd8085b4887f3bf19523d9be8dc6a21b6f03da239682228"
+dependencies = [
+ "purecrypto",
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-xtensa",
+ "rsemu-dev-display",
+ "rsemu-dev-periph",
+ "rsemu-dev-storage",
+ "rsemu-dev-usb",
+ "rsemu-float",
 ]
 
 [[package]]
@@ -504,7 +531,9 @@ dependencies = [
  "rsemu-core",
  "rsemu-cpu-arm",
  "rsemu-cpu-riscv",
+ "rsemu-cpu-xtensa",
  "rsemu-dev-display",
+ "rsemu-dev-esp32",
  "rsemu-dev-k210",
  "rsemu-dev-nrf52",
  "rsemu-dev-periph",

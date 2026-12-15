@@ -30,7 +30,7 @@ required-features = ["cli"]
 [features]
 # The binary's set: the CLI and every wallet family. An embedder turns the
 # defaults off and names the wallets it wants.
-default = ["cli", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger"]
+default = ["cli", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade"]
 
 # The standard library. Everything under `src/` except the CLI and the host
 # glue is meant to stay `no_std + alloc`, like rsemu's emulation core. Each
@@ -40,7 +40,9 @@ std = [
     "rsemu-bus?/std",
     "rsemu-cpu-arm?/std",
     "rsemu-cpu-riscv?/std",
+    "rsemu-cpu-xtensa?/std",
     "rsemu-dev-display?/std",
+    "rsemu-dev-esp32?/std",
     "rsemu-dev-k210?/std",
     "rsemu-dev-nrf52?/std",
     "rsemu-dev-periph?/std",
@@ -349,6 +351,24 @@ ledger = [
     "rsemu-cpu-arm/cpu-arm-v6m",
 ]
 
+# Blockstream Jade: v1 and v1.1 (ESP32-D0WDQ6-V3, two Xtensa LX6 cores), Plus
+# and Core (ESP32-S3, two LX7 cores). rsemu's `esp32` and `esp32s3` machines
+# (the SoCs with the boards' ST7789, AXP192, camera and buttons), the Xtensa
+# cores, and compcol's inflate for the zlib-compressed images Blockstream
+# publishes (src/firmware/jade.rs). docs/wallets/jade.md.
+jade = [
+    "rsemu-dev-esp32/machine-esp32",
+    "rsemu-dev-esp32/machine-esp32s3",
+    "rsemu-cpu-xtensa/cpu-xtensa",
+    "dep:compcol",
+    "compcol/zlib",
+    # The crates the board code names directly.
+    "rsemu-dev-display/dev-st77xx",
+    "rsemu-dev-periph/dev-axp192",
+    "rsemu-dev-periph/dev-camera",
+    "rsemu-dev-periph/dev-keypad-matrix",
+]
+
 # FAT card images (`wltemu::fat`): put files on an SD card image and take
 # them off, for the scenario `card` steps and `wltemu run --card`. Native
 # only (see the fstool comment below).
@@ -373,7 +393,7 @@ jit = [
 wasm = ["std"]
 
 # What the GitHub Pages site is built with: the boundary plus every wallet.
-web = ["wasm", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "btc"]
+web = ["wasm", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "btc"]
 
 [dependencies]
 # rsemu, the emulation framework, as its 0.2 crates (github.com/rsemu): the
@@ -391,11 +411,15 @@ rsemu-bus = { version = "0.2.4", default-features = false, optional = true }
 # The Cortex-M cores (ARMv6-M, v7-M with its FPU, v8-M Mainline) and their
 # translated engine.
 rsemu-cpu-arm = { version = "0.4.5", default-features = false, optional = true }
+# The ESP32's LX6 and the ESP32-S3's LX7 cores (Jade).
+rsemu-cpu-xtensa = { version = "0.2.3", default-features = false, optional = true }
 # The K210's RV64 harts (Krux).
 rsemu-cpu-riscv = { version = "0.2.5", default-features = false, optional = true }
 # Display controllers and panels: SSD1306/SSD1322, ST77xx, the Sharp memory
 # LCD, DSI panels, and the panel scanout the boards' screens are read from.
 rsemu-dev-display = { version = "0.2.3", default-features = false, optional = true }
+# Espressif ESP32 and ESP32-S3 and their Jade boards.
+rsemu-dev-esp32 = { version = "0.2.3", default-features = false, optional = true }
 # Kendryte K210 and its boards (M5StickV, Maix Amigo): Krux.
 rsemu-dev-k210 = { version = "0.2.3", default-features = false, optional = true }
 # Nordic nRF52832/52840 (the Trezor Safe 7's BLE co-processor).

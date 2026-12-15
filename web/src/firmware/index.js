@@ -18,6 +18,9 @@
 //                     hosts. It is the primary source: some Chrome setups
 //                     refuse data.trezor.io (cause unknown), which stays
 //                     the fallback.
+//   jade-fw           Blockstream's jadefw.blockstream.com/bin/<board>/index.json,
+//                     each file's SHA-256 as published (`cmphash`, of the
+//                     zlib-compressed image); the host sends CORS headers
 
 import { COINKITE_FINGERPRINT, COINKITE_KEY } from "./coinkite-key.ts";
 import { readPublicKey, verifyClearsigned } from "./pgp.ts";
@@ -303,6 +306,7 @@ export async function listVersions(model, src) {
     });
   }
   if (src.source === "keepkey-releases") return keepkeyList(src.repo);
+  if (src.source === "jade-fw") return jadeList(src.board);
   return [];
 }
 
@@ -339,6 +343,48 @@ const TREZOR_UNPUBLISHED_BOOTLOADERS = {
   t3t1: ["2.1.6", "2.1.8", "2.1.9", "2.1.10"],
   t3w1: ["2.1.14", "2.1.15", "2.1.17"],
 };
+
+// ---- Blockstream Jade -----------------------------------------------------
+
+const JADE_FW = "https://jadefw.blockstream.com/bin";
+const JADE_FILE = /^[0-9A-Za-z._-]+_fw\.bin$/;
+
+/**
+ * A Jade board's images, as `wltemu fw list` gives them
+ * (src/firmware/sources.rs `jade_release_entries`, the same rule): the full
+ * images of `index.json`'s `beta`, `stable` and `previous` lists, newest
+ * first, a version's `noradio` build before its `ble` one; each checked
+ * against `cmphash`, the SHA-256 of the file as published.
+ */
+async function jadeList(board) {
+  const idx = await cached(`${JADE_FW}/${board}/index.json`, (r) => r.json());
+  const out = [];
+  const seen = new Set();
+  for (const channel of ["beta", "stable", "previous"]) {
+    for (const e of idx?.[channel]?.full ?? []) {
+      const ok = typeof e.filename === "string" && JADE_FILE.test(e.filename)
+        && e.filename.startsWith(`${e.version}_${e.config}_`) && /^[0-9a-fA-F]{64}$/.test(e.cmphash ?? "");
+      if (!ok || seen.has(e.filename)) continue;
+      seen.add(e.filename);
+      out.push({
+        label: e.version,
+        config: e.config,
+        date: "",
+        url: `${JADE_FW}/${board}/${e.filename}`,
+        sha256: e.cmphash.toLowerCase(),
+        note: [e.config !== "noradio" ? e.config : "", channel === "beta" ? "pre" : ""].filter(Boolean).join(" · "),
+      });
+    }
+  }
+  const key = (v) => v.split(/[.-]/).map((p) => Number.parseInt(p, 10) || 0);
+  const cmp = (a, b) => {
+    const x = key(a), y = key(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+    return 0;
+  };
+  out.sort((a, b) => cmp(a.label, b.label) || (a.config !== "noradio") - (b.config !== "noradio"));
+  return out.map(({ config, ...v }) => v);
+}
 
 // ---- KeepKey --------------------------------------------------------------
 

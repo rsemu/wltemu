@@ -11,8 +11,11 @@
 //! | `SSAP` header | Foundation Passport `.bin` | [`passport`] |
 //! | zip: a release or a `kboot.kfpkg` | Krux (K210 boards) | `krux` |
 //! | `KPKY` header | KeepKey `.bin` | [`keepkey`] |
+//! | zlib, or an ESP-IDF app (`0xE9`) | Blockstream Jade | `jade` |
 
 pub mod dfuse;
+#[cfg(feature = "jade")]
+pub mod jade;
 pub mod keepkey;
 #[cfg(feature = "krux")]
 pub mod krux;
@@ -36,6 +39,10 @@ pub enum Image {
     Krux(krux::KruxImage),
     /// A KeepKey image (`KPKY`).
     KeepKey(keepkey::KeepKeyImage),
+    /// A Blockstream Jade app image, or the compressed file it is published
+    /// as.
+    #[cfg(feature = "jade")]
+    Jade(jade::JadeImage),
 }
 
 /// Recognise an image by its magic and parse it.
@@ -55,6 +62,10 @@ pub fn identify(bytes: &[u8]) -> crate::Result<Image> {
     }
     if let Some(img) = keepkey::parse(bytes)? {
         return Ok(Image::KeepKey(img));
+    }
+    #[cfg(feature = "jade")]
+    if let Some(img) = jade::parse(bytes)? {
+        return Ok(Image::Jade(img));
     }
     Err(crate::Error::BadImage("unrecognised firmware format"))
 }

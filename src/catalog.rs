@@ -31,6 +31,8 @@ pub enum Vendor {
     KeepKey,
     /// Ledger (Nano S).
     Ledger,
+    /// Blockstream (Jade).
+    Blockstream,
 }
 
 impl Vendor {
@@ -46,6 +48,7 @@ impl Vendor {
             Vendor::CryptoAdvance => "Crypto Advance",
             Vendor::KeepKey => "KeepKey",
             Vendor::Ledger => "Ledger",
+            Vendor::Blockstream => "Blockstream",
         }
     }
 
@@ -61,6 +64,7 @@ impl Vendor {
             Vendor::CryptoAdvance => "cryptoadvance",
             Vendor::KeepKey => "keepkey",
             Vendor::Ledger => "ledger",
+            Vendor::Blockstream => "blockstream",
         }
     }
 }
@@ -163,6 +167,16 @@ pub enum FirmwareSource {
     KeepKeyReleases {
         /// `owner/name`.
         repo: &'static str,
+    },
+    /// Blockstream's firmware server,
+    /// `https://jadefw.blockstream.com/bin/<board>/index.json`: each image
+    /// with the SHA-256 of the file as published (`cmphash`, of the
+    /// zlib-compressed image) and of the image inflated (`fwhash`).
+    JadeFw {
+        /// The board directory (`jade`, `jade1.1`, `jade2.0`, `jade2.0c`;
+        /// with `dev` appended, the builds for a board without secure boot,
+        /// signed with Blockstream's development keys).
+        board: &'static str,
     },
 }
 
@@ -1411,7 +1425,181 @@ pub static MODELS: &[Model] = &[
         firmware: &[],
         status: Status::Runs,
     },
+    // ---- Blockstream Jade --------------------------------------------------
+    // MIT firmware (`Blockstream/Jade`, an ESP-IDF app), readable. Hardware:
+    // the schematics and BoMs Blockstream publishes in that repository
+    // (`hardware/jade_v1`: the v1.0 board, Rev A0, 2020; `hardware/jade_v2`:
+    // Jade Plus v0.3.1), and each board's build configuration
+    // (`configs/sdkconfig_*jade*.defaults`, `main/Kconfig.projbuild`) for the
+    // pins the firmware drives. docs/wallets/jade.md.
+    Model {
+        id: "jade-v1",
+        vendor: Vendor::Blockstream,
+        name: "Jade (v1.0)",
+        internal: "jade",
+        year: 2021,
+        mcu: JADE_ESP32,
+        secure: &[],
+        other: JADE_V1_PARTS,
+        display: JADE_V1_DISPLAY,
+        // The EVQWKA001 wheel (GPIO 37/38 its two contacts, 33 its push) and
+        // the front button S2 (GPIO 21): the v1.0 schematic, sheet 3.
+        input: &[Input::Buttons(&[
+            "wheel-left",
+            "wheel-right",
+            "wheel",
+            "front",
+        ])],
+        firmware: &[
+            FirmwareSource::JadeFw { board: "jadedev" },
+            FirmwareSource::JadeFw { board: "jade" },
+        ],
+        status: Status::Planned,
+    },
+    Model {
+        id: "jade-v1-1",
+        vendor: Vendor::Blockstream,
+        name: "Jade (v1.1)",
+        internal: "jade1.1",
+        year: 2022,
+        mcu: JADE_ESP32,
+        secure: &[],
+        other: JADE_V1_PARTS,
+        display: JADE_V1_DISPLAY,
+        // The jog switch: back on GPIO 37, forward on 39, its push on 38;
+        // the front button on 33 (`main/Kconfig.projbuild`, the v1.1 pins).
+        input: &[Input::Buttons(&["left", "right", "wheel", "front"])],
+        firmware: &[
+            FirmwareSource::JadeFw {
+                board: "jade1.1dev",
+            },
+            FirmwareSource::JadeFw { board: "jade1.1" },
+        ],
+        // The development builds reach Jade's first screen; the production
+        // builds stop in their NVS start-up (docs/wallets/jade.md).
+        status: Status::Boots,
+    },
+    Model {
+        id: "jade-plus",
+        vendor: Vendor::Blockstream,
+        name: "Jade Plus",
+        internal: "jade2.0",
+        year: 2024,
+        mcu: JADE_ESP32S3,
+        secure: &[],
+        other: &[
+            JADE_PMCU,
+            Chip {
+                part: "AW32257",
+                role: "battery charger, behind the STM32G030",
+                trng: false,
+            },
+            JADE_SGM7220,
+            Chip {
+                part: "GC0308",
+                role: "camera (BoM: 300k pixels) on LCD_CAM's DVP input: QR codes",
+                trng: false,
+            },
+        ],
+        display: JADE_V2_DISPLAY,
+        // Two side buttons (back, forward: GPIO 38, 39) and the front one
+        // (40): the v0.3.1 schematic's USER_BUT nets, the pins from
+        // `main/Kconfig.projbuild`.
+        input: &[Input::Buttons(&["left", "right", "front"])],
+        firmware: &[
+            FirmwareSource::JadeFw {
+                board: "jade2.0dev",
+            },
+            FirmwareSource::JadeFw { board: "jade2.0" },
+        ],
+        status: Status::Planned,
+    },
+    Model {
+        id: "jade-core",
+        vendor: Vendor::Blockstream,
+        name: "Jade Core",
+        internal: "jade2.0c",
+        year: 2025,
+        mcu: JADE_ESP32S3,
+        secure: &[],
+        // "Jade Core (Jade v2, no camera, no battery)": the firmware's own
+        // board description (`main/Kconfig.projbuild`, BOARD_TYPE_JADE_V2C);
+        // no BoM of its own is published, the rest is the Plus's [?].
+        other: &[JADE_PMCU, JADE_SGM7220],
+        display: JADE_V2_DISPLAY,
+        input: &[Input::Buttons(&["left", "right", "front"])],
+        firmware: &[
+            FirmwareSource::JadeFw {
+                board: "jade2.0cdev",
+            },
+            FirmwareSource::JadeFw { board: "jade2.0c" },
+        ],
+        status: Status::Planned,
+    },
 ];
+
+// Jade v1.0 and v1.1. The BoM (`hardware/jade_v1/Jade_v1_BoM.csv`) names
+// an ESP32 in a 6 x 6 mm QFN, EspPSRAM, W25Qxx flash, the AXP192, the
+// CP2104 and a 1.14" IPS panel; the build sizes the flash at 4 MiB and
+// requires chip revision 3 (`CONFIG_ESP32_REV_MIN_3`).
+const JADE_ESP32: Chip = Chip {
+    part: "ESP32-D0WDQ6-V3",
+    role: "two Xtensa LX6 @ 240 MHz, 520 KiB SRAM; RNG",
+    trng: true,
+};
+const JADE_V1_PARTS: &[Chip] = &[
+    Chip {
+        part: "AXP192",
+        role: "power management on I2C0 (0x34), the power key",
+        trng: false,
+    },
+    Chip {
+        part: "4 MiB SPI NOR (W25Qxx) and 4 MiB PSRAM",
+        role: "the app, NVS, the OTA slots; the heap",
+        trng: false,
+    },
+    Chip {
+        part: "CP2104",
+        role: "USB to UART0: the CBOR RPC serial link",
+        trng: false,
+    },
+    Chip {
+        part: "OV2640 [?]",
+        role: "camera on I2S0's DVP input: QR codes",
+        trng: false,
+    },
+];
+// A 1.14" IPS panel (BoM: ZJY_IPS_1_14_LCD), 135 x 240 of glass, which Jade
+// drives in landscape.
+const JADE_V1_DISPLAY: Display = Display {
+    controller: "ST7789",
+    width: 240,
+    height: 135,
+    format: PixelFormat::Rgb565,
+};
+// Jade Plus v0.3.1 BoM (`hardware/jade_v2/JadePlus_v0.3.1_BoM.csv`).
+const JADE_ESP32S3: Chip = Chip {
+    part: "ESP32-S3-PICO-1-N8R8",
+    role: "two Xtensa LX7 @ 240 MHz, 8 MiB flash and 8 MiB PSRAM in package; RNG, USB OTG",
+    trng: true,
+};
+const JADE_PMCU: Chip = Chip {
+    part: "STM32G030F6P6",
+    role: "power-management MCU on I2C0 (0x66), running Blockstream's own firmware",
+    trng: false,
+};
+const JADE_SGM7220: Chip = Chip {
+    part: "SGM7220",
+    role: "USB Type-C port controller on I2C0 (0x47)",
+    trng: false,
+};
+// TC019TQS-3V16, a 1.9" 170 x 320 TFT on an ST7789P3, drawn in landscape.
+const JADE_V2_DISPLAY: Display = Display {
+    controller: "ST7789P3",
+    width: 320,
+    height: 170,
+    format: PixelFormat::Rgb565,
+};
 
 impl Model {
     /// Every chip with a TRNG, in a fixed order: the MCU, the secure
@@ -1447,6 +1635,7 @@ mod tests {
                 Vendor::CryptoAdvance => "specter-",
                 Vendor::KeepKey => "keepkey-",
                 Vendor::Ledger => "ledger-",
+                Vendor::Blockstream => "jade-",
             };
             assert!(m.id.starts_with(family), "{}", m.id);
             assert!(

@@ -1,0 +1,449 @@
+//! Blockstream Jade (docs/wallets/jade.md).
+//!
+//! Jade (`Blockstream/Jade`, MIT) is an ESP-IDF application on an ESP32
+//! (v1.0, v1.1) or an ESP32-S3 (Plus, Core). A board here is rsemu's machine
+//! for the SoC, which rsemu describes wired as the Jade board itself
+//! (`esp32`: the v1.1, its ST7789, AXP192, camera and jog switch;
+//! `esp32s3`: the Plus, its ST7789, camera, SGM7220 and buttons), with the
+//! changes another Jade board needs made to its text (`machines/jade-*.board`
+//! explains each).
+//!
+//! **Boot.** Blockstream publishes the app only, zlib-compressed. The flash
+//! is laid out as Jade's partition table defines it
+//! ([`crate::firmware::jade::flash`]): the table at 0x9000, the app in slot
+//! `ota_0`, the rest erased. With no second-stage bootloader in the flash,
+//! rsemu's boot stand-in maps and starts the app in `ota_0` directly, as
+//! ESP-IDF's bootloader would (rsemu's `esp32.boot`).
+//!
+//! **The host link.** On v1.0 and v1.1 the USB socket reaches UART0 through
+//! a CP2104 bridge, and Jade speaks its CBOR RPC on UART0; the bridge is
+//! not modelled (a byte pipe in its place), so [`Wallet::usb_send`] and
+//! [`Wallet::usb_take`] are UART0's bytes.
+
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+
+use crate::emu::capture;
+use rsemu_core::Captured;
+use rsemu_core::clock::GlobalTime;
+use rsemu_core::host::chardev::{CharPort, ports};
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
+use rsemu_core::machine::{BuildOptions, Machine};
+use rsemu_cpu_xtensa::Cpu;
+use rsemu_dev_display::lcd::panel_display::PanelScanout;
+use rsemu_dev_esp32::boot::Boot;
+use rsemu_dev_periph::camera::scene::{self, Scene};
+use rsemu_dev_periph::keypad::{DEFAULT_KEYPAD_PORT, Keys, keys};
+
+use super::{CameraImage, EntropyCount, Frame, InputEvent, Wallet};
+use crate::board::Edit;
+use crate::catalog::{Input, Model};
+use crate::firmware::Image;
+use crate::firmware::jade::{self as fw, Chip, JadeImage};
+use crate::{Error, Result};
+
+/// The scene the board's camera looks at (rsemu's `camera.sensor` default).
+const CAMERA: &str = "camera";
+
+/// One Jade board.
+struct BoardSpec {
+    /// The `BOARD_TYPE` its firmware reports (`JADE_V1.1`).
+    board_type: &'static str,
+    /// The SoC.
+    chip: Chip,
+    /// rsemu's machine for the SoC.
+    machine: &'static str,
+    /// The flash size, bytes.
+    flash: usize,
+    /// The catalog's button labels and the names rsemu's keypad gives them.
+    keys: &'static [(&'static str, &'static str)],
+    /// The board fragment (`machines/jade-*.board`): spliced in before the
+    /// machine's closing brace.
+    fragment: &'static str,
+    /// Changes to the machine's own statements.
+    edits: &'static [Edit],
+    /// The board has a camera.
+    camera: bool,
+    /// The host link: the character port the CBOR RPC runs on.
+    link: &'static str,
+}
+
+/// rsemu's `esp32` as it is: the v1.1 board.
+const V1_1: BoardSpec = BoardSpec {
+    board_type: "JADE_V1.1",
+    chip: Chip::Esp32,
+    machine: "esp32",
+    flash: 4 << 20,
+    keys: &[
+        ("left", "left"),
+        ("right", "right"),
+        ("wheel", "press"),
+        ("front", "key1"),
+    ],
+    fragment: include_str!("../../machines/jade-v1-1.board"),
+    edits: &[],
+    camera: true,
+    link: "console",
+};
+
+/// rsemu's `esp32s3` as it is: the Plus.
+const PLUS: BoardSpec = BoardSpec {
+    board_type: "JADE_V2",
+    chip: Chip::Esp32S3,
+    machine: "esp32s3",
+    flash: 8 << 20,
+    keys: &[("left", "left"), ("right", "right"), ("front", "press")],
+    fragment: include_str!("../../machines/jade-plus.board"),
+    edits: &[],
+    camera: true,
+    link: "usb-serial",
+};
+
+fn spec(model: &Model) -> Result<&'static BoardSpec> {
+    match model.internal {
+        "jade1.1" => Ok(&V1_1),
+        "jade2.0" => Ok(&PLUS),
+        _ => Err(Error::Unimplemented("this Jade board")),
+    }
+}
+
+pub(crate) fn open(
+    model: &'static Model,
+    image: Image,
+    seed: Option<u64>,
+) -> Result<Box<dyn Wallet>> {
+    let Image::Jade(img) = image else {
+        return Err(Error::WrongModel);
+    };
+    Ok(Box::new(Jade::build(model, &img, seed)?))
+}
+
+/// [`crate::wallet::open`] for a Jade, keeping the concrete type.
+pub fn open_board(id: &str, bytes: &[u8]) -> Result<Jade> {
+    let model = crate::catalog::model(id).ok_or(Error::UnknownModel)?;
+    let Image::Jade(img) = crate::firmware::identify(bytes)? else {
+        return Err(Error::WrongModel);
+    };
+    Jade::build(model, &img, None)
+}
+
+/// Stop-gap for the second-stage bootloader the flash does not have: the
+/// RTC registers ESP-IDF's bootloader leaves for the app.
+///
+/// `rtc_clk_init`, which the bootloader runs, records the crystal and the
+/// APB frequency in RTC_CNTL's retention registers (`RTC_XTAL_FREQ_REG` is
+/// STORE4, `RTC_APB_FREQ_REG` STORE5; each value as its low half-word
+/// repeated in the high one, the APB frequency in units of 4096 Hz). The app
+/// does not run it again and reads them back: with them blank, Jade's
+/// `esp_timer` start-up asserts (`timer_ll_set_lact_clock_prescale`,
+/// `divider>=2`) and the panic handler overflows its stack. rsemu's boot
+/// stand-in boots the app directly and leaves them blank (rsemu-dev-esp32
+/// issue; docs/wallets/jade.md), so the board writes what the bootloader
+/// would: a 40 MHz crystal (the ESP32-D0WDQ6's, Jade's schematic) and the
+/// 80 MHz APB. ESP32 TRM v5.9 §31.4 for the registers' addresses; the
+/// encoding is ESP-IDF's `rtc_clk.c` (Apache-2.0), read as data.
+fn handoff(machine: &Machine, chip: Chip) -> Result<()> {
+    use rsemu_core::space::MemAttrs;
+    use rsemu_core::value::Width;
+    let rtc: u64 = match chip {
+        Chip::Esp32 => 0x3ff4_8000,
+        Chip::Esp32S3 => return Ok(()),
+    };
+    let reg = |v: u32| u64::from((v & 0xffff) | (v << 16));
+    let mem = machine
+        .space("mem")
+        .ok_or(Error::Unimplemented("the machine has no `mem` space"))?;
+    for (off, v) in [(0xb0, reg(40)), (0xb4, reg(80_000_000 >> 12))] {
+        mem.write(rtc + off, Width::U32, v, MemAttrs::DEFAULT)
+            .map_err(|e| Error::Emulator(alloc::format!("RTC_CNTL {off:#x}: {e}")))?;
+    }
+    Ok(())
+}
+
+/// `glass` (W x H, RGBA) turned a quarter to the left into `out` (H x W):
+/// the glass's right column becomes the top row.
+fn rotate_left(glass: &Surface, out: &mut Vec<u8>) {
+    let (w, h) = (glass.width() as usize, glass.height() as usize);
+    let src = glass.pixels();
+    out.resize(w * h * 4, 0);
+    for y in 0..h {
+        for x in 0..w {
+            // Glass (x, y) lands at (y, w - 1 - x) of the H-wide picture.
+            let (nx, ny) = (y, w - 1 - x);
+            let d = (ny * h + nx) * 4;
+            let s = (y * w + x) * 4;
+            out[d..d + 4].copy_from_slice(&src[s..s + 4]);
+        }
+    }
+}
+
+/// The save state's board section (`Wallet::save_board`).
+const STATE_TAG: &str = "jade/1";
+
+fn rs(e: rsemu_core::Error) -> Error {
+    Error::Emulator(alloc::format!("{e}"))
+}
+
+/// A running Jade.
+pub struct Jade {
+    model: &'static Model,
+    board: &'static BoardSpec,
+    machine: Machine,
+    cores: Vec<Arc<Cpu>>,
+    boot: Arc<Boot>,
+    panel: PanelScanout,
+    surface: Surface,
+    /// The picture as the user sees it: the glass turned a quarter to the
+    /// left (Jade drives the panel in landscape: `CONFIG_DCS_ADDRESS_MODE_
+    /// SWAP_XY_SELECTED` and `MIRROR_X`, `main/Kconfig.projbuild`), RGBA.
+    screen: Vec<u8>,
+    seen: u64,
+    generation: u64,
+    keys: Arc<Keys>,
+    scene: Option<Arc<Scene>>,
+    link: Arc<CharPort>,
+    rx: Vec<u8>,
+}
+
+impl core::fmt::Debug for Jade {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Jade")
+            .field("model", &self.model.id)
+            .field("generation", &self.generation)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Jade {
+    fn build(model: &'static Model, img: &JadeImage, seed: Option<u64>) -> Result<Jade> {
+        let board = spec(model)?;
+        if img.chip != board.chip {
+            return Err(Error::WrongModel);
+        }
+        if img.board.is_some_and(|b| b != board.board_type) {
+            return Err(Error::WrongModel);
+        }
+        let flash = fw::flash(img, board.flash)?;
+
+        let cat = crate::emu::catalog().map_err(rs)?;
+        let entry = cat.machine(board.machine).ok_or(Error::Unimplemented(
+            "rsemu was built without the ESP32 machines",
+        ))?;
+        let source =
+            crate::board::compose_with(entry.source, board.edits, model.id, board.fragment)?;
+
+        let captured: Arc<Captured<Cpu>> = Arc::new(Captured::new());
+        let kept = Arc::clone(&captured);
+        let registry = cat.registry().clone();
+        let mut bindings = cat.bindings().clone();
+        bindings.replace("cpu.xtensa", move |props| {
+            let cpu = Arc::new(Cpu::from_props(props)?);
+            kept.push(&cpu);
+            Ok(cpu)
+        });
+        let boot_slot: Arc<Captured<Boot>> = Arc::new(Captured::new());
+        let kept = Arc::clone(&boot_slot);
+        bindings.replace("esp32.boot", move |props| {
+            let b = Arc::new(Boot::new(props)?);
+            kept.push(&b);
+            Ok(b)
+        });
+        let mut options = BuildOptions::new()
+            .with_classes(cat.classes().clone())
+            .with_bindings(bindings)
+            .with_includes(cat.includes());
+        options.realize.media.insert("flash", flash);
+        let params = &mut options.resolve.params;
+        params.push((
+            String::from("app-offset"),
+            alloc::format!("{:#x}", fw::app_offset(board.chip)),
+        ));
+        // A release image is built for a production Jade, whose eFuses
+        // enable flash encryption and secure boot: its startup checks that
+        // they are (ESP-IDF's `esp_flash_encryption_init_checks`). rsemu
+        // burns them as data; the flash stays plaintext, as the encrypted
+        // flash reads through the cache (docs/wallets/jade.md).
+        if img.signed {
+            params.push((String::from("flash-encryption"), String::from("true")));
+            params.push((String::from("secure-boot"), String::from("true")));
+        }
+        // The machine seed: the eFuses' MAC and the RNG's stream derive
+        // from it (rsemu's `seed` parameter).
+        if let Some(s) = seed {
+            params.push((String::from("seed"), alloc::format!("{s}")));
+        }
+        capture::install(&mut options).map_err(rs)?;
+        let keys = keys::open(&options.realize.hosts, DEFAULT_KEYPAD_PORT).map_err(rs)?;
+        let scene = if board.camera {
+            Some(scene::open(&options.realize.hosts, CAMERA).map_err(rs)?)
+        } else {
+            None
+        };
+        let link = ports::open(&options.realize.hosts, board.link).map_err(rs)?;
+
+        let machine =
+            rsemu_core::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
+        handoff(&machine, board.chip)?;
+        let cores = captured.all();
+        let boot = boot_slot
+            .all()
+            .pop()
+            .ok_or(Error::Unimplemented("the machine has no boot stand-in"))?;
+        let panel = capture::take(&options.realize.hosts)
+            .ok_or(Error::Unimplemented("the board has no panel"))?;
+        let info = panel.info();
+        let surface = Surface::new(PixelFormat::RGBA8888, info.width, info.height);
+        let mut j = Jade {
+            model,
+            board,
+            machine,
+            cores,
+            boot,
+            panel,
+            surface,
+            screen: Vec::new(),
+            seen: u64::MAX,
+            generation: 0,
+            keys,
+            scene,
+            link,
+            rx: Vec::new(),
+        };
+        j.refresh();
+        Ok(j)
+    }
+
+    fn refresh(&mut self) {
+        let now = self.panel.frame_counter();
+        if now != self.seen {
+            self.seen = now;
+            self.panel.capture(&mut self.surface);
+            rotate_left(&self.surface, &mut self.screen);
+            self.generation += 1;
+        }
+        self.link.drain_into(&mut self.rx);
+    }
+
+    /// Core `n` (0 the PRO CPU, 1 the APP CPU), for a debugger: its
+    /// registers, and single steps outside the scheduler (bring-up only:
+    /// time does not pass for the rest of the board).
+    pub fn core(&self, n: usize) -> Option<&Arc<Cpu>> {
+        self.cores.get(n)
+    }
+
+    /// A debugger's read of a 32-bit word of the SoC's address space (no
+    /// side effects). `None` where nothing answers.
+    pub fn peek32(&self, addr: u64) -> Option<u32> {
+        use rsemu_core::space::MemAttrs;
+        use rsemu_core::value::Width;
+        let mem = self.machine.space("mem")?;
+        mem.read(addr, Width::U32, MemAttrs::DEBUG)
+            .ok()
+            .map(|v| v as u32)
+    }
+}
+
+impl Wallet for Jade {
+    fn model(&self) -> &'static Model {
+        self.model
+    }
+
+    fn run_for(&mut self, ns: u64) -> Result<()> {
+        let r = self.machine.run_for(GlobalTime::from_nanos(ns)).map_err(rs);
+        self.refresh();
+        r
+    }
+
+    fn frame(&self) -> Frame<'_> {
+        Frame {
+            width: self.surface.height() as u16,
+            height: self.surface.width() as u16,
+            rgba: &self.screen,
+            generation: self.generation,
+        }
+    }
+
+    fn input(&mut self, ev: InputEvent) {
+        let InputEvent::Button { index, down } = ev else {
+            return;
+        };
+        let labels = match self.model.input.first() {
+            Some(Input::Buttons(l)) => *l,
+            _ => return,
+        };
+        let Some(name) = labels.get(usize::from(index)) else {
+            return;
+        };
+        if let Some((_, key)) = self.board.keys.iter().find(|(l, _)| l == name) {
+            self.keys.press(key, down);
+        }
+    }
+
+    fn camera(&mut self, image: Option<CameraImage>) -> Result<()> {
+        match &self.scene {
+            Some(s) => {
+                s.show(image.map(CameraImage::into_rsemu));
+                Ok(())
+            }
+            None => Err(Error::Unimplemented("a camera on this board")),
+        }
+    }
+
+    fn diag(&self) -> String {
+        let mut s = String::new();
+        for (i, c) in self.cores.iter().enumerate() {
+            // EXCCAUSE, EPC1, EXCVADDR and DEPC (Xtensa ISA RM, Table 5-1
+            // special register numbers 232, 177, 238, 192).
+            let sr = |n| c.sr(n).unwrap_or(0);
+            s += &alloc::format!(
+                "cpu{i} pc={:#010x} a0={:#010x} sp={:#010x} exccause={} epc1={:#010x} excvaddr={:#010x} depc={:#010x} {}",
+                c.pc(),
+                c.a(0),
+                c.a(1),
+                sr(232),
+                sr(177),
+                sr(238),
+                sr(192),
+                if c.is_waiting() { "waiti " } else { "" }
+            );
+        }
+        if let Some(e) = self.boot.last_error() {
+            s += &alloc::format!("boot: {e} ");
+        }
+        for d in self.boot.rom_diagnostics().iter().rev().take(3) {
+            s += &alloc::format!("rom: {d} ");
+        }
+        s
+    }
+
+    fn entropy(&self) -> Vec<EntropyCount> {
+        // rsemu's `esp32.rng` exports no meter yet.
+        self.model
+            .entropy_sources()
+            .map(|_| EntropyCount::default())
+            .collect()
+    }
+
+    fn usb_take(&mut self) -> Box<[u8]> {
+        core::mem::take(&mut self.rx).into_boxed_slice()
+    }
+
+    fn usb_send(&mut self, data: &[u8]) {
+        self.link.feed(data);
+    }
+
+    /// The machine: both cores, RAM, the flash with what the firmware
+    /// wrote (NVS), the panel, the camera, the keys.
+    fn save_board(&self) -> Result<Vec<u8>> {
+        crate::wallet::state::board_section(STATE_TAG, &self.machine, |_| Ok(()))
+    }
+
+    fn load_board(&mut self, bytes: &[u8]) -> Result<()> {
+        crate::wallet::state::load_board_section(STATE_TAG, bytes, &mut self.machine, |_| Ok(()))?;
+        self.seen = u64::MAX;
+        self.refresh();
+        Ok(())
+    }
+}

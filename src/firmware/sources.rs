@@ -788,6 +788,111 @@ pub fn keepkey_release_entries(list: &crate::json::Value) -> alloc::vec::Vec<Kee
     out
 }
 
+/// Blockstream's firmware server: one directory per Jade board (`jade`,
+/// `jade1.1`, `jade2.0`, `jade2.0c`), each with an `index.json` and the
+/// images it lists.
+pub const JADE_FW_HOST: &str = "https://jadefw.blockstream.com/bin";
+
+/// A Jade board's image list.
+pub fn jade_index_url(board: &str) -> String {
+    format!("{JADE_FW_HOST}/{board}/index.json")
+}
+
+/// The source id a Jade board directory's images are listed and cached
+/// under: `jade` for the production builds, `jadedev` for the development
+/// ones (`jade1.1dev`, ...).
+pub fn jade_source_id(board: &str) -> &'static str {
+    if board.ends_with("dev") {
+        "jadedev"
+    } else {
+        "jade"
+    }
+}
+
+/// What the UI calls a Jade board directory's images.
+pub fn jade_label(board: &str) -> &'static str {
+    if board.ends_with("dev") {
+        "Jade (dev builds)"
+    } else {
+        "Jade"
+    }
+}
+
+/// One file of a Jade board's directory.
+pub fn jade_file_url(board: &str, file: &str) -> String {
+    format!("{JADE_FW_HOST}/{board}/{file}")
+}
+
+/// One full image a Jade board's `index.json` lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JadeRelease {
+    /// `1.0.42`.
+    pub version: String,
+    /// `noradio` (no Bluetooth) or `ble`.
+    pub config: String,
+    /// `1.0.42_noradio_1052672_fw.bin`.
+    pub file: String,
+    /// The SHA-256 of the file as published (zlib-compressed): `cmphash`.
+    pub sha256: String,
+    /// The SHA-256 of the image inflated: `fwhash`.
+    pub fwhash: String,
+    /// The image's length inflated: `fwsize`.
+    pub fwsize: u64,
+    /// Listed under `beta`.
+    pub beta: bool,
+}
+
+/// The full images a Jade `index.json` lists, newest first, the `noradio`
+/// build of a version before its `ble` one (the emulated board has no
+/// radio; docs/wallets/jade.md). Deltas (patches against an installed
+/// version) are not images and are left out, as is an entry whose file name
+/// is not a plain `<version>_<config>_<size>_fw.bin` or whose hash is not a
+/// SHA-256 (the name becomes a cache path and a URL).
+pub fn jade_release_entries(index: &crate::json::Value) -> alloc::vec::Vec<JadeRelease> {
+    let mut out = alloc::vec::Vec::new();
+    for (channel, beta) in [("beta", true), ("stable", false), ("previous", false)] {
+        for e in index.get(channel).get("full").arr() {
+            let s = |k: &str| String::from(e.get(k).str().unwrap_or(""));
+            let (file, version, config) = (s("filename"), s("version"), s("config"));
+            let hash_ok = |h: &str| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit());
+            let name_ok = !file.is_empty()
+                && file.ends_with("_fw.bin")
+                && file.starts_with(&format!("{version}_{config}_"))
+                && file
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+            if !name_ok || version.is_empty() || !hash_ok(&s("cmphash")) {
+                continue;
+            }
+            if out.iter().any(|r: &JadeRelease| r.file == file) {
+                continue;
+            }
+            out.push(JadeRelease {
+                version,
+                config,
+                file,
+                sha256: s("cmphash").to_ascii_lowercase(),
+                fwhash: s("fwhash").to_ascii_lowercase(),
+                fwsize: e.get("fwsize").num().unwrap_or(0.0) as u64,
+                beta,
+            });
+        }
+    }
+    let key = |v: &str| -> alloc::vec::Vec<u64> {
+        v.split(['.', '-'])
+            .map(|p| p.parse::<u64>().unwrap_or(0))
+            .collect()
+    };
+    // Newest first; within a version, `noradio` first (stable sort keeps
+    // the index's order otherwise).
+    out.sort_by(|a, b| {
+        key(&b.version)
+            .cmp(&key(&a.version))
+            .then((a.config != "noradio").cmp(&(b.config != "noradio")))
+    });
+    out
+}
+
 /// The pieces of a Coinkite release file name:
 /// `<UTC timestamp>-v<version>[-<board>]-coldcard[-factory].dfu`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -878,6 +983,39 @@ pub fn coldcard_order(files: &[&str]) -> alloc::vec::Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jade_index() {
+        let idx = crate::json::parse(
+            br#"{"beta":{},"stable":{"full":[
+              {"filename":"1.0.42_ble_1380352_fw.bin","version":"1.0.42","config":"ble","fwsize":1380352,
+               "cmphash":"8789d5bad5e540a88c709f6c9977b0ecc80a216721b50bd1a89dec81da96aa66","fwhash":"b01b"},
+              {"filename":"1.0.42_noradio_1052672_fw.bin","version":"1.0.42","config":"noradio","fwsize":1052672,
+               "cmphash":"9713acda81a607ee7880f682ebdb73dbfc1dca6f3a8f9b7bae9d079e7e40f873","fwhash":"c230"}],"delta":[]},
+              "previous":{"full":[
+              {"filename":"1.0.9_noradio_1_fw.bin","version":"1.0.9","config":"noradio","fwsize":1,
+               "cmphash":"0000000000000000000000000000000000000000000000000000000000000000","fwhash":""},
+              {"filename":"../evil_fw.bin","version":"1.0.8","config":"noradio","fwsize":1,
+               "cmphash":"0000000000000000000000000000000000000000000000000000000000000000","fwhash":""}],
+               "delta":[{"filename":"x"}]},"min_version":"1.0.42"}"#,
+        )
+        .unwrap();
+        let r = jade_release_entries(&idx);
+        let files: alloc::vec::Vec<&str> = r.iter().map(|r| r.file.as_str()).collect();
+        assert_eq!(
+            files,
+            [
+                "1.0.42_noradio_1052672_fw.bin",
+                "1.0.42_ble_1380352_fw.bin",
+                "1.0.9_noradio_1_fw.bin"
+            ]
+        );
+        assert_eq!(r[0].fwsize, 1052672);
+        assert_eq!(
+            jade_file_url("jade1.1", &r[0].file),
+            "https://jadefw.blockstream.com/bin/jade1.1/1.0.42_noradio_1052672_fw.bin"
+        );
+    }
 
     #[test]
     fn coldcard_listing_offers_the_factory_build_first() {

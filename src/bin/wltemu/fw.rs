@@ -395,6 +395,43 @@ fn keepkey_list(cache: &Cache, repo: &str, warn: &mut Vec<String>) -> Result<Vec
         .collect())
 }
 
+/// A Jade board's `index.json` on Blockstream's server
+/// ([`sources::jade_release_entries`]): each file checked against its
+/// `cmphash`, the SHA-256 of the file as published (docs/firmware.md,
+/// *Jade*).
+fn jade_list(cache: &Cache, board: &str, warn: &mut Vec<String>) -> Result<Vec<Entry>, String> {
+    let raw = cache.list(
+        &format!("jade-{board}.json"),
+        &[sources::jade_index_url(board)],
+        &[],
+        warn,
+    )?;
+    let idx = jsonv::parse(&raw)?;
+    Ok(sources::jade_release_entries(&idx)
+        .into_iter()
+        .map(|r| {
+            let mut note = Vec::new();
+            if r.config != "noradio" {
+                note.push(r.config.clone());
+            }
+            if r.beta {
+                note.push("pre".into());
+            }
+            Entry {
+                source: sources::jade_source_id(board).into(),
+                url: sources::jade_file_url(board, &r.file),
+                mirrors: Vec::new(),
+                file: r.file,
+                version: r.version,
+                factory: false,
+                date: String::new(),
+                sha256: Some(r.sha256),
+                note: note.join(" "),
+            }
+        })
+        .collect())
+}
+
 /// The images one of the model's sources (an entry of its catalog
 /// `firmware`) lists.
 pub fn list_source(
@@ -412,6 +449,7 @@ pub fn list_source(
         } => github_list(cache, label, repo, prefix, warn),
         FirmwareSource::TrezorData { slug } => trezor_list(cache, slug, warn),
         FirmwareSource::KeepKeyReleases { repo } => keepkey_list(cache, repo, warn),
+        FirmwareSource::JadeFw { board } => jade_list(cache, board, warn),
     }
 }
 

@@ -33,6 +33,8 @@ pub fn catalog() -> rsemu_core::Result<Catalog> {
     rsemu_cpu_arm::register(&mut c)?;
     #[cfg(feature = "rsemu-cpu-riscv")]
     rsemu_cpu_riscv::register(&mut c)?;
+    #[cfg(feature = "rsemu-cpu-xtensa")]
+    rsemu_cpu_xtensa::register(&mut c)?;
     #[cfg(feature = "rsemu-dev-display")]
     rsemu_dev_display::register(&mut c)?;
     #[cfg(feature = "rsemu-dev-periph")]
@@ -51,6 +53,8 @@ pub fn catalog() -> rsemu_core::Result<Catalog> {
     rsemu_dev_k210::register(&mut c)?;
     #[cfg(feature = "rsemu-dev-nrf52")]
     rsemu_dev_nrf52::register(&mut c)?;
+    #[cfg(feature = "rsemu-dev-esp32")]
+    rsemu_dev_esp32::register(&mut c)?;
     Ok(c)
 }
 

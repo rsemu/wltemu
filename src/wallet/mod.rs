@@ -21,6 +21,8 @@ use crate::{Error, Result};
 pub mod bitbox;
 #[cfg(feature = "coldcard")]
 pub mod coldcard;
+#[cfg(feature = "jade")]
+pub mod jade;
 #[cfg(feature = "keepkey")]
 pub mod keepkey;
 #[cfg(feature = "krux")]
@@ -250,7 +252,7 @@ impl CameraImage {
     }
 
     /// rsemu's form of it, for a board's camera scene.
-    #[cfg(any(feature = "krux", feature = "passport"))]
+    #[cfg(any(feature = "krux", feature = "passport", feature = "jade"))]
     pub(crate) fn into_rsemu(self) -> rsemu_dev_periph::camera::Image {
         let n = self.width as usize * self.height as usize;
         let img = if self.pixels.len() == n * 3 {
@@ -738,7 +740,7 @@ impl core::fmt::Display for Engine {
 fn translatable(model: &Model) -> bool {
     !matches!(
         model.vendor,
-        catalog::Vendor::Krux | catalog::Vendor::Ledger
+        catalog::Vendor::Krux | catalog::Vendor::Ledger | catalog::Vendor::Blockstream
     ) && !model.mcu.part.starts_with("STM32U5")
 }
 
@@ -775,10 +777,11 @@ pub fn open_opts(id: &str, image: &[u8], opts: OpenOptions<'_>) -> Result<Box<dy
                 | catalog::Vendor::OneKey
                 | catalog::Vendor::KeepKey
                 | catalog::Vendor::Ledger
+                | catalog::Vendor::Blockstream
         )
     {
         return Err(Error::Unimplemented(
-            "a machine seed on this board (only the Trezor, OneKey, KeepKey and Ledger boards take one yet)",
+            "a machine seed on this board (only the Trezor, OneKey, KeepKey, Ledger and Jade boards take one yet)",
         ));
     }
     // Boards whose images have no container `firmware::identify` knows:
@@ -828,6 +831,8 @@ pub fn open_opts(id: &str, image: &[u8], opts: OpenOptions<'_>) -> Result<Box<dy
         catalog::Vendor::Krux => krux::open(model, image, bytes),
         #[cfg(feature = "keepkey")]
         catalog::Vendor::KeepKey => keepkey::open(model, image, bytes, boot, seed, engine),
+        #[cfg(feature = "jade")]
+        catalog::Vendor::Blockstream => jade::open(model, image, seed),
         #[allow(unreachable_patterns)]
         _ => {
             let _ = image;

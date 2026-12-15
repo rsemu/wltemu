@@ -1,0 +1,30 @@
+  # Blockstream Jade Plus: the board around the ESP32-S3-PICO-1-N8R8.
+  #
+  # Spliced into rsemu's `esp32s3` machine by src/board (board::compose) for
+  # the model `jade-plus` (src/wallet/jade.rs). rsemu describes that machine
+  # wired as this board already: the 170 x 320 ST7789 on GP-SPI3 (D/C on
+  # GPIO 48), the GC0308 camera on I2C1 and LCD_CAM, the SGM7220 at 0x47
+  # and the power-management MCU at 0x66 on I2C0, the USB OTG controller,
+  # and the three buttons (back GPIO 38, forward 39, front 40). The app slot
+  # `ota_0` is at 0x20000 on this board (Jade's `partitionss3.csv`), which
+  # src/wallet/jade.rs passes as `app-offset`.
+  #
+  # Sources: the Jade Plus v0.3.1 schematic and BoM (`hardware/jade_v2`),
+  # and Jade's build configuration (`main/Kconfig.projbuild`,
+  # CONFIG_BOARD_TYPE_JADE_V2) for the pins.
+  #
+  # Not here:
+  #   * The STM32G030 power-management MCU runs Blockstream's own firmware,
+  #     which is not published: rsemu's `i2c.regfile` stands in for it.
+
+  # -- Stop-gap: the image's padding segment ----------------------------------
+  #
+  # A release image ends in a segment loaded at address 0: esptool's padding,
+  # which ESP-IDF's bootloader never loads (`esp_image_format.c`: a load
+  # address below 0x10000000 is "reserved for non-loaded addresses", 0 the
+  # padding block). rsemu's boot stand-in copies it all the same and fails
+  # on the unmapped address, so a scratch RAM sits at 0 to take it
+  # (rsemu-dev-esp32 issue, docs/wallets/jade.md). Nothing else is there on
+  # the chip: firmware that reads address 0 reads this instead of faulting.
+  object padding "ram" { size = 64K }
+  map mem 0x0 size 64K = padding

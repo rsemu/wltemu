@@ -137,6 +137,13 @@ fn firmware_source(out: &mut String, f: &FirmwareSource) {
             string(out, repo);
             out.push('}');
         }
+        FirmwareSource::JadeFw { board } => {
+            out.push_str("{\"source\":\"jade-fw\",\"label\":");
+            string(out, crate::firmware::sources::jade_label(board));
+            out.push_str(",\"board\":");
+            string(out, board);
+            out.push('}');
+        }
     }
 }
 
@@ -346,6 +353,27 @@ pub fn image_report(bytes: &[u8]) -> String {
                 string(&mut out, v);
             }
             out.push('}');
+        }
+        #[cfg(feature = "jade")]
+        Ok(Image::Jade(j)) => {
+            out.push_str("{\"format\":\"jade\",\"version\":");
+            string(&mut out, &j.version);
+            out.push_str(",\"chip\":");
+            string(
+                &mut out,
+                match j.chip {
+                    crate::firmware::jade::Chip::Esp32 => "esp32",
+                    crate::firmware::jade::Chip::Esp32S3 => "esp32s3",
+                },
+            );
+            out.push_str(",\"board\":");
+            string(&mut out, j.board.unwrap_or(""));
+            let _ = write!(
+                out,
+                ",\"compressed\":{},\"codeLen\":{}}}",
+                j.compressed,
+                j.app.len()
+            );
         }
     }
     out

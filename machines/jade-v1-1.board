@@ -1,0 +1,32 @@
+  # Blockstream Jade v1.1: the board around the ESP32.
+  #
+  # Spliced into rsemu's `esp32` machine by src/board (board::compose) for
+  # the model `jade-v1-1` (src/wallet/jade.rs). rsemu describes that machine
+  # wired as this board already, so nothing is added here: the 135 x 240
+  # ST7789 on SPI2 (D/C on GPIO 13), the AXP192 at 0x34 on I2C0 with the
+  # board on USB power, the camera on I2C1 and I2S0's DVP input (VSYNC on
+  # GPIO 22), and the jog switch and front button as a one-row keypad
+  # (back GPIO 37, forward 39, push 38, front 33).
+  #
+  # Sources: Jade's build configuration for the board (MIT,
+  # `main/Kconfig.projbuild`: CONFIG_BOARD_TYPE_JADE_V1_1's input and
+  # display pins, which match rsemu's wiring), and the published v1.0
+  # schematic (`hardware/jade_v1`) for the parts the two boards share.
+  #
+  # Not here:
+  #   * The CP2104 USB-UART bridge: UART0's character port is the host's
+  #     end of the link (src/wallet/jade.rs).
+  #   * The battery: the AXP192 reports the board on USB power, so Jade
+  #     never sleeps for an idle battery.
+
+  # -- Stop-gap: the image's padding segment ----------------------------------
+  #
+  # A release image ends in a segment loaded at address 0: esptool's padding,
+  # which ESP-IDF's bootloader never loads (`esp_image_format.c`: a load
+  # address below 0x10000000 is "reserved for non-loaded addresses", 0 the
+  # padding block). rsemu's boot stand-in copies it all the same and fails
+  # on the unmapped address, so a scratch RAM sits at 0 to take it
+  # (rsemu-dev-esp32 issue, docs/wallets/jade.md). Nothing else is there on
+  # the chip: firmware that reads address 0 reads this instead of faulting.
+  object padding "ram" { size = 64K }
+  map mem 0x0 size 64K = padding
