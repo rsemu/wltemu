@@ -547,11 +547,25 @@ ERROR: 3 (BLANK PIN!)`), and "Welcome to Passport" is up in colour about
 navigation keys, `select`, `back`) do what their labels say.
 
 **Speed: about x0.09 of real time** (2026-12-15, interpreter, the same
-shared host): the panel's 153 600-byte frames cross SPI1 on its wired link,
-one scheduler event a bit unless rsemu's frame-level delivery applies, where
-the Founder's memory LCD sits on SPI1's transactional bus. 9.4 s of virtual
-time from power-on took 101 s; the import of "abandon x11 about" from the
-seed menu (97 s virtual) 1136 s.
+shared host): 9.4 s of virtual time from power-on took 101 s; the import
+of "abandon x11 about" from the seed menu (97 s virtual) 1136 s. Where the
+time goes, profiled with `valgrind --tool=callgrind` (host instructions,
+which do not depend on the host's load; 600 ms of virtual time from a save
+state at the welcome screen, one key press, so one page slide-in down
+SPI1): 196.9 G host instructions on the board as it is, 112.8 G with
+SPI1 put on its transactional bus instead (an experiment outside the tree,
+the same end state). So **43 % is the LCD's wired SPI link**: rsemu's
+`sitronix.st77xx` is not a frame-level part, so `stm32.spi-h7` gives every
+`SCK` edge of a 153 600-byte frame its own scheduler round (2.2 M rounds
+against 158 k, about 41 k host instructions each). The link stays wired,
+because the panel's select is a GPIO (PA15) that a transactional bus would
+not see; filed as
+[rsemu#295](https://github.com/rsemu/rsemu/issues/295) with the numbers.
+Of the rest, 47 G is the core's per-step prologue (exception arbitration on
+every instruction: its fast path is never kept on this board), noted in the
+same issue. Wall clock on this shared host was too noisy to show it: a
+12.8 s scenario took 159 s and 160 s on the two links run one after the
+other, and 6 s from power-on anywhere from 34 s to 88 s.
 
 ### Scenarios (Batch 2)
 
@@ -566,6 +580,9 @@ scenarios:
 | `restore.wlt` | the About fingerprint 73C5DA0A; the first receive address as text and from its QR code | **PASSED** (104.6 s virtual, 6 min from `passport-batch2-abandon`) |
 | `sign-psbt.wlt` | the review's destination and amounts; the signed PSBT from the card finalized and verified, the outputs paid | **PASSED** (104.3 s virtual, 5.5 min from `passport-batch2-abandon`; txid 68dffdb4...) |
 | `onboarding.wlt` | the Backup Code read and typed back, the backup on the card, the 12 words valid BIP-39 and their fingerprint (C93CE884 on this unit) and first address the device's, text and QR | **PASSED** (81.6 s virtual, 14 min from `passport-batch2-seed-menu`) |
+| `passphrase.wlt` | More -> Enter Passphrase, `TREZOR` multi-tap; the fingerprint the device shows (B4E3F5ED) is the words' with that passphrase; the passphrase wallet's first address, text and QR | **PASSED** (108.0 s virtual, 6.3 min from `passport-batch2-abandon`) |
+| `sign-qr.wlt` | Sign with QR Code: `unsigned.psbt` as 13 animated `crypto-psbt` UR parts in front of the camera; the review read as `sign-psbt.wlt` reads it; the signed PSBT read off the screen as the device animates it, finalized and verified | **PASSED** (107.8 s virtual, 8.1 min from `passport-batch2-abandon`; txid 68dffdb4...) |
+| `sign-qr-single.wlt` | the same with the whole PSBT as one dense UR held close (`camera qr-close`) | **PASSED** (102.8 s virtual, 6.1 min from `passport-batch2-abandon`) |
 
 Reading the screen: `passport-batch2.glyphs` is learned from this board's
 frames (out of the repository, as every font). Text is grey on white in the
@@ -576,10 +593,17 @@ the word entry's first match, `50 106 170 22` for the card's file), where
 the reader takes cyan for the background. Addresses come in groups of four
 drawn alternately black and grey; the black face is bolder and kerned, so
 its letters touch and the font says `overlap 1`. The scenario regions skip
-the About page's scroll bar (`12 70 202 220`).
+the About page's scroll bar (`12 70 202 220`). The passphrase entry's title
+is on the grey strip too (`40 60 160 25`), and the fingerprint it shows is
+read in `10 230 220 24`.
 
-Not ported: `passphrase.wlt`, `sign-qr.wlt`, `sign-qr-single.wlt` (the
-camera path is the Founder's OVM7690 and should carry over).
+The camera path is the Founder's: the OVM7690 on the same DCMI pins, rsemu's
+sensor on its own clock (the board's `XVCLK` from PB1 is not modelled), and
+both QR scenarios pass as they do there.
+
+`setup.inc` stops with a `fail` that names the Security Check when a
+release asks for it after the Terms of Use (*Across releases (Batch 2)*),
+instead of timing out on the PIN page.
 
 ### Across releases (Batch 2)
 
@@ -712,16 +736,10 @@ deferred.
   (`MADCTL`, `INVON` and the rest are assumed).
 - Where each key sits on the keypad (the labels are the firmware's key
   table's; positions not taken from the board).
-- What the fuel gauge reports on a unit and what the firmware does with it
-  (rsemu#277), and whether any release uses the EEPROM (rsemu#278).
-- Why v2.0.x stalls after its banner (*Across releases (Batch 2)*): a part
-  it waits for that this board does not answer (the fuel gauge at 0x55,
-  rsemu#277), something a bootloader of that time left that the stand-in
-  does not, or the board revision: v2.0.1's pin names (from the image's
-  code) still include the Founder's `BDREV_ADC` and `NOISE_AMP1_EN`/`AMP2_EN`,
-  where v2.4.0 probes the keypad controller's address instead ("rev A"/"rev
-  B"); PC3 is not connected on this board (A5), so an ADC ladder there
-  reads whatever the model's default is.
+- What the fuel gauge reports on a unit (the stop-gap's battery is
+  invented), whether Foundation's production seals it (the firmware seals
+  it itself when it finds it unsealed), and whether any release uses the
+  EEPROM (rsemu#278).
 - The side power button on PB0 and `PWR_SHDN` on PD14, not modelled. The
   image's board pin table (from the image's code, `0x081C3108`) also lists
   PB2 and PC3, the Founder's `PWR_SHDN` and `BDREV_ADC` pins, which this
