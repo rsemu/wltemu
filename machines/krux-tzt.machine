@@ -1,0 +1,54 @@
+# krux-tzt — the TZT CanMV K210 board as Krux builds it: a Kendryte K210 in
+# a milled aluminium case with a 2" 240 x 320 ST7789 IPS panel under an
+# FT6x36-class touch panel, a GC2145 camera and five buttons (four reach the
+# K210 as Krux configures it).
+#
+# rsemu's machines/k210-soc.machine with the board around it; rsemu has no
+# TZT machine of its own.
+#
+# Sources (licence-safe): Krux's `maixpy_tzt` board config
+# (selfcustody/MaixPy, `projects/maixpy_tzt/builtin_py/board.py`, MIT),
+# Krux's `display.py`, `touch.py`, `touchscreens/ft6x36.py`, `input.py`,
+# `camera.py` and `docs/parts.en.md` (MIT). No TZT schematic was to hand: a
+# fact marked `[?]` is the firmware's word.
+#
+#   LCD     RST IO39, D/CX IO37, CS IO38, WR IO36; the 8080 bus on SPI0
+#   touch   FT6x36 at 0x38 on I2C0 (`I2C_SCL: 24`, `I2C_SDA: 25`), INT IO22
+#   keys    `BUTTON_A: 16` (enter), `BUTTON_B: 12` (next), `BUTTON_C: 11`
+#           (previous), `BUTTON_X: 13` (configured; Krux reads no X)
+#   camera  GC2145 or GC0328 (Krux's parts table); GC2145 here [?]; SCCB
+#           on IO40/IO41 from I2C2 (`sensor` block)
+#
+# Not modelled: the TF card (SPI on IO32-IO35, its CS on a GPIO, IO29), the
+# fifth button [?].
+
+include "k210-soc.machine"
+
+machine "krux-tzt" extends "k210-soc" {
+  # IPS: Krux sends INVON. `spi4` stands for the 8080 bus on SPI0, as on
+  # krux-dock.machine.
+  object lcd "sitronix.st77xx" {
+    variant = "st7789", interface = "spi4", glass = "normally-black"
+    width = 240, height = 320
+    bus = "spi0", cs = 3
+  }
+  wire fpioa.io37 -> lcd.dc
+  wire fpioa.io39 -> lcd.res
+
+  object clk_touch "clock" { clock = xtal / 26 }
+  object touch "focaltech.ft6x06" {
+    bus = "i2c0", clock = clk_touch, width = 240, height = 320
+  }
+  wire touch.int -> fpioa.io22 { pull = "up" }
+
+  object camera "camera.sensor" { model = "gc2145", bus = "i2c2" }
+  wire dvp.reset -> camera.resetb
+  wire dvp.pwdn -> camera.pwdn
+
+  object buttons "keypad.matrix" { rows = 1, cols = 4, layout = "A,B,C,X" }
+  wire gnd -> buttons.row0
+  wire buttons.col0 -> fpioa.io16 { pull = "up" }   # A: enter
+  wire buttons.col1 -> fpioa.io12 { pull = "up" }   # B: next
+  wire buttons.col2 -> fpioa.io11 { pull = "up" }   # C: previous
+  wire buttons.col3 -> fpioa.io13 { pull = "up" }   # X
+}

@@ -285,6 +285,24 @@ const SSD1306: Display = Display {
     format: PixelFormat::Mono,
 };
 
+/// The K210 every Krux board is built on.
+const K210: Chip = Chip {
+    part: "Kendryte K210",
+    role: "dual RV64GC @ 400 MHz, 8 MiB SRAM, KPU",
+    trng: false,
+};
+const K210_NOR: Chip = Chip {
+    part: "16 MiB SPI NOR",
+    role: "Kboot, MaixPy, the filesystem, on SPI3",
+    trng: false,
+};
+/// Krux's releases: one zip carries every board's kboot package.
+const KRUX_RELEASES: &[FirmwareSource] = &[FirmwareSource::GithubReleases {
+    label: "Krux",
+    repo: "selfcustody/krux",
+    prefix: "krux-v*.zip",
+}];
+
 /// The catalog, in the order the UI lists it.
 pub static MODELS: &[Model] = &[
     // ---- Coinkite Coldcard ------------------------------------------------
@@ -1153,6 +1171,9 @@ pub static MODELS: &[Model] = &[
     // MIT/Apache-2.0 firmware (MaixPy with Krux frozen in) for Kendryte K210
     // boards made by others. One release zip carries every board's kboot
     // package. docs/wallets/krux.md.
+    // The boards after the Amigo: their `year` is the year Krux first
+    // supported them (its CHANGELOG and parts page) where the maker's
+    // launch year was not to hand [?]; the Dock and the Cube are Sipeed's.
     Model {
         id: "krux-m5stickv",
         vendor: Vendor::Krux,
@@ -1246,6 +1267,230 @@ pub static MODELS: &[Model] = &[
         }],
         // The real boot chain to Krux's UI, driven by touch; the scenarios in
         // scenarios/krux-amigo/ run. docs/wallets/krux.md.
+        status: Status::Runs,
+    },
+    Model {
+        id: "krux-dock",
+        vendor: Vendor::Krux,
+        name: "Krux on Maix Dock",
+        internal: "dock",
+        year: 2019,
+        mcu: K210,
+        secure: &[],
+        other: &[
+            Chip {
+                part: "GC0328",
+                role: "camera on the DVP; Krux draws new-mnemonic entropy from its frames",
+                trng: true,
+            },
+            K210_NOR,
+        ],
+        // 2.4" TN, 240 x 320, on SPI0's 8-bit MCU bus (machines/krux-dock.machine).
+        display: Display {
+            controller: "ST7789",
+            width: 240,
+            height: 320,
+            format: PixelFormat::Rgb565,
+        },
+        // The click-encoder Krux's DIY build adds: its push switch (`a`,
+        // IO9) and a detent either way (`cw` = Krux's next, `ccw` =
+        // previous; quadrature on IO10/IO11, the glue's stop-gap).
+        input: &[Input::Buttons(&["a", "cw", "ccw"])],
+        firmware: KRUX_RELEASES,
+        // The real boot chain to Krux's UI; the scenarios in
+        // scenarios/krux-dock/ run (docs/wallets/krux.md, "The other boards").
+        status: Status::Runs,
+    },
+    Model {
+        id: "krux-cube",
+        vendor: Vendor::Krux,
+        name: "Krux on Maix Cube",
+        internal: "cube",
+        year: 2020,
+        mcu: K210,
+        secure: &[],
+        other: &[
+            Chip {
+                part: "AXP173",
+                role: "power management on I2C0",
+                trng: false,
+            },
+            Chip {
+                part: "OV7740",
+                role: "camera on the DVP; Krux draws new-mnemonic entropy from its frames",
+                trng: true,
+            },
+            K210_NOR,
+        ],
+        // 1.3" IPS, 240 x 240 (machines/krux-cube.machine).
+        display: Display {
+            controller: "ST7789",
+            width: 240,
+            height: 240,
+            format: PixelFormat::Rgb565,
+        },
+        // The three-way button: A (enter, IO10), B (next, IO16), C
+        // (previous, IO11).
+        input: &[Input::Buttons(&["a", "b", "c"])],
+        firmware: KRUX_RELEASES,
+        // The real boot chain to Krux's UI; the scenarios in
+        // scenarios/krux-cube/ run (docs/wallets/krux.md, "The other boards").
+        status: Status::Runs,
+    },
+    Model {
+        id: "krux-yahboom",
+        vendor: Vendor::Krux,
+        name: "Krux on Yahboom K210 module",
+        internal: "yahboom",
+        year: 2024,
+        mcu: K210,
+        secure: &[],
+        other: &[
+            Chip {
+                part: "GC2145",
+                role: "camera on the DVP; Krux draws new-mnemonic entropy from its frames",
+                trng: true,
+            },
+            K210_NOR,
+        ],
+        // 2" IPS, 240 x 320 (machines/krux-yahboom.machine).
+        display: Display {
+            controller: "ST7789",
+            width: 240,
+            height: 320,
+            format: PixelFormat::Rgb565,
+        },
+        // B (next, IO16), C (previous, IO17); the FT6x36 at 0x38 on I2C0.
+        input: &[Input::Buttons(&["b", "c"]), Input::Touch("FT6x36")],
+        firmware: KRUX_RELEASES,
+        // The real boot chain to Krux's UI; the scenarios in
+        // scenarios/krux-touch/ run (docs/wallets/krux.md, "The other boards").
+        status: Status::Runs,
+    },
+    Model {
+        id: "krux-wonder-mv",
+        vendor: Vendor::Krux,
+        name: "Krux on WonderMV",
+        internal: "wonder_mv",
+        year: 2024,
+        mcu: K210,
+        secure: &[],
+        other: &[
+            Chip {
+                part: "GC2145",
+                role: "camera on the DVP; Krux draws new-mnemonic entropy from its frames",
+                trng: true,
+            },
+            K210_NOR,
+        ],
+        // 2" IPS, 240 x 320 (machines/krux-wonder-mv.machine).
+        display: Display {
+            controller: "ST7789",
+            width: 240,
+            height: 320,
+            format: PixelFormat::Rgb565,
+        },
+        // A (enter, IO26), B (next, IO47); the FT6x36 at 0x38 on I2C0.
+        input: &[Input::Buttons(&["a", "b"]), Input::Touch("FT6x36")],
+        firmware: KRUX_RELEASES,
+        // The real boot chain to Krux's UI; the scenarios in
+        // scenarios/krux-touch/ run (docs/wallets/krux.md, "The other boards").
+        status: Status::Runs,
+    },
+    Model {
+        id: "krux-wonder-k",
+        vendor: Vendor::Krux,
+        name: "Krux on WonderK PRO",
+        internal: "wonder_k",
+        year: 2026,
+        mcu: K210,
+        secure: &[],
+        other: &[
+            Chip {
+                part: "GC2145",
+                role: "camera on the DVP; Krux draws new-mnemonic entropy from its frames",
+                trng: true,
+            },
+            K210_NOR,
+        ],
+        // 2.8", 240 x 320 (the WonderK PRO, Krux's CHANGELOG 26.03.0;
+        // machines/krux-wonder-k.machine).
+        display: Display {
+            controller: "ST7789",
+            width: 240,
+            height: 320,
+            format: PixelFormat::Rgb565,
+        },
+        // A (enter, IO25), B (next, IO31); the GT911 at 0x5D on I2C0.
+        input: &[Input::Buttons(&["a", "b"]), Input::Touch("GT911")],
+        firmware: KRUX_RELEASES,
+        // The real boot chain to Krux's UI; the scenarios in
+        // scenarios/krux-touch/ run (docs/wallets/krux.md, "The other boards").
+        status: Status::Runs,
+    },
+    Model {
+        id: "krux-tzt",
+        vendor: Vendor::Krux,
+        name: "Krux on TZT K210",
+        internal: "tzt",
+        year: 2025,
+        mcu: K210,
+        secure: &[],
+        other: &[
+            Chip {
+                part: "GC2145",
+                role: "camera on the DVP; Krux draws new-mnemonic entropy from its frames",
+                trng: true,
+            },
+            K210_NOR,
+        ],
+        // 2" IPS, 240 x 320 (machines/krux-tzt.machine).
+        display: Display {
+            controller: "ST7789",
+            width: 240,
+            height: 320,
+            format: PixelFormat::Rgb565,
+        },
+        // A (enter, IO16), B (next, IO12), C (previous, IO11), X (IO13,
+        // which Krux does not read); the FT6x36 at 0x38 on I2C0.
+        input: &[
+            Input::Buttons(&["a", "b", "c", "x"]),
+            Input::Touch("FT6x36"),
+        ],
+        firmware: KRUX_RELEASES,
+        // The real boot chain to Krux's UI; the scenarios in
+        // scenarios/krux-touch/ run (docs/wallets/krux.md, "The other boards").
+        status: Status::Runs,
+    },
+    Model {
+        id: "krux-embed-fire",
+        vendor: Vendor::Krux,
+        name: "Krux on Embed Fire K210",
+        internal: "embed_fire",
+        year: 2026,
+        mcu: K210,
+        secure: &[],
+        other: &[
+            Chip {
+                part: "OV2640",
+                role: "camera on the DVP; Krux draws new-mnemonic entropy from its frames",
+                trng: true,
+            },
+            K210_NOR,
+        ],
+        // 2.4", 240 x 320 (machines/krux-embed-fire.machine).
+        display: Display {
+            controller: "ST7789V",
+            width: 240,
+            height: 320,
+            format: PixelFormat::Rgb565,
+        },
+        // B (next, IO16); the CST816S at 0x15 on I2C0 (rsemu's FT6x06 as
+        // its stand-in).
+        input: &[Input::Buttons(&["b"]), Input::Touch("CST816S")],
+        firmware: KRUX_RELEASES,
+        // The real boot chain to Krux's UI; the scenarios in
+        // scenarios/krux-touch/ run (docs/wallets/krux.md, "The other boards").
         status: Status::Runs,
     },
     // ---- SeedSigner -----------------------------------------------------------

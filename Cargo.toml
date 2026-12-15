@@ -252,11 +252,14 @@ passport = [
     "rsemu-dev-usb/dev-usb-dwc2",
 ]
 
-# Krux on Kendryte K210 boards (M5StickV, Maix Amigo): the dual RV64 K210
-# with its boot ROM, the ST7789 panel, the AXP192 power manager, the camera
-# on the DVP, the buttons: rsemu's board machines (`m5stickv`, `maix-amigo`
-# with its ILI9486 and FT6x36 touch panel). A Krux
-# release is a zip of per-board kfpkg zips, so this pulls in compcol's
+# Krux on Kendryte K210 boards: the dual RV64 K210 with its boot ROM, the
+# ST7789 panel, the AXP192 power manager, the camera on the DVP, the
+# buttons. rsemu's board machines (`m5stickv`, `maix-amigo` with its ILI9486
+# and FT6x36 touch panel), and wltemu's for the boards rsemu has none of
+# (`machines/krux-*.machine` on rsemu's `k210-soc`: Maix Dock and Cube,
+# Yahboom, WonderMV, WonderK PRO, TZT, Embed Fire), which name the FT6x06
+# and GT911 touch controllers and the GC0328, GC2145 and OV2640 sensors. A
+# Krux release is a zip of per-board kfpkg zips, so this pulls in compcol's
 # inflate (first-party, already in the tree through rsurl and fstool) and
 # purecrypto's SHA-256 (kflash's image digest).
 # docs/wallets/krux.md.
@@ -266,6 +269,8 @@ krux = [
     "rsemu-dev-k210/machine-maix-amigo",
     "rsemu-dev-periph/dev-axp192",
     "rsemu-dev-periph/dev-camera",
+    "rsemu-dev-periph/dev-ft6x06",
+    "rsemu-dev-periph/dev-gt911",
     "rsemu-dev-storage/dev-sd-card",
     "rsemu-dev-periph/dev-keypad-matrix",
     "dep:compcol",

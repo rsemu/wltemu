@@ -117,6 +117,65 @@ fn the_rom_starts_the_kfpkg_bootloader() {
     w.run_for(1_000_000).expect("runs with keys down");
 }
 
+/// The boards wltemu's own machines describe (`machines/krux-*.machine`):
+/// each builds from its directory of a release, boots the package's
+/// bootloader, has the screen its catalog model says, and takes every
+/// input the catalog lists (an encoder's detents across a save state).
+#[test]
+fn the_other_boards_build_and_take_input() {
+    let app = 0x0000_006fu32.to_le_bytes();
+    let list = br#"{"version":"0.1.1","files":[
+        {"address":0,"bin":"bootloader_lo.bin","sha256Prefix":true}]}"#;
+    let pkg = zip(&[("flash-list.json", list), ("bootloader_lo.bin", &app)]);
+    for (id, dir) in [
+        ("krux-dock", "dock"),
+        ("krux-cube", "cube"),
+        ("krux-yahboom", "yahboom"),
+        ("krux-wonder-mv", "wonder_mv"),
+        ("krux-wonder-k", "wonder_k"),
+        ("krux-tzt", "tzt"),
+        ("krux-embed-fire", "embed_fire"),
+    ] {
+        let rel = zip(&[(&format!("krux-v0.0.1/maixpy_{dir}/kboot.kfpkg"), &pkg)]);
+        let mut w = open_board(id, &rel).unwrap_or_else(|e| panic!("{id}: {e:?}"));
+        w.run_for(5_000_000).expect("runs");
+        let d = w.diag();
+        assert!(d.contains("hart0 pc=0x80000000 "), "{id}: {d}");
+        let model = wltemu::catalog::model(id).unwrap();
+        let f = w.frame();
+        assert_eq!(
+            (f.width, f.height),
+            (model.display.width, model.display.height),
+            "{id}"
+        );
+        for input in model.input {
+            match input {
+                wltemu::catalog::Input::Buttons(labels) => {
+                    for index in 0..labels.len() as u8 {
+                        w.input(InputEvent::Button { index, down: true });
+                        w.input(InputEvent::Button { index, down: false });
+                    }
+                }
+                wltemu::catalog::Input::Touch(_) => w.input(InputEvent::Touch {
+                    x: 120,
+                    y: 160,
+                    down: true,
+                }),
+                _ => unreachable!("{id}"),
+            }
+        }
+        w.camera(CameraImage::grey(2, 2, vec![0, 255, 255, 0]))
+            .expect("the board has a camera");
+        // A detent still turning (the Dock) is part of the save state.
+        let saved = w.save_board().expect("saves");
+        w.load_board(&saved).expect("loads");
+        w.run_for(200_000_000).expect("runs with input");
+    }
+    // A release without the board is the wrong model.
+    let rel = zip(&[("krux-v0.0.1/maixpy_m5stickv/kboot.kfpkg", &pkg)]);
+    assert!(open_board("krux-tzt", &rel).is_err());
+}
+
 #[test]
 fn the_scenarios_parse() {
     let inc = |name: &str| -> Result<String, String> {
@@ -166,6 +225,26 @@ fn the_scenarios_parse() {
     ] {
         wltemu::drive::script::parse_with(text, &mut |name| amigo(name)).expect("parses");
     }
+
+    // The other boards': the touch boards share one directory; the Dock and
+    // the Cube have their own.
+    for dir in ["krux-touch", "krux-dock", "krux-cube"] {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("scenarios")
+            .join(dir);
+        let inc = |name: &str| std::fs::read_to_string(root.join(name)).map_err(|e| e.to_string());
+        let mut n = 0;
+        for e in std::fs::read_dir(&root).expect("the directory") {
+            let path = e.expect("an entry").path();
+            if path.extension().is_some_and(|x| x == "wlt") {
+                let text = std::fs::read_to_string(&path).expect("reads");
+                wltemu::drive::script::parse_with(&text, &mut |name| inc(name))
+                    .unwrap_or_else(|e| panic!("{}: {e:?}", path.display()));
+                n += 1;
+            }
+        }
+        assert!(n >= 2, "{dir}");
+    }
 }
 
 /// A published release, when `WLTEMU_KRUX_ZIP` names one.
@@ -179,12 +258,12 @@ fn a_release_boots() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(30_000);
-    // `WLTEMU_KRUX_MODEL=krux-amigo`: another board of the release.
+    // `WLTEMU_KRUX_MODEL=krux-amigo` (`krux-dock`, ...): another board of
+    // the release.
     let model = std::env::var("WLTEMU_KRUX_MODEL").unwrap_or_else(|_| "krux-m5stickv".into());
-    let labels: &[&str] = if model == "krux-amigo" {
-        &["a", "b", "c"]
-    } else {
-        &["a", "b", "power"]
+    let labels: &[&str] = match wltemu::catalog::model(&model).map(|m| m.input) {
+        Some([wltemu::catalog::Input::Buttons(l), ..]) => l,
+        _ => &["a", "b", "power"],
     };
     let mut w = open_board(&model, &bytes).expect("board builds");
     // `WLTEMU_KRUX_STATE=<file.wltstate>`: continue from a save state of

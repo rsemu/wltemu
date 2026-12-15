@@ -1,10 +1,13 @@
 //! Krux on Kendryte K210 boards (docs/wallets/krux.md).
 //!
 //! Krux (`selfcustody/krux`, MIT/Apache-2.0) is MicroPython on the K210: a
-//! MaixPy build with the wallet frozen in. A board here is rsemu's machine
-//! for it (`m5stickv`: the K210's `k210-soc` base, both RV64 harts, the boot
-//! ROM, SPI3's 16 MiB NOR, plus the board's panel, PMU, camera and buttons
-//! from its schematic). wltemu adds nothing to the wiring.
+//! MaixPy build with the wallet frozen in. A board here is a K210 machine:
+//! rsemu's own where it has one (`m5stickv`, `maix-amigo`), else a wltemu
+//! `.machine` in `machines/` that extends rsemu's `k210-soc` base (both RV64
+//! harts, the boot ROM, SPI3's 16 MiB NOR) with the board's panel, PMU,
+//! camera, touch panel and buttons, from the board's configuration in the
+//! release ([`BoardSpec`]). One glue for every board: what differs is the
+//! table below.
 //!
 //! **The real boot chain.** The release's `kboot.kfpkg` for the board is
 //! programmed into the NOR as `ktool` would program it
@@ -13,11 +16,14 @@
 //! Kboot from the NOR, and Kboot reads its configuration and starts MaixPy,
 //! as on the device.
 //!
-//! Boards: the M5StickV (`krux-m5stickv`) and the Sipeed Maix Amigo
-//! (`krux-amigo`: rsemu's `maix-amigo`, the ILI9486 on SPI0's 8-bit MCU
-//! bus, the FT6x36 touch panel, three buttons).
+//! Boards: the M5StickV (`krux-m5stickv`), the Sipeed Maix Amigo
+//! (`krux-amigo`), Maix Dock (`krux-dock`, a rotary encoder), Maix Cube
+//! (`krux-cube`), the Yahboom K210 module (`krux-yahboom`), Hiwonder's
+//! WonderMV (`krux-wonder-mv`) and Wonder K (`krux-wonder-k`), the TZT
+//! CanMV board (`krux-tzt`) and Embed Fire's (`krux-embed-fire`).
 
 use alloc::boxed::Box;
+use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -53,15 +59,69 @@ const CONSOLE_KEEP: usize = 4096;
 
 /// One K210 board.
 struct BoardSpec {
-    /// The release zip's directory suffix (`maixpy_<dir>`).
+    /// The release zip's directory suffix (`maixpy_<dir>`), and the catalog
+    /// model's `internal` name.
     dir: &'static str,
-    /// rsemu's machine for the board: it carries the whole board (panel,
-    /// PMU, camera, buttons), from the board's schematic.
+    /// The machine the board is: rsemu's (`source` `None`), or the one a
+    /// wltemu `.machine` file declares.
     machine: &'static str,
+    /// A wltemu `.machine` (`machines/krux-*.machine`) for a board rsemu has
+    /// no machine for: it `include`s rsemu's `k210-soc` and extends it.
+    source: Option<&'static str>,
     /// The catalog's button labels and the names rsemu's keypad gives them.
     keys: &'static [(&'static str, &'static str)],
-    /// The FT6x06-class touch panel's host port, on a board that has one.
-    touch: Option<&'static str>,
+    /// The touch panel's controller, on a board that has one.
+    touch: Option<TouchKind>,
+    /// A rotary encoder's two detent directions, on a board that has one.
+    encoder: Option<&'static Encoder>,
+    /// The board's AXP192/AXP173 power key is a host input (`power`).
+    pek: bool,
+}
+
+/// Which touch controller class a board's machine has, and so which host
+/// port type it is driven through.
+#[derive(Debug, Clone, Copy)]
+enum TouchKind {
+    /// `focaltech.ft6x06` (the FT6x36 boards, and Embed Fire's CST816S
+    /// stand-in, which is register-compatible for what Krux reads).
+    Ft6x06,
+    /// `goodix.gt911`.
+    Gt911,
+}
+
+/// A quadrature rotary encoder whose two contacts are keys of the board's
+/// `keypad.matrix` (rsemu has no encoder part: a declared stop-gap).
+///
+/// A detent is one whole quadrature cycle: the four contact changes, each
+/// [`Encoder::STEP_NS`] after the last, which Krux's `rotary.py` counts as
+/// one step (it counts the first change of a cycle and ignores the rest
+/// inside its 80 ms debounce).
+#[derive(Debug)]
+struct Encoder {
+    /// The label that turns it one detent towards Krux's "next" (its
+    /// `_right`, `encoder.value += 1`).
+    next: &'static str,
+    /// The label that turns it one detent towards "previous".
+    prev: &'static str,
+    /// The keypad names of the contacts on `ENCODER[0]` and `ENCODER[1]`.
+    pins: [&'static str; 2],
+}
+
+impl Encoder {
+    /// Between two contact changes of a detent: 20 ms, a detent in 60 ms,
+    /// an unhurried turn of a KY-040 by hand [?]. Krux's handler reads both
+    /// contacts when MicroPython gets round to it (its input loop sleeps
+    /// 10 ms between polls), so changes much closer than that are read
+    /// together and the detent can be lost; the whole detent still falls
+    /// inside the 80 ms debounce, so it counts once.
+    const STEP_NS: u64 = 20_000_000;
+
+    /// The four changes of one detent, as (contact index, closed). Krux
+    /// reads `(ENCODER[0], ENCODER[1])`, high when open; "next" walks
+    /// (1,1) -> (1,0) -> (0,0) -> (0,1) -> (1,1), its `_right` table, and
+    /// "previous" the other way round.
+    const NEXT: [(usize, bool); 4] = [(1, true), (0, true), (1, false), (0, false)];
+    const PREV: [(usize, bool); 4] = [(0, true), (1, true), (0, false), (1, false)];
 }
 
 /// rsemu's `m5stickv`: M5Stack's schematic (`k210_CAMv2.pdf`) for every pad,
@@ -70,8 +130,11 @@ struct BoardSpec {
 const M5STICKV: BoardSpec = BoardSpec {
     dir: "m5stickv",
     machine: "m5stickv",
+    source: None,
     keys: &[("a", "A"), ("b", "B")],
     touch: None,
+    encoder: None,
+    pek: true,
 };
 
 /// rsemu's `maix-amigo`: the ILI9486 (320 x 480, portrait as Krux draws it)
@@ -82,15 +145,134 @@ const M5STICKV: BoardSpec = BoardSpec {
 const AMIGO: BoardSpec = BoardSpec {
     dir: "amigo",
     machine: "maix-amigo",
+    source: None,
     keys: &[("a", "A"), ("b", "B"), ("c", "C")],
-    touch: Some(rsemu_dev_periph::ft6x06::DEFAULT_TOUCH_PORT),
+    touch: Some(TouchKind::Ft6x06),
+    encoder: None,
+    pek: true,
 };
 
+/// `machines/krux-dock.machine`: the ST7789 on SPI0, the GC0328, the
+/// encoder's push switch (IO9) and its contacts (IO10, IO11).
+const DOCK: BoardSpec = BoardSpec {
+    dir: "dock",
+    machine: "krux-dock",
+    source: Some(include_str!("../../machines/krux-dock.machine")),
+    keys: &[("a", "A")],
+    touch: None,
+    encoder: Some(&Encoder {
+        next: "cw",
+        prev: "ccw",
+        pins: ["ENC1", "ENC2"],
+    }),
+    pek: false,
+};
+
+/// `machines/krux-cube.machine`: the 240 x 240 ST7789, the AXP173, the
+/// OV7740, the three-way button (A IO10, B IO16, C IO11).
+const CUBE: BoardSpec = BoardSpec {
+    dir: "cube",
+    machine: "krux-cube",
+    source: Some(include_str!("../../machines/krux-cube.machine")),
+    keys: &[("a", "A"), ("b", "B"), ("c", "C")],
+    touch: None,
+    encoder: None,
+    pek: false,
+};
+
+/// `machines/krux-yahboom.machine`: the ST7789, the FT6x36, the GC2145,
+/// buttons B (IO16) and C (IO17).
+const YAHBOOM: BoardSpec = BoardSpec {
+    dir: "yahboom",
+    machine: "krux-yahboom",
+    source: Some(include_str!("../../machines/krux-yahboom.machine")),
+    keys: &[("b", "B"), ("c", "C")],
+    touch: Some(TouchKind::Ft6x06),
+    encoder: None,
+    pek: false,
+};
+
+/// `machines/krux-wonder-mv.machine`: the ST7789, the FT6x36, the GC2145,
+/// buttons A (IO26) and B (IO47).
+const WONDER_MV: BoardSpec = BoardSpec {
+    dir: "wonder_mv",
+    machine: "krux-wonder-mv",
+    source: Some(include_str!("../../machines/krux-wonder-mv.machine")),
+    keys: &[("a", "A"), ("b", "B")],
+    touch: Some(TouchKind::Ft6x06),
+    encoder: None,
+    pek: false,
+};
+
+/// `machines/krux-wonder-k.machine`: the ST7789, the GT911, the GC2145,
+/// buttons A (IO25) and B (IO31).
+const WONDER_K: BoardSpec = BoardSpec {
+    dir: "wonder_k",
+    machine: "krux-wonder-k",
+    source: Some(include_str!("../../machines/krux-wonder-k.machine")),
+    keys: &[("a", "A"), ("b", "B")],
+    touch: Some(TouchKind::Gt911),
+    encoder: None,
+    pek: false,
+};
+
+/// `machines/krux-tzt.machine`: the ST7789, the FT6x36, the GC2145,
+/// buttons A (IO16), B (IO12), C (IO11) and X (IO13).
+const TZT: BoardSpec = BoardSpec {
+    dir: "tzt",
+    machine: "krux-tzt",
+    source: Some(include_str!("../../machines/krux-tzt.machine")),
+    keys: &[("a", "A"), ("b", "B"), ("c", "C"), ("x", "X")],
+    touch: Some(TouchKind::Ft6x06),
+    encoder: None,
+    pek: false,
+};
+
+/// `machines/krux-embed-fire.machine`: the ST7789V, the CST816S (its
+/// stand-in), the OV2640, button B (IO16).
+const EMBED_FIRE: BoardSpec = BoardSpec {
+    dir: "embed_fire",
+    machine: "krux-embed-fire",
+    source: Some(include_str!("../../machines/krux-embed-fire.machine")),
+    keys: &[("b", "B")],
+    touch: Some(TouchKind::Ft6x06),
+    encoder: None,
+    pek: false,
+};
+
+/// Every board, by its catalog model's `internal` name (its `dir`).
+const BOARDS: &[&BoardSpec] = &[
+    &M5STICKV,
+    &AMIGO,
+    &DOCK,
+    &CUBE,
+    &YAHBOOM,
+    &WONDER_MV,
+    &WONDER_K,
+    &TZT,
+    &EMBED_FIRE,
+];
+
 fn spec(model: &Model) -> Result<&'static BoardSpec> {
-    match model.internal {
-        "m5stickv" => Ok(&M5STICKV),
-        "amigo" => Ok(&AMIGO),
-        _ => Err(Error::Unimplemented("this Krux board")),
+    BOARDS
+        .iter()
+        .copied()
+        .find(|b| b.dir == model.internal)
+        .ok_or(Error::Unimplemented("this Krux board"))
+}
+
+/// A board's touch panel, through its controller's host port.
+enum TouchPanel {
+    Ft6x06(Arc<Panel>),
+    Gt911(Arc<rsemu_dev_periph::gt911::Panel>),
+}
+
+impl TouchPanel {
+    fn set(&self, down: bool, x: u16, y: u16) {
+        match self {
+            TouchPanel::Ft6x06(p) => p.set(0, down, x, y),
+            TouchPanel::Gt911(p) => p.set(0, down, x, y),
+        }
     }
 }
 
@@ -129,8 +311,11 @@ pub struct Krux {
     seen: u64,
     generation: u64,
     keys: Arc<Keys>,
-    pek: Arc<Pmic>,
-    touch: Option<Arc<Panel>>,
+    pek: Option<Arc<Pmic>>,
+    touch: Option<TouchPanel>,
+    /// An encoder's contact changes still to make: (virtual time in ns,
+    /// contact index, closed), in time order.
+    pending: VecDeque<(u64, usize, bool)>,
     scene: Arc<Scene>,
     console: Arc<CharPort>,
     log: Vec<u8>,
@@ -153,9 +338,16 @@ impl Krux {
         let flash = fw::flash(&pkg, FLASH_SIZE)?;
 
         let cat = crate::emu::catalog().map_err(rs)?;
-        let entry = cat.machine(board.machine).ok_or(Error::Unimplemented(
-            "rsemu was built without the K210 boards",
-        ))?;
+        let source = match board.source {
+            Some(text) => text,
+            None => {
+                cat.machine(board.machine)
+                    .ok_or(Error::Unimplemented(
+                        "rsemu was built without the K210 boards",
+                    ))?
+                    .source
+            }
+        };
 
         let cores: Arc<Captured<Hart>> = Arc::new(Captured::new());
         let kept = Arc::clone(&cores);
@@ -170,8 +362,9 @@ impl Krux {
             .with_classes(cat.classes().clone())
             .with_bindings(bindings)
             .with_includes(cat.includes());
-        // The description includes the `k210-soc` base it extends, so the
-        // text declares two machines: build the board.
+        // The description includes the `k210-soc` base it extends (rsemu's
+        // boards and wltemu's alike), so the text declares two machines:
+        // build the board.
         options.resolve.machine = Some(String::from(board.machine));
         // The whole NOR as the flasher leaves it: the boot ROM model checks
         // and loads Kboot from address 0, and Kboot starts MaixPy.
@@ -182,16 +375,29 @@ impl Krux {
         options.realize.media.insert("firmware", Vec::new());
         capture::install(&mut options).map_err(rs)?;
         let keys = keys::open(&options.realize.hosts, DEFAULT_KEYPAD_PORT).map_err(rs)?;
-        let pek = pek::open(&options.realize.hosts, PEK).map_err(rs)?;
+        let pek = match board.pek {
+            true => Some(pek::open(&options.realize.hosts, PEK).map_err(rs)?),
+            false => None,
+        };
         let scene = scene::open(&options.realize.hosts, CAMERA).map_err(rs)?;
+        let hosts = &options.realize.hosts;
         let touch = match board.touch {
-            Some(port) => Some(touch::open(&options.realize.hosts, port).map_err(rs)?),
+            Some(TouchKind::Ft6x06) => Some(TouchPanel::Ft6x06(
+                touch::open(hosts, rsemu_dev_periph::ft6x06::DEFAULT_TOUCH_PORT).map_err(rs)?,
+            )),
+            Some(TouchKind::Gt911) => Some(TouchPanel::Gt911(
+                rsemu_dev_periph::gt911::touch::open(
+                    hosts,
+                    rsemu_dev_periph::gt911::DEFAULT_TOUCH_PORT,
+                )
+                .map_err(rs)?,
+            )),
             None => None,
         };
         let console = ports::open(&options.realize.hosts, "console").map_err(rs)?;
 
         let machine =
-            rsemu_core::machine::build(model.id, entry.source, &registry, &options).map_err(rs)?;
+            rsemu_core::machine::build(model.id, source, &registry, &options).map_err(rs)?;
         let harts = cores.all();
         let panel = capture::take(&options.realize.hosts)
             .ok_or(Error::Unimplemented("the board has no panel"))?;
@@ -212,6 +418,7 @@ impl Krux {
             keys,
             pek,
             touch,
+            pending: VecDeque::new(),
             scene,
             console,
             log: Vec::new(),
@@ -234,6 +441,56 @@ impl Krux {
             if self.log.len() > CONSOLE_KEEP {
                 let cut = self.log.len() - CONSOLE_KEEP;
                 self.log.drain(..cut);
+            }
+        }
+    }
+
+    /// Run to `end` (virtual ns), making each pending encoder contact change
+    /// at its time on the way.
+    fn run_to(&mut self, end: u64) -> Result<()> {
+        while let Some(&(at, pin, closed)) = self.pending.front() {
+            if at > end {
+                break;
+            }
+            let now = self.machine.now().as_nanos();
+            if at > now {
+                self.machine
+                    .run_for(GlobalTime::from_nanos(at - now))
+                    .map_err(rs)?;
+            }
+            self.pending.pop_front();
+            if let Some(enc) = self.board.encoder {
+                self.keys.press(enc.pins[pin], closed);
+            }
+        }
+        let now = self.machine.now().as_nanos();
+        if end > now {
+            self.machine
+                .run_for(GlobalTime::from_nanos(end - now))
+                .map_err(rs)?;
+        }
+        Ok(())
+    }
+
+    /// Turn the encoder one detent: its four contact changes from now on,
+    /// after any still to come. The first is made at once.
+    fn detent(&mut self, steps: &[(usize, bool); 4]) {
+        let now = self.machine.now().as_nanos();
+        let mut at = self
+            .pending
+            .back()
+            .map_or(now, |&(t, _, _)| t + Encoder::STEP_NS);
+        for &(pin, closed) in steps {
+            self.pending.push_back((at, pin, closed));
+            at += Encoder::STEP_NS;
+        }
+        while let Some(&(at, pin, closed)) = self.pending.front() {
+            if at > now {
+                break;
+            }
+            self.pending.pop_front();
+            if let Some(enc) = self.board.encoder {
+                self.keys.press(enc.pins[pin], closed);
             }
         }
     }
@@ -263,7 +520,8 @@ impl Wallet for Krux {
     }
 
     fn run_for(&mut self, ns: u64) -> Result<()> {
-        let r = self.machine.run_for(GlobalTime::from_nanos(ns)).map_err(rs);
+        let end = self.machine.now().as_nanos().saturating_add(ns);
+        let r = self.run_to(end);
         self.refresh();
         r
     }
@@ -285,7 +543,7 @@ impl Wallet for Krux {
             // picture runs: rsemu 0.0.30).
             InputEvent::Touch { x, y, down } => {
                 if let Some(p) = &self.touch {
-                    p.set(0, down, x, y);
+                    p.set(down, x, y);
                 }
                 return;
             }
@@ -297,7 +555,23 @@ impl Wallet for Krux {
         };
         match labels.get(usize::from(index)).copied() {
             // The AXP192's power key.
-            Some("power") => self.pek.set_key(down),
+            Some("power") => {
+                if let Some(pek) = &self.pek {
+                    pek.set_key(down);
+                }
+            }
+            // A detent of the encoder, on the press; the release does
+            // nothing (a detent is not held).
+            Some(name) if self.board.encoder.is_some_and(|e| e.next == name) => {
+                if down {
+                    self.detent(&Encoder::NEXT);
+                }
+            }
+            Some(name) if self.board.encoder.is_some_and(|e| e.prev == name) => {
+                if down {
+                    self.detent(&Encoder::PREV);
+                }
+            }
             Some(name) => {
                 if let Some((_, key)) = self.board.keys.iter().find(|(l, _)| *l == name) {
                     self.keys.press(key, down);
@@ -353,14 +627,38 @@ impl Wallet for Krux {
     fn usb_send(&mut self, _data: &[u8]) {}
 
     /// The machine: every device (the core, RAM, the flash with what the
-    /// firmware wrote, the panel, the camera, the keys). The console log is
-    /// what the front end has seen, not state.
+    /// firmware wrote, the panel, the camera, the keys); on a board with an
+    /// encoder, the contact changes of a detent still under way. The console
+    /// log is what the front end has seen, not state.
     fn save_board(&self) -> Result<Vec<u8>> {
-        crate::wallet::state::board_section(STATE_TAG, &self.machine, |_| Ok(()))
+        let encoder = self.board.encoder.is_some();
+        crate::wallet::state::board_section(STATE_TAG, &self.machine, |w| {
+            if encoder {
+                w.u32(self.pending.len() as u32);
+                for &(at, pin, closed) in &self.pending {
+                    w.u64(at);
+                    w.u8(pin as u8);
+                    w.bool(closed);
+                }
+            }
+            Ok(())
+        })
     }
 
     fn load_board(&mut self, bytes: &[u8]) -> Result<()> {
-        crate::wallet::state::load_board_section(STATE_TAG, bytes, &mut self.machine, |_| Ok(()))?;
+        let encoder = self.board.encoder.is_some();
+        let mut pending = VecDeque::new();
+        crate::wallet::state::load_board_section(STATE_TAG, bytes, &mut self.machine, |r| {
+            if encoder {
+                for _ in 0..r.u32()? {
+                    let at = r.u64()?;
+                    let pin = usize::from(r.u8()? & 1);
+                    pending.push_back((at, pin, r.bool()?));
+                }
+            }
+            Ok(())
+        })?;
+        self.pending = pending;
         self.seen = u64::MAX;
         self.refresh();
         Ok(())

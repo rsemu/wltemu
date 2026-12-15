@@ -1,0 +1,73 @@
+# krux-dock — Sipeed's Maix Dock (M1/M1w Dock) as Krux builds it: a Kendryte
+# K210 module on the Dock carrier with its 2.4" 240 x 320 ST7789 panel and
+# GC0328 camera, and the KY-040-class rotary click-encoder Krux's DIY build
+# adds (docs/wallets/krux.md, "Hardware: the other boards").
+#
+# rsemu's machines/k210-soc.machine (the chip, its 26 MHz crystal and its
+# 16 MiB boot flash on SPI3) with the board around it. rsemu has no Dock
+# board of its own: its `k210` machine is the chip with a Dock's panel and
+# nothing else (no camera, no buttons), so this file extends the base as
+# rsemu's own boards do.
+#
+# Sources (all licence-safe to read): Krux's `maixpy_dock` board config
+# (selfcustody/MaixPy, `projects/maixpy_dock/builtin_py/board.py`, MIT),
+# Krux's `display.py`, `rotary.py`, `buttons.py`, `camera.py` and
+# `docs/parts.en.md` (MIT), MaixPy's `py_lcd.c` and `lcd_mcu.c` (MIT /
+# Apache-2.0) for the panel's pads and bus. Sipeed's Dock schematic was not
+# to hand: a fact marked `[?]` is the firmware's word, not a drawing's.
+#
+#   LCD     MaixPy's `lcd.init` defaults: RST IO37, D/CX IO38, CS IO36
+#           (SPI0_SS3), WR IO39 (SPI0_SCLK); DB[7:0] SPI0's eight lines in
+#           octal frame format (`oct = true`, the 8080 8-bit bus)
+#   encoder Krux's `ENCODER: [10, 11]`, both pulled up at the pad
+#   button  Krux's `BUTTON_A: 9` (the encoder's push switch), pulled up
+#   camera  GC0328 (Krux's parts table: "Dock: GC0328"), SCCB from I2C2 [?]
+#
+# Not modelled: the TF card on SPI1, the microphone, the RGB LED, the ESP8285
+# of an M1w Dock, and the panel's touch layer some Dock kits carry (Krux
+# drives the Dock without touch: `"touch": false`).
+
+include "k210-soc.machine"
+
+machine "krux-dock" extends "k210-soc" {
+  # -- the panel ---------------------------------------------------------------
+  #
+  # A 2.4" ST7789 module, 240 x 320, portrait glass; Krux leaves INVON off
+  # (`lcd.init(invert=False)`), so a TN module, normally white [?]. The
+  # Dock's connector is the 8-bit 8080 bus, which MaixPy drives as SPI0 in
+  # octal frame format (one strobe a byte) with D/CX on a GPIOHS pad.
+  # `spi4` is the same bytes with the same D/CX pin: rsemu's st77xx takes
+  # the 8080 interfaces only as a mapped region, not on a named bus (the
+  # ili9488 takes `i8080-8` on one; rsemu issue filed, docs/wallets/krux.md),
+  # and the one behaviour that differs between the two, RAMCTRL's ENDIAN,
+  # is a command MaixPy never sends.
+  object lcd "sitronix.st77xx" {
+    variant = "st7789", interface = "spi4"
+    width = 240, height = 320
+    bus = "spi0", cs = 3
+  }
+  wire fpioa.io38 -> lcd.dc
+  wire fpioa.io37 -> lcd.res
+
+  # -- the camera ----------------------------------------------------------------
+  #
+  # A GaloreCore GC0328 on the DVP; SCCB from I2C2 as on rsemu's other K210
+  # boards (MaixPy's default sensor bus) [?].
+  object camera "camera.sensor" { model = "gc0328", bus = "i2c2" }
+  wire dvp.reset -> camera.resetb
+  wire dvp.pwdn -> camera.pwdn
+
+  # -- the encoder and its button --------------------------------------------------
+  #
+  # A click-encoder's two quadrature contacts and its push switch, each a
+  # switch to ground with the pull-up Krux turns on at the pad. rsemu has no
+  # rotary encoder: the contacts are keys of a 1 x 3 `keypad.matrix`, and
+  # wltemu's Krux glue (src/wallet/krux.rs) turns a detent into the four
+  # contact changes of one quadrature cycle, a few milliseconds apart — a
+  # declared stop-gap (rsemu issue filed).
+  object buttons "keypad.matrix" { rows = 1, cols = 3, layout = "A,ENC1,ENC2" }
+  wire gnd -> buttons.row0
+  wire buttons.col0 -> fpioa.io9  { pull = "up" }   # the push switch: enter
+  wire buttons.col1 -> fpioa.io10 { pull = "up" }   # ENCODER[0]
+  wire buttons.col2 -> fpioa.io11 { pull = "up" }   # ENCODER[1]
+}

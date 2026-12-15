@@ -1,0 +1,55 @@
+# krux-wonder-k — Hiwonder's Wonder K as Krux builds it: a Kendryte K210 with
+# a 2" 240 x 320 ST7789 panel under a Goodix GT911 touch panel, a GC2145
+# camera and two buttons.
+#
+# rsemu's machines/k210-soc.machine with the board around it; rsemu has no
+# Wonder K machine of its own.
+#
+# Sources (licence-safe): Krux's `maixpy_wonder_k` board config
+# (selfcustody/MaixPy, `projects/maixpy_wonder_k/builtin_py/board.py`, MIT),
+# Krux's `display.py`, `touch.py` (a board with `TOUCH_RESET` has the
+# GT911), `touchscreens/gt911.py`, `input.py` and `camera.py` ("GC2145:
+# Yahboom, WonderK") (MIT). No Hiwonder schematic was to hand: a fact marked
+# `[?]` is the firmware's word.
+#
+#   LCD     RST IO36, D/CX IO37, CS IO38, WR IO39; the 8080 bus on SPI0
+#   touch   GT911 at 0x5D on I2C0 (`I2C_SCL: 24`, `I2C_SDA: 27`), INT IO26
+#           (Krux pulls it down and takes the rising edge), RST IO29
+#   keys    `BUTTON_A: 25` (enter), `BUTTON_B: 31` (next)
+#   camera  GC2145; SCCB on IO40/IO41 from I2C2 (`sensor` block)
+#
+# Not modelled: the GT911's reset line (rsemu's model has no `RSTN`; its
+# address is the 0x5D a reset with INT low selects), the TF card, the
+# backlight PWM on IO22.
+
+include "k210-soc.machine"
+
+machine "krux-wonder-k" extends "k210-soc" {
+  # Krux leaves INVON off on this board alone (`invert=not
+  # kboard.is_wonder_k`) and its colours are right there, so the glass is
+  # normally white [?]. `spi4` stands for the 8080 bus on SPI0, as on
+  # krux-dock.machine.
+  object lcd "sitronix.st77xx" {
+    variant = "st7789", interface = "spi4"
+    width = 240, height = 320
+    bus = "spi0", cs = 3
+  }
+  wire fpioa.io37 -> lcd.dc
+  wire fpioa.io36 -> lcd.res
+
+  # The GT911's factory configuration spans the portrait glass.
+  object clk_touch "clock" { clock = xtal / 26 }
+  object touch "goodix.gt911" {
+    bus = "i2c0", clock = clk_touch, width = 240, height = 320
+  }
+  wire touch.int -> fpioa.io26
+
+  object camera "camera.sensor" { model = "gc2145", bus = "i2c2" }
+  wire dvp.reset -> camera.resetb
+  wire dvp.pwdn -> camera.pwdn
+
+  object buttons "keypad.matrix" { rows = 1, cols = 2, layout = "A,B" }
+  wire gnd -> buttons.row0
+  wire buttons.col0 -> fpioa.io25 { pull = "up" }   # A: enter
+  wire buttons.col1 -> fpioa.io31 { pull = "up" }   # B: next
+}

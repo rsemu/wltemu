@@ -1,0 +1,51 @@
+# krux-wonder-mv — Hiwonder's WonderMV as Krux builds it: a Kendryte K210
+# with a 2" 240 x 320 ST7789 IPS panel under an FT6x36-class touch panel, a
+# GC2145 camera and two buttons.
+#
+# rsemu's machines/k210-soc.machine with the board around it; rsemu has no
+# WonderMV machine of its own.
+#
+# Sources (licence-safe): Krux's `maixpy_wonder_mv` board config
+# (selfcustody/MaixPy, `projects/maixpy_wonder_mv/builtin_py/board.py`,
+# MIT), Krux's `display.py`, `touch.py`, `touchscreens/ft6x36.py`,
+# `input.py`, `camera.py` ("WonderMV: GC2145 sensor") and `docs/parts.en.md`
+# (MIT). No Hiwonder schematic was to hand: a fact marked `[?]` is the
+# firmware's word.
+#
+#   LCD     RST IO21, D/CX IO8, CS IO6, WR IO7; the 8080 bus on SPI0
+#   touch   FT6x36 at 0x38 on I2C0 (`I2C_SCL: 18`, `I2C_SDA: 19`), INT IO41
+#   keys    `BUTTON_A: 26` (enter), `BUTTON_B: 47` (next)
+#   camera  GC2145; the board config's `sensor` block routes its SCCB to
+#           IO9/IO10 from I2C2 (`i2c_num: 2`)
+#
+# Not modelled: the TF card on IO29-IO32, the white LED (`LED_W: 25`), the
+# backlight PWM on IO23, the servo connector.
+
+include "k210-soc.machine"
+
+machine "krux-wonder-mv" extends "k210-soc" {
+  # IPS: Krux sends INVON. `spi4` stands for the 8080 bus on SPI0, as on
+  # krux-dock.machine.
+  object lcd "sitronix.st77xx" {
+    variant = "st7789", interface = "spi4", glass = "normally-black"
+    width = 240, height = 320
+    bus = "spi0", cs = 3
+  }
+  wire fpioa.io8  -> lcd.dc
+  wire fpioa.io21 -> lcd.res
+
+  object clk_touch "clock" { clock = xtal / 26 }
+  object touch "focaltech.ft6x06" {
+    bus = "i2c0", clock = clk_touch, width = 240, height = 320
+  }
+  wire touch.int -> fpioa.io41 { pull = "up" }
+
+  object camera "camera.sensor" { model = "gc2145", bus = "i2c2" }
+  wire dvp.reset -> camera.resetb
+  wire dvp.pwdn -> camera.pwdn
+
+  object buttons "keypad.matrix" { rows = 1, cols = 2, layout = "A,B" }
+  wire gnd -> buttons.row0
+  wire buttons.col0 -> fpioa.io26 { pull = "up" }   # A: enter
+  wire buttons.col1 -> fpioa.io47 { pull = "up" }   # B: next
+}

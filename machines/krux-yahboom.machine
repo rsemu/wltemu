@@ -1,0 +1,61 @@
+# krux-yahboom — Yahboom's K210 module (the "K210 AI vision" camera module)
+# as Krux builds it: a Kendryte K210 with a 2" 240 x 320 ST7789 IPS panel
+# under an FT6x36-class capacitive touch panel, a GC2145 camera and two
+# buttons.
+#
+# rsemu's machines/k210-soc.machine with the board around it; rsemu has no
+# Yahboom machine of its own.
+#
+# Sources (licence-safe): Krux's `maixpy_yahboom` board config
+# (selfcustody/MaixPy, `projects/maixpy_yahboom/builtin_py/board.py`, MIT),
+# Krux's `display.py`, `touch.py`, `touchscreens/ft6x36.py`, `input.py`,
+# `camera.py` and `docs/parts.en.md` (MIT), MaixPy's `py_lcd.c`. No Yahboom
+# schematic was to hand: a fact marked `[?]` is the firmware's word.
+#
+#   LCD     RST IO23, D/CX IO31, CS IO30, WR IO28 (Krux's `lcd.init(rst=,
+#           dcx=, ss=, clk=)` from the board config); the 8080 bus on SPI0
+#   touch   FT6x36 at 0x38 on I2C0 (`I2C_SCL: 24`, `I2C_SDA: 25`), INT IO22
+#   keys    `BUTTON_B: 16` (next), `BUTTON_C: 17` (previous); no A: on a
+#           touch board Krux enters with a tap
+#   camera  GC2145 (the module's v1.1; v1.0 has an OV2640: Krux's parts
+#           table) [?]; SCCB from I2C2 [?]
+#
+# Not modelled: the TF card on IO32-IO35, the PH2.0 serial connector
+# (`CONNEXT_A/B`), the LEDs.
+
+include "k210-soc.machine"
+
+machine "krux-yahboom" extends "k210-soc" {
+  # -- the panel ---------------------------------------------------------------
+  #
+  # IPS: Krux sends INVON (`invert=not kboard.is_wonder_k`). `spi4` stands
+  # for the 8080 bus on SPI0, as on krux-dock.machine.
+  object lcd "sitronix.st77xx" {
+    variant = "st7789", interface = "spi4", glass = "normally-black"
+    width = 240, height = 320
+    bus = "spi0", cs = 3
+  }
+  wire fpioa.io31 -> lcd.dc
+  wire fpioa.io23 -> lcd.res
+
+  # -- the touch panel -----------------------------------------------------------
+  #
+  # Krux reads X across the portrait glass and Y down it (`Touch(width,
+  # height)`: "width = max_y, height = max_x"), as on the Amigo [?].
+  object clk_touch "clock" { clock = xtal / 26 }
+  object touch "focaltech.ft6x06" {
+    bus = "i2c0", clock = clk_touch, width = 240, height = 320
+  }
+  wire touch.int -> fpioa.io22 { pull = "up" }
+
+  # -- the camera ----------------------------------------------------------------
+  object camera "camera.sensor" { model = "gc2145", bus = "i2c2" }
+  wire dvp.reset -> camera.resetb
+  wire dvp.pwdn -> camera.pwdn
+
+  # -- the buttons ---------------------------------------------------------------
+  object buttons "keypad.matrix" { rows = 1, cols = 2, layout = "B,C" }
+  wire gnd -> buttons.row0
+  wire buttons.col0 -> fpioa.io16 { pull = "up" }   # B: next
+  wire buttons.col1 -> fpioa.io17 { pull = "up" }   # C: previous
+}

@@ -1,0 +1,68 @@
+# krux-embed-fire — Embed Fire's K210 AI-vision board as Krux builds it: a
+# Kendryte K210 with a 2.4" 240 x 320 ST7789V IPS panel under a Hynitron
+# CST816S touch panel, an OV2640 camera and one button.
+#
+# rsemu's machines/k210-soc.machine with the board around it; rsemu has no
+# Embed Fire machine of its own.
+#
+# Sources (licence-safe): Krux's `maixpy_embed_fire` board config
+# (selfcustody/MaixPy, `projects/maixpy_embed_fire/builtin_py/board.py`,
+# MIT), MaixPy's `py_lcd.c` (`DEV_EMBED_FIRE`) and `lcd_mcu.c` (the ST7789V
+# sequence), Krux's `display.py`, `touch.py`, `touchscreens/cst816.py`,
+# `input.py`, `camera.py` ("OV2640: Embed Fire") and `docs/parts.en.md`
+# (MIT). No Embed Fire schematic was to hand: a fact marked `[?]` is the
+# firmware's word.
+#
+#   LCD     RST IO29, D/CX IO27, CS IO28, WR IO26, RD IO30 (MaixPy holds it
+#           high); the 8080 bus on SPI0
+#   touch   CST816S at 0x15 on I2C0 (`I2C_SCL: 13`, `I2C_SDA: 12`), INT IO15
+#   keys    `BUTTON_B: 16` (next); on a touch board Krux enters with a tap
+#   camera  OV2640 or GC2145 (Krux's parts table); OV2640 here, product ID
+#           0x2642 (`OV2640_ID`) [?]; SCCB on IO24/IO25 from I2C2
+#
+# Not modelled: the TF card on IO6-IO9, the green LED (IO17), the serial
+# connector, the 8080 bus's RD line.
+
+include "k210-soc.machine"
+
+machine "krux-embed-fire" extends "k210-soc" {
+  # IPS, normally black. Krux asks for no inversion (`invert=False`), but
+  # the ST7789V sequence MaixPy sends for `lcd_type = 6`
+  # (`lcd_init_sequence_for_st7789v`, `lcd_mcu.c`) has INVON (`21h`) in it,
+  # so the glass that shows Krux's colours right is the IPS kind (with a
+  # TN glass the picture comes out as its complement). `spi4` stands for
+  # the 8080 bus on SPI0, as on krux-dock.machine.
+  object lcd "sitronix.st77xx" {
+    variant = "st7789", interface = "spi4", glass = "normally-black"
+    width = 240, height = 320
+    bus = "spi0", cs = 3
+  }
+  wire fpioa.io27 -> lcd.dc
+  wire fpioa.io29 -> lcd.res
+
+  # The CST816S. rsemu has no model of it (rsemu issue filed); its touch
+  # report is the FT6x06's first point register for register — `01h` the
+  # gesture, `02h` the number of points, `03h`-`06h` X and Y with the event
+  # flag in `03h` bits 7:6 (Hynitron's CST816S register map, against the
+  # FT6x06 application note §3.1) — and at 0x15 a `focaltech.ft6x06` answers
+  # what Krux's `cst816.py` reads: a declared stop-gap. Krux takes X as
+  # `240 - x` (the controller's X runs right to left across the glass), so
+  # the stand-in reports it mirrored. Krux reads only a report whose event
+  # is "contact" (`02b`), which the stand-in gives from its second scan of
+  # a touch on; the CST816S's version register (`15h`) reads 0 and its
+  # auto-sleep register (`FEh`) is not kept.
+  object clk_touch "clock" { clock = xtal / 26 }
+  object touch "focaltech.ft6x06" {
+    bus = "i2c0", address = 0x15, clock = clk_touch
+    width = 240, height = 320, mirror-x = true
+  }
+  wire touch.int -> fpioa.io15 { pull = "up" }
+
+  object camera "camera.sensor" { model = "ov2640", bus = "i2c2", chip-id = 0x2642 }
+  wire dvp.reset -> camera.resetb
+  wire dvp.pwdn -> camera.pwdn
+
+  object buttons "keypad.matrix" { rows = 1, cols = 1, layout = "B" }
+  wire gnd -> buttons.row0
+  wire buttons.col0 -> fpioa.io16 { pull = "up" }   # B: next
+}
