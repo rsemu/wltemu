@@ -64,6 +64,7 @@ fn the_scenarios_parse() {
         include_str!("../scenarios/seedsigner/first-screen.wlt"),
         include_str!("../scenarios/seedsigner/restore.wlt"),
         include_str!("../scenarios/seedsigner/new-seed-dice.wlt"),
+        include_str!("../scenarios/seedsigner/sign-psbt.wlt"),
     ] {
         wltemu::drive::script::parse_with(text, &mut |name| inc(name)).expect("parses");
     }

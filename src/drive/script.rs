@@ -3040,6 +3040,22 @@ fn btc_step(args: &[String], st: &mut State, host: &mut dyn Host) -> Result<(), 
             p = btc::psbt::cosign(&p, w, "")
                 .map_err(|e| check_failed(format!("{what}: cosigned"), e))?;
         }
+        // What the inputs spend, for a signer that trimmed it from the
+        // PSBT it shows (SeedSigner): put back as the coordinator would.
+        let mut spent = Vec::new();
+        if let Some(i) = a.iter().position(|x| x == "spends") {
+            for pair in a[i + 1..].chunks(2).take_while(|c| c[0] != "pays") {
+                if let [addr, v] = pair
+                    && let (Ok(script), Ok(v)) = (
+                        btc::address_to_script(addr, Network::Main),
+                        v.parse::<u64>(),
+                    )
+                {
+                    spent.push(btc::tx::txout(v, script));
+                }
+            }
+        }
+        let p = btc::psbt::with_spent(&p, &spent).map_err(|e| check_failed(what.clone(), e))?;
         let t = btc::psbt::signed_tx(&p).map_err(|e| check_failed(what, e))?;
         host.log(&format!(
             "btc: the PSBT finalizes to txid {}",

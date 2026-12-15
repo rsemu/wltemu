@@ -1297,7 +1297,9 @@ pub static MODELS: &[Model] = &[
             repo: "SeedSigner/seedsigner",
             prefix: "seedsigner_os.*.pi0.img",
         }],
-        status: Status::Boots,
+        // The card boots Linux and the application to its UI, driven on the
+        // HAT's buttons and the camera: scenarios/seedsigner/.
+        status: Status::Runs,
     },
     // ---- BitBox Swiss BitBox02 ----------------------------------------------
     // Firmware Apache-2.0 (licence-safe to read; black-box first all the

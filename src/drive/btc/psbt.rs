@@ -164,6 +164,38 @@ pub fn decode_file(data: &[u8]) -> Result<Vec<u8>, Error> {
     Ok(p.as_bytes().to_vec())
 }
 
+/// A signed PSBT whose inputs no longer say what they spend, with it put
+/// back: BIP-174's Combiner, merging the records the signer dropped from
+/// the PSBT it was given. SeedSigner shows a signed PSBT trimmed to keep
+/// its QR code short (each input's `NON_WITNESS_UTXO` and `WITNESS_UTXO`
+/// gone, its signature kept), and the coordinator that scans it combines it
+/// with the PSBT it made; `spent` stands for that one: the outputs the
+/// inputs spend, in order (`btc psbt ... spends ADDRESS AMOUNT ...`). An
+/// input that still carries either record keeps it; an input spending a
+/// script that is no witness program cannot take a `WITNESS_UTXO`
+/// (BIP-174: a legacy input needs the whole previous transaction) and is
+/// left as it is.
+pub fn with_spent(psbt: &[u8], spent: &[TxOut]) -> Result<Vec<u8>, Error> {
+    let mut bytes = psbt.to_vec();
+    for (n, out) in spent.iter().enumerate() {
+        let p = Psbt::parse(&bytes)?;
+        let Some(input) = p.input(n) else {
+            break;
+        };
+        let witness_program = matches!(out.script.first(), Some(0x00 | 0x51..=0x60))
+            && out
+                .script
+                .get(1)
+                .is_some_and(|&l| usize::from(l) + 2 == out.script.len());
+        if input.witness_utxo().is_some() || input.non_witness_utxo().is_some() || !witness_program
+        {
+            continue;
+        }
+        bytes = p.set_witness_utxo_to_vec(n, out.amount.0, &out.script)?;
+    }
+    Ok(bytes)
+}
+
 /// The network transaction a signed PSBT makes: finalized here (BIP-174's
 /// Input Finalizer, for inputs the signer left unfinalized), then
 /// extracted. The caller checks it with [`super::check_transaction`]-style
@@ -413,6 +445,23 @@ mod tests {
         let t = signed_tx(&signed).unwrap();
         tx::verify(&t, &u.spent).unwrap();
         assert_eq!(tx::fee(&t, &u.spent).unwrap(), 1_000);
+        // Trimmed of what its input spends, as SeedSigner shows a signed
+        // PSBT, it no longer finalizes; combined with the spent output it
+        // does, to the same transaction.
+        let mut trimmed = signed.clone();
+        for key in [[0x00u8], [0x01u8]] {
+            let p = Psbt::parse(&trimmed).unwrap();
+            let mut out = alloc::vec![0u8; trimmed.len()];
+            let len = p.remove_input_record(0, &key, &mut out).unwrap();
+            out.truncate(len);
+            trimmed = out;
+        }
+        assert!(trimmed.len() < signed.len());
+        assert!(signed_tx(&trimmed).is_err());
+        let combined = with_spent(&trimmed, &u.spent).unwrap();
+        assert_eq!(signed_tx(&combined).unwrap().bytes(), t.bytes());
+        // A signed PSBT that kept its records is left as it is.
+        assert_eq!(with_spent(&signed, &u.spent).unwrap(), signed);
         // The same file as text reads the same.
         let hex = super::super::hex(&signed);
         assert_eq!(decode_file(hex.as_bytes()).unwrap(), signed);

@@ -22,6 +22,8 @@ compared across versions, and driven by scripts.
 - **Specter DIY** (STM32F469 Discovery)
 - **Blockstream Jade**: v1.0, v1.1, Plus, Core
 - **KeepKey**
+- **SeedSigner**: a Raspberry Pi Zero with the Waveshare 1.3" HAT, on its
+  whole SeedSigner OS card image (Linux and the application)
 - **Ledger**: Nano S, on images the user loads: wltemu provides no Ledger
   or ST image ([`docs/wallets/ledger.md`](docs/wallets/ledger.md))
 

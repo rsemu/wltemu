@@ -66,6 +66,25 @@ pub(crate) fn open(model: &'static Model, image: Image, bytes: &[u8]) -> Result<
     Ok(Box::new(SeedSigner::build(model, &card, bytes)?))
 }
 
+/// The card's granularity: a whole MiB, which a standard-capacity CSD
+/// expresses exactly up to 1 GiB (SD Physical Layer §5.3.2: the capacity is
+/// `(C_SIZE + 1) * 2^(C_SIZE_MULT + 2) * 2^READ_BL_LEN`, at most 4096 units
+/// of 256 KiB with 512-byte blocks).
+const CARD_UNIT: usize = 1 << 20;
+
+/// The card holding `image` from block 0, its capacity rounded up to
+/// [`CARD_UNIT`].
+fn card_medium(image: &[u8]) -> Arc<dyn medium::Medium> {
+    let len = image.len().div_ceil(CARD_UNIT) * CARD_UNIT;
+    if len == image.len() {
+        return medium::from_bytes(image);
+    }
+    let mut card = Vec::with_capacity(len);
+    card.extend_from_slice(image);
+    card.resize(len, 0);
+    medium::from_bytes(&card)
+}
+
 /// [`crate::wallet::open`] for SeedSigner, keeping the concrete type (for
 /// [`SeedSigner::peek32`]).
 pub fn open_board(id: &str, bytes: &[u8]) -> Result<SeedSigner> {
@@ -125,9 +144,12 @@ impl SeedSigner {
         // The machine's `kernel` slot (a bare-metal kernel that replaces the
         // card's) bound empty: the card's own kernel boots.
         options.realize.media.insert("kernel", Vec::new());
-        // The release image is the card, as `dd` writes it: the socket's
-        // card is exactly its size.
-        medium::install(&options.realize.hosts, DRIVE, medium::from_bytes(bytes)).map_err(rs)?;
+        // The release image on a card, as `dd` writes it: the image from
+        // block 0, the card's capacity the image rounded up to whole MiB
+        // (0.6.0's is 34 MiB and 512 bytes, which no standard-capacity CSD
+        // expresses; a real card is larger still, and SeedSigner OS reads
+        // nothing past its partition), the rest erased.
+        medium::install(&options.realize.hosts, DRIVE, card_medium(bytes)).map_err(rs)?;
         capture::install(&mut options).map_err(rs)?;
         let keys = keys::open(&options.realize.hosts, DEFAULT_KEYPAD_PORT).map_err(rs)?;
         let scene = scene::open(&options.realize.hosts, CAMERA).map_err(rs)?;
