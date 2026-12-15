@@ -1,0 +1,53 @@
+  # LILYGO T-Display (ESP32) running the LNbits hardware wallet (Bowser).
+  #
+  # Spliced into rsemu's `esp32` machine (which rsemu describes wired as the
+  # Jade v1.1) by src/board (board::compose) for the model
+  # `lnbits-tdisplay` (src/wallet/lnbits.rs), with edits there to that
+  # wiring:
+  #
+  #   * no PSRAM (LILYGO's README: "select Disable in the PSRAM option");
+  #   * the 135 x 240 ST7789V on VSPI (SPI3), not SPI2: TFT_eSPI's default
+  #     port on the ESP32 (`Processors/TFT_eSPI_ESP32.h`, `SPI_PORT VSPI`),
+  #     MOSI 19, SCLK 18, CS 5, its D/C on GPIO 16 (LILYGO's pinout, and
+  #     Bowser's `boards/lilygo_tdisplay/tft_setup.h`). The glass sits at
+  #     column 52, row 40 of the controller's frame memory, as the Jade's;
+  #   * no camera, no AXP192 (the T-Display has neither; its I2C pins are
+  #     free, GPIO 22 is a keypad row of the optional keyboard module);
+  #   * the two buttons: GPIO 0 (Bowser's primary, accept) and GPIO 35 (its
+  #     secondary, cancel), each closing to ground against a 10K pull-up
+  #     (LILYGO's schematic, `ESP32-TFT(6-26).pdf`: S1 on IO0; KEY1).
+  #
+  # Sources: LILYGO's `Xinyuan-LilyGO/TTGO-T-Display` (MIT) README pinout
+  # (V18) and schematic; Bowser's board profile
+  # (`wallet/boards/lilygo_tdisplay/profile.h`: buttons 0 and 35, the
+  # keypad's columns 33, 32, 25 and rows 21, 27, 26, 22, the SD card on
+  # HSPI 17/2/15/13).
+  #
+  # Not here:
+  #   * The USB-UART bridge (CH9102F or CP2104 [?]): UART0's character port
+  #     is the host's end of the link (src/wallet/lnbits.rs).
+  #   * The optional keyboard module (a 4 x 3 matrix Bowser scans by
+  #     driving one column pin low and releasing the others to inputs).
+  #     rsemu's `esp32.gpio` drives a pin low while its output is disabled
+  #     instead of releasing it, so a scanned matrix would read every
+  #     column at once: not wired until it does (docs/wallets/lnbits.md).
+  #   * The optional microSD module, the backlight (GPIO 4), the battery
+  #     ADC (GPIO 34, 14): the firmware runs without them.
+
+  # -- Stop-gap: the address of a dual-I/O flash read (rsemu#287) -----------
+  #
+  # rsemu's `esp32.spi` sends ESP-IDF's 28-bit address phase shifted by four
+  # bits, so every `esp_flash_read` of a DIO flash reads 1/16th of the way
+  # in, and nothing stored in SPIFFS reads back. The flash moves to a bus of
+  # its own and this part, on the controllers' bus where the flash was,
+  # puts the address back (src/wallet/lnbits/dioaddr.rs).
+  object flashaddr "wltemu.esp32-dio-address" { bus = "flash", flash = "flash-part", cs = 0 }
+
+  # -- Stop-gap: the image's padding segment ----------------------------------
+  #
+  # A release's app ends in esptool's padding segment, loaded at address 0,
+  # which the second-stage bootloader never loads and rsemu's direct boot
+  # copies (rsemu#279; machines/jade-v1-1.board). Harmless when the
+  # bootloader in the flash boots the app; there for the direct boot.
+  object padding "ram" { size = 64K }
+  map mem 0x0 size 64K = padding

@@ -12,6 +12,7 @@
 //! | zip: a release or a `kboot.kfpkg` | Krux (K210 boards) | `krux` |
 //! | `KPKY` header | KeepKey `.bin` | [`keepkey`] |
 //! | zlib, or an ESP-IDF app (`0xE9`) | Blockstream Jade | `jade` |
+//! | zip with a Bowser `manifest.json` | LNbits hardware wallet | `lnbits` |
 //! | an SD-card image: MBR, a FAT boot partition with `config.txt` | SeedSigner OS (Raspberry Pi Zero) | `seedsigner` |
 
 pub mod dfuse;
@@ -20,12 +21,14 @@ pub mod jade;
 pub mod keepkey;
 #[cfg(feature = "krux")]
 pub mod krux;
+#[cfg(feature = "lnbits")]
+pub mod lnbits;
 pub mod passport;
 #[cfg(feature = "seedsigner")]
 pub mod seedsigner;
 pub mod sources;
 pub mod trezor;
-#[cfg(any(feature = "krux", feature = "onekey"))]
+#[cfg(any(feature = "krux", feature = "onekey", feature = "lnbits"))]
 pub mod zip;
 
 /// What [`identify`] found.
@@ -46,6 +49,9 @@ pub enum Image {
     /// as.
     #[cfg(feature = "jade")]
     Jade(jade::JadeImage),
+    /// An LNbits hardware wallet release zip (Bowser).
+    #[cfg(feature = "lnbits")]
+    Lnbits(lnbits::LnbitsImage),
     /// A Raspberry Pi boot card image (SeedSigner OS).
     #[cfg(feature = "seedsigner")]
     SeedSigner(seedsigner::SdImage),
@@ -72,6 +78,10 @@ pub fn identify(bytes: &[u8]) -> crate::Result<Image> {
     #[cfg(feature = "jade")]
     if let Some(img) = jade::parse(bytes)? {
         return Ok(Image::Jade(img));
+    }
+    #[cfg(feature = "lnbits")]
+    if let Some(img) = lnbits::parse(bytes)? {
+        return Ok(Image::Lnbits(img));
     }
     // Last: a card image is recognised by its partition table and file
     // system, not by a magic at offset 0.

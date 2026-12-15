@@ -377,6 +377,23 @@ pub fn image_report(bytes: &[u8]) -> String {
                 j.app.len()
             );
         }
+        #[cfg(feature = "lnbits")]
+        Ok(Image::Lnbits(b)) => {
+            out.push_str("{\"format\":\"lnbits\",\"version\":");
+            string(&mut out, &b.version);
+            out.push_str(",\"target\":");
+            string(&mut out, b.target);
+            out.push_str(",\"chip\":");
+            string(&mut out, &b.chip);
+            out.push_str(",\"appSha256\":");
+            string(&mut out, b.app_sha256.as_deref().unwrap_or(""));
+            let _ = write!(
+                out,
+                ",\"parts\":{},\"codeLen\":{}}}",
+                b.parts.len(),
+                b.app().map_or(0, <[u8]>::len)
+            );
+        }
         #[cfg(feature = "seedsigner")]
         Ok(Image::SeedSigner(c)) => {
             out.push_str("{\"format\":\"sdcard\",\"kernel\":");

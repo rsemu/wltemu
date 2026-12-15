@@ -35,6 +35,8 @@ pub enum Vendor {
     Blockstream,
     /// SeedSigner, built from off-the-shelf Raspberry Pi parts.
     SeedSigner,
+    /// LNbits (the "Bowser" hardware wallet), on off-the-shelf ESP32 boards.
+    Lnbits,
 }
 
 impl Vendor {
@@ -52,6 +54,7 @@ impl Vendor {
             Vendor::Ledger => "Ledger",
             Vendor::Blockstream => "Blockstream",
             Vendor::SeedSigner => "SeedSigner",
+            Vendor::Lnbits => "LNbits",
         }
     }
 
@@ -69,6 +72,7 @@ impl Vendor {
             Vendor::Ledger => "ledger",
             Vendor::Blockstream => "blockstream",
             Vendor::SeedSigner => "seedsigner",
+            Vendor::Lnbits => "lnbits",
         }
     }
 }
@@ -1691,7 +1695,131 @@ pub static MODELS: &[Model] = &[
         // As the Plus (scenarios/jade-core/).
         status: Status::Runs,
     },
+    // ---- LNbits hardware wallet (Bowser) -----------------------------------
+    // MIT firmware (`lnbits/hardware-wallet`, an Arduino-ESP32 sketch),
+    // readable: its board profiles (`wallet/boards/<target>/profile.h`,
+    // `tft_setup.h`) are the pins it drives. The boards are off-the-shelf
+    // ESP32 modules sold by anyone, with no secure element. Hardware: each
+    // maker's published pinout and schematic. docs/wallets/lnbits.md.
+    Model {
+        id: "lnbits-tdisplay",
+        vendor: Vendor::Lnbits,
+        name: "Bowser on LILYGO T-Display",
+        internal: "lilygo_tdisplay",
+        year: 2022,
+        // LILYGO's T-Display schematic (`schematic/ESP32-TFT(6-26).pdf`):
+        // an ESP32 in QFN48, a W25Q32 (4 MiB), a 40 MHz crystal; no PSRAM
+        // (LILYGO's README: "select Disable in the PSRAM option").
+        mcu: Chip {
+            part: "ESP32-D0WDQ6",
+            role: "two Xtensa LX6 @ 240 MHz, 520 KiB SRAM; RNG",
+            trng: true,
+        },
+        secure: &[],
+        other: &[
+            Chip {
+                part: "W25Q32 (4 MiB SPI NOR)",
+                role: "the bootloader, the app slots, NVS and SPIFFS (the wallet record)",
+                trng: false,
+            },
+            Chip {
+                part: "CH9102F or CP2104 USB-UART [?]",
+                role: "USB to UART0: the serial command link (9600 baud)",
+                trng: false,
+            },
+        ],
+        // A 1.14" IPS ST7789V, 135 x 240 of glass, on VSPI (MOSI 19, SCLK
+        // 18, CS 5, D/C 16, RST 23, backlight 4: LILYGO's pinout, and
+        // Bowser's `boards/lilygo_tdisplay/tft_setup.h`), drawn in
+        // landscape (`displayRotation` 1).
+        display: Display {
+            controller: "ST7789V",
+            width: 240,
+            height: 135,
+            format: PixelFormat::Rgb565,
+        },
+        // The two side buttons, closing to ground: GPIO 0 (Bowser's primary:
+        // accept, `#`) and GPIO 35 (its secondary: cancel, `*`).
+        input: &[Input::Buttons(&["accept", "cancel"])],
+        firmware: &[
+            FirmwareSource::GithubReleases {
+                label: "LNbits",
+                repo: "lnbits/hardware-wallet",
+                prefix: "Bowser-*-lilygo_tdisplay.zip",
+            },
+            // 0.7.1, the T-Display's only build then.
+            FirmwareSource::GithubReleases {
+                label: "LNbits",
+                repo: "lnbits/hardware-wallet",
+                prefix: "Bowser-HWW-firmware-*.zip",
+            },
+        ],
+        status: Status::Runs,
+    },
+    // The "Cheap Yellow Display": an ESP32-WROOM-32 with a 2.8" 240 x 320
+    // ILI9341 on HSPI and an XPT2046 resistive touch controller on its own
+    // pins (Bowser's `boards/esp32_2432s028r/`). rsemu has neither part yet
+    // (docs/wallets/lnbits.md, *Not yet*).
+    Model {
+        id: "lnbits-cyd",
+        vendor: Vendor::Lnbits,
+        name: "Bowser on ESP32-2432S028R",
+        internal: "esp32_2432s028r",
+        year: 2026,
+        mcu: LNBITS_WROOM,
+        secure: &[],
+        other: &[Chip {
+            part: "XPT2046 [?]",
+            role: "resistive touch controller (bit-banged SPI)",
+            trng: false,
+        }],
+        display: Display {
+            controller: "ILI9341 [?]",
+            width: 320,
+            height: 240,
+            format: PixelFormat::Rgb565,
+        },
+        input: &[Input::Touch("XPT2046")],
+        firmware: &[FirmwareSource::GithubReleases {
+            label: "LNbits",
+            repo: "lnbits/hardware-wallet",
+            prefix: "Bowser-*-esp32_2432s028r.zip",
+        }],
+        status: Status::Planned,
+    },
+    // A 3.5" 320 x 480 ST7796 [?] with a GT911 capacitive touch panel
+    // (Bowser's `boards/esp32_3248s035c/`).
+    Model {
+        id: "lnbits-3248s035c",
+        vendor: Vendor::Lnbits,
+        name: "Bowser on ESP32-3248S035C",
+        internal: "esp32_3248s035c",
+        year: 2026,
+        mcu: LNBITS_WROOM,
+        secure: &[],
+        other: &[],
+        display: Display {
+            controller: "ST7796 [?]",
+            width: 480,
+            height: 320,
+            format: PixelFormat::Rgb565,
+        },
+        input: &[Input::Touch("GT911")],
+        firmware: &[FirmwareSource::GithubReleases {
+            label: "LNbits",
+            repo: "lnbits/hardware-wallet",
+            prefix: "Bowser-*-esp32_3248s035c.zip",
+        }],
+        status: Status::Planned,
+    },
 ];
+
+// The ESP32 module of the touch boards [?] (no schematic read yet).
+const LNBITS_WROOM: Chip = Chip {
+    part: "ESP32-WROOM-32 [?]",
+    role: "two Xtensa LX6 @ 240 MHz, 520 KiB SRAM, 4 MiB flash; RNG",
+    trng: true,
+};
 
 // Jade v1.0 and v1.1. The BoM (`hardware/jade_v1/Jade_v1_BoM.csv`) names
 // an ESP32 in a 6 x 6 mm QFN, EspPSRAM, W25Qxx flash, the AXP192, the
@@ -1792,6 +1920,7 @@ mod tests {
                 Vendor::Ledger => "ledger-",
                 Vendor::Blockstream => "jade-",
                 Vendor::SeedSigner => "seedsigner",
+                Vendor::Lnbits => "lnbits-",
             };
             assert!(m.id.starts_with(family), "{}", m.id);
             assert!(

@@ -189,6 +189,10 @@ function hex(n) {
         Jade {{ report.version }} · {{ report.board || report.chip }}
         <div class="dim">app {{ report.codeLen.toLocaleString() }} B{{ report.compressed ? " (inflated from the published file)" : "" }}</div>
       </template>
+      <template v-else-if="report.format === 'lnbits'">
+        Bowser {{ report.version }} · {{ report.target }}
+        <div class="dim">app {{ report.codeLen.toLocaleString() }} B · SHA-256 {{ report.appSha256.slice(0, 16) }}…</div>
+      </template>
       <template v-else-if="report.format === 'bitbox02'">
         BitBox02 application · {{ report.signed ? "signed" : "unsigned" }}
         <div class="dim">code {{ report.appLen.toLocaleString() }} B</div>

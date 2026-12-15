@@ -29,6 +29,8 @@ pub mod keepkey;
 pub mod krux;
 #[cfg(feature = "ledger")]
 pub mod ledger;
+#[cfg(feature = "lnbits")]
+pub mod lnbits;
 #[cfg(feature = "onekey")]
 pub mod onekey;
 #[cfg(feature = "passport")]
@@ -752,6 +754,7 @@ fn translatable(model: &Model) -> bool {
             | catalog::Vendor::Ledger
             | catalog::Vendor::Blockstream
             | catalog::Vendor::SeedSigner
+            | catalog::Vendor::Lnbits
     ) && !model.mcu.part.starts_with("STM32U5")
 }
 
@@ -789,10 +792,11 @@ pub fn open_opts(id: &str, image: &[u8], opts: OpenOptions<'_>) -> Result<Box<dy
                 | catalog::Vendor::KeepKey
                 | catalog::Vendor::Ledger
                 | catalog::Vendor::Blockstream
+                | catalog::Vendor::Lnbits
         )
     {
         return Err(Error::Unimplemented(
-            "a machine seed on this board (only the Trezor, OneKey, KeepKey, Ledger and Jade boards take one yet)",
+            "a machine seed on this board (only the Trezor, OneKey, KeepKey, Ledger, Jade and Bowser boards take one yet)",
         ));
     }
     // Boards whose images have no container `firmware::identify` knows:
@@ -846,6 +850,8 @@ pub fn open_opts(id: &str, image: &[u8], opts: OpenOptions<'_>) -> Result<Box<dy
         catalog::Vendor::Blockstream => jade::open(model, image, seed),
         #[cfg(feature = "seedsigner")]
         catalog::Vendor::SeedSigner => seedsigner::open(model, image, bytes),
+        #[cfg(feature = "lnbits")]
+        catalog::Vendor::Lnbits => lnbits::open(model, image, seed),
         #[allow(unreachable_patterns)]
         _ => {
             let _ = image;

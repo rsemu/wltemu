@@ -30,7 +30,7 @@ required-features = ["cli"]
 [features]
 # The binary's set: the CLI and every wallet family. An embedder turns the
 # defaults off and names the wallets it wants.
-default = ["cli", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "seedsigner"]
+default = ["cli", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "seedsigner", "lnbits"]
 
 # The standard library. Everything under `src/` except the CLI and the host
 # glue is meant to stay `no_std + alloc`, like rsemu's emulation core. Each
@@ -394,6 +394,29 @@ seedsigner = [
     "rsemu-core/dev-medium",
 ]
 
+# The LNbits hardware wallet ("Bowser", `lnbits/hardware-wallet`, MIT): an
+# Arduino-ESP32 sketch on off-the-shelf ESP32 boards, no secure element.
+# The LILYGO T-Display (ESP32-D0WDQ6, ST7789 135 x 240 on VSPI, two buttons,
+# a CH9102/CP210x USB-UART on UART0) is rsemu's `esp32` machine rewired
+# (machines/lnbits-tdisplay.board). A release is a zip for ESP Web Tools
+# (compcol's inflate). The host side of its serial protocol
+# (`wltemu::drive::lnbits`): secp256k1 ECDH, AES-256-CBC and SHA-256, from
+# purecrypto. docs/wallets/lnbits.md.
+lnbits = [
+    "rsemu-dev-esp32/machine-esp32",
+    "rsemu-cpu-xtensa/cpu-xtensa",
+    "dep:compcol",
+    "dep:purecrypto",
+    "purecrypto/hash",
+    "purecrypto/cipher",
+    "purecrypto/hazmat-secp256k1",
+    # The crates the board code names directly (the SPI fabric: the
+    # rsemu#287 stop-gap, src/wallet/lnbits/dioaddr.rs).
+    "rsemu-bus/bus-spi",
+    "rsemu-dev-display/dev-st77xx",
+    "rsemu-dev-periph/dev-keypad-matrix",
+]
+
 # FAT card images (`wltemu::fat`): put files on an SD card image and take
 # them off, for the scenario `card` steps and `wltemu run --card`. Native
 # only (see the fstool comment below).
@@ -418,7 +441,7 @@ jit = [
 wasm = ["std"]
 
 # What the GitHub Pages site is built with: the boundary plus every wallet.
-web = ["wasm", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "seedsigner", "btc"]
+web = ["wasm", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "seedsigner", "lnbits", "btc"]
 
 [dependencies]
 # rsemu, the emulation framework, as its 0.2 crates (github.com/rsemu): the
