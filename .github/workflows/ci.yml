@@ -45,11 +45,9 @@ jobs:
       # library links nothing, and a build would compile the (optimised)
       # dependencies once more per feature set.
       - run: |
-          for f in coldcard trezor onekey btc passport krux bitbox specter keepkey ledger jit; do
+          for f in coldcard trezor onekey btc passport krux bitbox specter keepkey ledger jade seedsigner lnbits jit; do
             cargo check --no-default-features --features "$f"
           done
-      # The LNbits hardware wallet (Bowser), alone likewise.
-      - run: cargo check --no-default-features --features lnbits
 
   msrv:
     name: MSRV (1.95)
