@@ -50,6 +50,23 @@ fn the_board_runs_an_image_from_the_start_of_flash() {
     assert_eq!(w.entropy().len(), 1);
 }
 
+/// The Shield models: the same board with the smartcard slot on USART2;
+/// it composes, runs, saves and loads.
+#[test]
+fn the_shield_boards_build_and_run() {
+    for id in ["specter-shield", "specter-shield-lite"] {
+        let mut w = open(id, &image()).expect("board builds");
+        w.run_for(2_000_000).expect("runs");
+        assert!(w.diag().contains("pc=0x08000040"), "{id}: {}", w.diag());
+        let state = w.save_board().expect("saves");
+        w.load_board(&state).expect("loads");
+        w.run_for(1_000_000).expect("runs on");
+        w.power_cycle().expect("power cycle");
+        w.run_for(1_000_000).expect("runs after the power cycle");
+        assert_eq!(w.entropy().len(), 1);
+    }
+}
+
 #[test]
 fn not_an_initial_firmware_is_refused() {
     // An upgrade file starts with its own header, not a vector table.

@@ -23,6 +23,7 @@ communication, security model), UM1932 and the part datasheets.
 | USB | OTG FS on bus `usb`, the host on the CDC data interface. The firmware leaves USB off (`pyb.usb_mode(None)` at boot) until *Device settings → Communication → USB communication* is switched on and the device rebooted; it then serves its text protocol only with VBUS high on PA9 and once the host has opened the port (DTR/RTS: `SET_CONTROL_LINE_STATE`, which the board's host sends after configuring the device, as a PC's serial driver does). `fingerprint`, `xpub`, `showaddr` answered (`usb line`, `capture NAME usb`) | `restore.wlt` |
 | save states | the machine (touch contacts and the scanner's queued codes are device state in it) and the USB host; saved, loaded and run on, bit for bit the straight run | `tests/save_state.rs` (synthetic, and the published image with `WLTEMU_SPECTER_BIN`) |
 | microSD | the SDIO socket with `sd.card`, 32 MiB, empty at power-on; `Wallet::insert_card`/`card`/`eject_card` (scenario `card` steps); its detect switch on PG2 (UM1932 Rev 5 §4.8), high while empty | `tests/specter.rs` (in, out, power cycle, save state) |
+| Specter Shield, Shield Lite | `specter-shield`, `specter-shield-lite`: the same board with the Shield's smartcard slot (*Specter Shield*, below). With a card in, the firmware keeps its PIN and key on it: the card's ATR, T=1, the MemoryCard applet's secure channel, the PIN set on the card, the key saved to it encrypted and loaded back after a power cycle | `scenarios/specter-diy/smartcard.wlt`; unit tests of `src/wallet/specter/smartcard.rs` (Specter's host side of the channel played against the card; T=1 framing); `tests/specter.rs` |
 
 ## Firmware
 
@@ -173,6 +174,12 @@ carries only the transaction and the partial signatures, as Specter's
 `docs/communication.md` says; `btc psbt ... spends ...` finalizes and
 verifies it from the spent outputs given.
 
+Sources read for the Shield (MIT): its `shield/` and `shield-lite/`
+folders (schematics, BOM), `docs/shield.md`, `docs/shield-lite.md`,
+`src/keystore/memorycard.py` and `src/keystore/javacard/`, the `uscard`
+module (diybitcoinhardware/f469-disco `usermods/scard`), and
+cryptoadvance/specter-javacard's applets.
+
 Sources read for this (MIT, after the black-box runs): Specter's
 `docs/communication.md`; `boot/main/boot.py`, `src/main.py` and
 `src/platform.py` (v1.10.5) for the storage paths and `usb_connected()`
@@ -181,6 +188,87 @@ CTS flow control; the `STM32F469DISC`
 board of its MicroPython fork (`diybitcoinhardware/micropython`,
 `ports/stm32/boards/STM32F469DISC/`, `ports/stm32/qspi.c`, `main.c`) for
 how `/qspi` is mounted and read.
+
+## Specter Shield
+
+The Shield (specter-diy `shield/`, MIT: its BOM, `01_Structure_Diagram`,
+`02_Power`, `03_Peripherals`; docs/shield.md) is a board on the DISCO's
+Arduino headers with a GM65-S scanner, a smartcard slot behind an
+**ST8034HNQR** smartcard interface, and a battery (BQ25060 charger,
+STC3100 gauge on I2C1 at 0x70, a TPS63060 to 6.5 V, a power button with a
+hold line on PB15 and its press on PB1). The **Shield Lite**
+(docs/shield-lite.md, "Work in Progress") keeps the scanner and the slot
+(an ST8034HNQR or ST8034ATDT design, both in `shield-lite/`) and drops the
+battery.
+
+**The slot, as the firmware drives it** (Specter `src/keystore/javacard/
+util.py`, and its `uscard` module: diybitcoinhardware/f469-disco
+`usermods/scard`, MIT; all read): USART2 in Smartcard mode (`CR3.SCEN`,
+9 bits with even parity, 1.5 stop bits, guard time 16, NACK off, the card's
+clock PCLK1 / 2·PSC at most 5 MHz, 372 clocks an ETU), I/O on PA2 (open
+drain) and CLK on PA4; RST on PG10 (low: reset), power on PC5 (low: on,
+the ST8034's CMDVCCN), presence on PC2 (high: a card, the ST8034's OFFN,
+read with a pull-down). The schematic agrees as far as its text goes:
+the Arduino headers bring PA2 (USART2_TX, CN6), PA4 (USART2_CK, CN7), PC2
+and PC5 (CN7) and PG10 to the Shield, beside its SC_IO, SC_CLK, SC_nOFF,
+SC_nCMDVCC and SC_RST nets; which net meets which pin is read from the
+firmware, not traced on the drawing [?]. The driver hears its own characters on the one
+line and drops them (`suppress_loopback`), reads the ATR until 200 ms of
+silence, sends a PPS for T=1 when TA2 is absent, sets IFSD to 254 and then
+exchanges T=1 blocks (LRC, chaining, R-blocks, RESYNCH).
+
+**The firmware** (`src/keystore/memorycard.py`, `src/keystore/javacard/
+applets/`, read): with a card in at start-up the `MemoryCard` keystore is
+taken before the SD one: it selects the applet (AID `B00B5111CB01`),
+opens its secure channel ("es": an ephemeral host key against the card's
+static secp256k1 key, the card's nonce, keys `SHA-256("card_aes"|...)`,
+AES-256-CBC, HMAC-SHA256 truncated to 14 bytes, the card's ECDSA
+signature over its nonce and MAC), reads the PIN status, and sets or
+checks the PIN on the card (as SHA-256 of the PIN). The anti-phishing words
+come from the device's secret and the card's key. "Smartcard storage"
+saves the key's entropy to the card, encrypted with a key only the device
+holds (`tagged_hash("scenc", secret)`) or in plain text; "Load key from
+smartcard" reads it back after the PIN.
+
+**The model** (`machines/specter-shield.board`, appended to the DIY's
+wiring; `src/wallet/specter/smartcard.rs`): USART2 moves from the MCU
+file's console to a `scard` link, under `timing = "brr"` on PCLK1 with
+`smartcard-echo`; `specter.smartcard` takes CMDVCCN and RSTIN and drives
+OFFN. Two declared stand-ins in it:
+
+- the **ST8034** as its three logic pins, a **stop-gap** for
+  [rsemu#307](https://github.com/rsemu/rsemu/issues/307): powered while
+  CMDVCCN is low, reset while RSTIN is low, OFFN high with a card in. Its
+  activation sequence, supply selection, clock divider and faults are not
+  modelled.
+- the **card**: ISO/IEC 7816-3 (an ATR, the PPS echoed, T=1 with LRC,
+  chaining both ways, IFS, RESYNCH and ABORT S-blocks, R-blocks for a bad
+  block) and, at APDU level, Specter's `MemoryCardApplet`
+  (cryptoadvance/specter-javacard, MIT, read): SELECT, `GET_CARD_PUBKEY`,
+  the secure channel in its three modes, `GET_RANDOM`, `CLOSE`, and inside
+  the channel echo, random, the PIN commands (status, unlock, lock,
+  change, set, unset; ten attempts, kept across power cycles) and the
+  255-byte storage, with the applet's error codes. The JCOP card OS cannot
+  run, so this is a **protocol-level stand-in**. Its static key and its
+  randomness are **minted** from the machine seed (`seed`), never a real
+  card's; its EEPROM (key, PIN, attempts, secret) is in the save state and
+  survives a power cycle of the board.
+
+The ATR is JCOP's published form with "JCOP3" as its historical bytes
+[?]: the J3H145's own was not captured. Not modelled: insertion and
+removal (a card is in from power-on), the ATR's delay and the card's
+processing time (it answers at once: a JCOP takes tens of milliseconds for
+an ECDH), WTX, parity errors, the card's clock as a wire, GlobalPlatform
+card management, and the battery: the STC3100 gauge does not answer, so
+the firmware shows no battery level (`platform.get_battery_status`), on
+the Shield as on the Lite, which is right only for the Lite.
+
+**Run** (2026-12-16, 1.10.5): `smartcard.wlt` from power-on, 210 s
+virtual: the first PIN screen reads "using smartcard" at 16.6 s (the DIY's
+at 16.0 s: the card's connection and channel), the PIN set on the card,
+"abandon x11 about" typed in, the key saved to the card encrypted, a power
+cycle (the same anti-phishing words), the PIN, "Load key from smartcard",
+and the phrase shown again checked against its fingerprint, 73c5da0a.
 
 ## Not modelled / open questions
 
@@ -195,7 +283,11 @@ how `/qspi` is mounted and read.
 - The power button: "Press power button to reboot" is a power cycle (the
   `replug` step). The DISCO's reset (NRST) and user (PA0) buttons are not
   inputs yet.
-- The Shield / Shield Lite (smartcard, battery) are not modelled.
+- The Shield's battery (BQ25060, STC3100 gauge, power button and hold
+  line) is not modelled; its smartcard slot is (*Specter Shield*). The
+  ST8034 waits for rsemu#307. Which card Specter users run (J3H145 is the
+  one the applets are tested on) and its real ATR [?]; whether the Shield
+  Lite fits its ST8034 in QFN or SO, and its scanner (GM65 or GM805) [?].
 - rsemu's JIT (`wltemu --engine jit`, docs/automation.md "Engines"): faster
   than the interpreter since rsemu 0.0.30 closed
   [rsemu#220](https://github.com/rsemu/rsemu/issues/220) (blocks through

@@ -20,7 +20,8 @@ compared across versions, and driven by scripts.
 - **Foundation**: Passport Founder's Edition, Passport (Batch 2)
 - **Krux**: M5StickV, Maix Amigo, Maix Dock, Maix Cube, Yahboom K210 module,
   WonderMV, WonderK PRO, TZT, Embed Fire
-- **Specter DIY** (STM32F469 Discovery)
+- **Specter DIY** (STM32F469 Discovery), alone or with the Specter Shield or
+  Shield Lite (its smartcard slot)
 - **Blockstream Jade**: v1.0, v1.1, Plus, Core
 - **KeepKey**
 - **LNbits hardware wallet** (Bowser): on the LILYGO T-Display; the

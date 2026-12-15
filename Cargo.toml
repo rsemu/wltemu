@@ -317,6 +317,13 @@ specter = [
     "rsemu-dev-periph/dev-gm65",
     "rsemu-dev-stm32/dev-stm32-sdio",
     "rsemu-dev-usb/dev-usb-dwc2",
+    # The Shield's smartcard: the MemoryCard applet's secure channel is
+    # secp256k1 ECDH and ECDSA, SHA-256, HMAC and AES-256-CBC
+    # (src/wallet/specter/smartcard.rs).
+    "dep:purecrypto",
+    "purecrypto/hash",
+    "purecrypto/hazmat-secp256k1",
+    "purecrypto/cipher",
     # The crates the board code names directly.
     "rsemu-bus/bus-i2c",
     "rsemu-bus/bus-spi",

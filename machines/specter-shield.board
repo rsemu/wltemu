@@ -1,0 +1,37 @@
+  # The Specter Shield on the Specter DIY: its smartcard slot.
+  #
+  # Appended to machines/specter-diy.board by src/wallet/specter.rs for the
+  # `specter-shield` and `specter-shield-lite` models. Sources: the Shield's
+  # schematic (cryptoadvance/specter-diy `shield/03_Peripherals.pdf`, MIT:
+  # U6 ST8034HNQR, J8 the card slot, the Arduino headers CN5-CN8 and the
+  # Morpho-side J9-J13), its BOM, and the pins Specter's firmware drives
+  # (`src/keystore/javacard/util.py`: USART2, I/O PA2, CLK PA4, RST PG10,
+  # presence PC2, power PC5; its `uscard` module, f469-disco
+  # `usermods/scard`, for their polarities: RST active low, presence active
+  # high, power active low).
+  #
+  # The ST8034 is a stop-gap (rsemu#307): `specter.smartcard` takes its
+  # three logic pins, and puts a card running Specter's MemoryCard applet
+  # behind them at APDU level (src/wallet/specter/smartcard.rs).
+
+  # -- USART2 in Smartcard mode -----------------------------------------------
+  #
+  # PA2 (USART2_TX, AF7, open drain) is the card's single I/O line through
+  # the ST8034's I/OUC; PA4 (USART2_CK) its clock in. The MCU file's
+  # USART2 is put on the `scard` link by src/wallet/specter.rs, with its
+  # receiver hearing its own frames (`smartcard-echo`): in Smartcard mode
+  # the one I/O line carries both directions (ST RM0090, the USART's
+  # Smartcard mode), so the MCU hears what it sends, and Specter's driver
+  # discards that echo (`suppress_loopback`). The card's clock is not a wire
+  # here: the card answers on the USART's own character timing.
+  object scard "specter.smartcard" { link = "scard", clock = hse, seed = seed }
+
+  # -- the ST8034's logic pins --------------------------------------------------
+  #
+  # CMDVCCN on PC5, RSTIN on PG10, both outputs of the MCU, with the board's
+  # 10 kOhm pull-ups (R-network beside U6 on the schematic [?]: the
+  # firmware drives them push-pull before it needs them). OFFN on PC2, which
+  # the firmware reads with its pull-down: high while a card is in.
+  wire gpioc.p5  -> scard.cmdvcc { pull = "up" }
+  wire gpiog.p10 -> scard.rstin  { pull = "up" }
+  wire scard.off -> gpioc.in2

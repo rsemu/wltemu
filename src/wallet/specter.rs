@@ -8,8 +8,17 @@
 //!
 //! The firmware is MIT; it is run, not read (docs/wallets/specter.md lists
 //! what was consulted).
+//!
+//! The **Specter Shield** and **Shield Lite** (`specter-shield`,
+//! `specter-shield-lite`) are the same board with the Shield's smartcard
+//! slot on it: `machines/specter-shield.board` appended to the DIY's
+//! wiring, USART2 in Smartcard mode on the slot's link, and
+//! [`smartcard`]'s card behind it.
+
+pub mod smartcard;
 
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -34,13 +43,31 @@ const SCANNER: &str = "scanner";
 /// data interface's bulk endpoints.
 const CDC_DATA: u8 = 0x0a;
 
+/// The Shield's smartcard slot, appended to [`FRAGMENT`] on the Shield
+/// models.
+const SHIELD_FRAGMENT: &str = include_str!("../../machines/specter-shield.board");
+
 /// What the board changes inside the MCU file: USART6 on the scanner's link
 /// rather than a host character port.
-const EDITS: &[crate::board::Edit] = &[crate::board::Edit {
+const EDIT_QR: crate::board::Edit = crate::board::Edit {
     find: "object usart6 \"st.usart\" { clock = uartclk / 160, variant = \"f4\", port = \"usart6\" }",
     replace: "object usart6 \"st.usart\" { clock = uartclk / 160, variant = \"f4\", link = \"qr\" }",
     why: "USART6 wired to the QR scanner",
-}];
+};
+const EDITS: &[crate::board::Edit] = &[EDIT_QR];
+
+/// The Shield's changes besides: USART2, the MCU file's console, on the
+/// smartcard slot's link, timed by its programmed bit rate on APB1's clock
+/// (the card's 372 clocks an ETU: ISO/IEC 7816-3), its receiver hearing its
+/// own frames on the one I/O line.
+const SHIELD_EDITS: &[crate::board::Edit] = &[
+    EDIT_QR,
+    crate::board::Edit {
+        find: "  object usart2 \"st.usart\" {\n    clock   = uartclk / 160\n    port    = console\n    variant = \"f4\"\n  }",
+        replace: "  object usart2 \"st.usart\" {\n    clock   = pclk1\n    timing  = \"brr\"\n    link    = \"scard\"\n    smartcard-echo = true\n    variant = \"f4\"\n  }",
+        why: "USART2 on the Shield's smartcard slot, in Smartcard mode",
+    },
+];
 
 /// The layout of the board's save-state section.
 const STATE_TAG: &str = "specter-diy/3";
@@ -83,16 +110,30 @@ pub fn flash_image(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(flash)
 }
 
+/// Whether a model carries the Shield's smartcard slot.
+fn has_shield(model: &Model) -> bool {
+    matches!(model.id, "specter-shield" | "specter-shield-lite")
+}
+
 pub(crate) fn open(
     model: &'static Model,
     bytes: &[u8],
     engine: crate::wallet::Engine,
 ) -> Result<Box<dyn Wallet>> {
+    let shield = has_shield(model);
+    let fragment = if shield {
+        let mut f = String::from(FRAGMENT);
+        f.push('\n');
+        f.push_str(SHIELD_FRAGMENT);
+        f
+    } else {
+        String::from(FRAGMENT)
+    };
     let board = Board::build(Spec {
         name: model.id,
         mcu: MCU,
-        edits: EDITS,
-        fragment: FRAGMENT,
+        edits: if shield { SHIELD_EDITS } else { EDITS },
+        fragment: &fragment,
         media: vec![("firmware", flash_image(bytes)?)],
         entropy: ENTROPY,
         touch: Some(TOUCH),
@@ -100,7 +141,7 @@ pub(crate) fn open(
         ptc: None,
         usb: Some(("usb", Some(CDC_DATA))),
         sd_slot: Some("sd0"),
-        install: None,
+        install: shield.then_some(smartcard::install as super::specter_board::Install),
         panel: true,
         engine,
     })?;

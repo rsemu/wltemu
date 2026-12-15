@@ -1794,6 +1794,69 @@ pub static MODELS: &[Model] = &[
         }],
         status: Status::Runs,
     },
+    // The Specter Shield: an Arduino-header board on the same DISCO, with a
+    // GM65-S scanner, a smartcard slot behind an ST8034HN and a battery
+    // (BQ25060 charger, STC3100 gauge) (specter-diy `shield/`, its BOM and
+    // schematics, MIT; docs/shield.md). The firmware keeps its secrets on
+    // the card when one is in (its `MemoryCard` keystore). The card runs
+    // Specter's MIT JavaCard applet on a closed JCOP card OS: an APDU-level
+    // stand-in here (src/wallet/specter/smartcard.rs), and the ST8034 a
+    // stop-gap for rsemu#307.
+    Model {
+        id: "specter-shield",
+        vendor: Vendor::CryptoAdvance,
+        name: "Specter DIY with Specter Shield",
+        internal: "STM32F469I-DISCO + Specter Shield",
+        year: 2020,
+        mcu: SPECTER_MCU,
+        secure: &[SPECTER_CARD],
+        other: &[
+            SPECTER_QSPI,
+            Chip {
+                part: "GM65-S",
+                role: "QR codes in, on USART6 (the Shield's QR_UART, PG9/PG14)",
+                trng: false,
+            },
+            SPECTER_ST8034,
+            Chip {
+                part: "BQ25060 + STC3100 (not modelled)",
+                role: "battery charger and gauge (I2C1, 0x70): no battery here",
+                trng: false,
+            },
+            SPECTER_SD,
+        ],
+        display: SPECTER_DISPLAY,
+        input: &[Input::Touch("FT6x06")],
+        firmware: SPECTER_FIRMWARE,
+        status: Status::Runs,
+    },
+    // The Shield Lite: the Shield's QR scanner and smartcard slot at a lower
+    // cost, without its battery (VIN exposed instead): specter-diy
+    // docs/shield-lite.md, "Work in Progress". Its ST8034 in QFN (the
+    // `ST8034HNQR` design) or SO (`ST8034ATDT`) [?], on the Shield's pins.
+    Model {
+        id: "specter-shield-lite",
+        vendor: Vendor::CryptoAdvance,
+        name: "Specter DIY with Specter Shield Lite",
+        internal: "STM32F469I-DISCO + Specter Shield Lite",
+        year: 2023,
+        mcu: SPECTER_MCU,
+        secure: &[SPECTER_CARD],
+        other: &[
+            SPECTER_QSPI,
+            Chip {
+                part: "GM65-S [?]",
+                role: "QR codes in, on USART6 (PG9/PG14)",
+                trng: false,
+            },
+            SPECTER_ST8034,
+            SPECTER_SD,
+        ],
+        display: SPECTER_DISPLAY,
+        input: &[Input::Touch("FT6x06")],
+        firmware: SPECTER_FIRMWARE,
+        status: Status::Runs,
+    },
     // ---- KeepKey -----------------------------------------------------------
     // Firmware LGPL-3.0, derived from Trezor's GPL code: never read
     // (CLAUDE.md). Hardware from the KeepKey DIY guide (keepkey/keepkey-diy,
@@ -2144,6 +2207,46 @@ const JADE_V1_PARTS: &[Chip] = &[
         trng: false,
     },
 ];
+// The Specter DIY's parts the Shield models share.
+const SPECTER_MCU: Chip = Chip {
+    part: "STM32F469NIH6",
+    role: "Cortex-M4F @ 180 MHz",
+    trng: true,
+};
+const SPECTER_QSPI: Chip = Chip {
+    part: "N25Q128A",
+    role: "16 MiB QSPI NOR",
+    trng: false,
+};
+const SPECTER_SD: Chip = Chip {
+    part: "microSD",
+    role: "upgrades, backups",
+    trng: false,
+};
+const SPECTER_DISPLAY: Display = Display {
+    controller: "OTM8009A (NT35510 on later boards [?])",
+    width: 480,
+    height: 800,
+    format: PixelFormat::Rgb565,
+};
+const SPECTER_FIRMWARE: &[FirmwareSource] = &[FirmwareSource::GithubReleases {
+    label: "Specter",
+    repo: "cryptoadvance/specter-diy",
+    prefix: "initial_firmware_",
+}];
+// The card's own TRNG feeds only its nonces here, from the model's DRBG
+// minted under the board's seed: no entropy meter, so not counted.
+const SPECTER_CARD: Chip = Chip {
+    part: "JavaCard (NXP JCOP3 J3H145, Specter's tested card [?]; MemoryCard applet: APDU-level stand-in)",
+    role: "smartcard: PIN, the key's (encrypted) secret",
+    trng: false,
+};
+const SPECTER_ST8034: Chip = Chip {
+    part: "ST8034HN (stop-gap: rsemu#307)",
+    role: "smartcard interface: USART2 in Smartcard mode, CMDVCCN PC5, RSTIN PG10, OFFN PC2",
+    trng: false,
+};
+
 // A 1.14" IPS panel (BoM: ZJY_IPS_1_14_LCD), 135 x 240 of glass, which Jade
 // drives in landscape.
 const JADE_V1_DISPLAY: Display = Display {

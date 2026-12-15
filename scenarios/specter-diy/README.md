@@ -14,18 +14,22 @@ uses a local file. Never commit images.
 | `passphrase.wlt` | `setup.inc`, `abandon.inc`, then Settings, "Enter passphrase", TREZOR typed on the passphrase keyboard (shift, then the letters), Done | the fingerprint (`b4e3f5ed`), m/84h/0h/0h xpub and first address over USB against BIP-39's seed for the passphrase |
 | `restore.wlt` | `setup.inc`: `boot.wlt`, a snapshot at the PIN screen, a confirmation that does not match, back to the snapshot, the PIN read off the scrambled keypad and typed twice (`tap-match`); USB switched on in Device settings and the reboot the device asks for (its software reset, the PIN again); then `abandon.inc`: "Enter recovery phrase", "abandon x11 about" typed on the touch keyboard; then the USB text protocol and the QR scanner | the master fingerprint, the m/84h/0h/0h xpub and the first receive address against outscript's BIP-32; a PSBT shown to the scanner, confirmed on the review, the signed PSBT read back off the screen (`capture NAME qr`) and its transaction verified under Bitcoin Core's script rules (`btc psbt`) |
 
+| `smartcard.wlt` | the Specter Shield (`specter-shield`; `--model specter-shield-lite` the same): with a card in the slot the PIN is set on the card ("using smartcard"), "abandon x11 about" typed in, Settings, "Smartcard storage", "Save key to the card", "Encrypt"; a power cycle (the same anti-phishing words: the card's key), the PIN, "Load key from smartcard" | the words shown again after the load: a valid mnemonic with the vector's fingerprint, 73c5da0a |
+
 ```sh
 cd scenarios/specter-diy
 wltemu script boot.wlt --out /tmp/specter-boot
 wltemu script restore.wlt --out /tmp/specter-restore   # needs specter-diy.glyphs
 wltemu script onboarding.wlt --out /tmp/specter-onboarding
 wltemu script passphrase.wlt --out /tmp/specter-passphrase
+wltemu script smartcard.wlt --out /tmp/specter-smartcard   # the Shield
 ```
 
 `boot.wlt` is about 16 s of virtual time, a minute or so of host time on
 the interpreter. `restore.wlt` is about 195 s,
 nine to ten minutes (an M-series Mac); `onboarding.wlt` about 110 s and
-`passphrase.wlt` about 200 s. With `--prefix-state DIR` the scenarios
+`passphrase.wlt` about 200 s, `smartcard.wlt` about 210 s (seven
+minutes on a loaded host). With `--prefix-state DIR` the scenarios
 share `setup.inc`'s `usb-on` and `abandon.inc`'s `keyed` checkpoints, so
 after one run the others take seconds to a minute or two. `unsigned.psbt` is the
 PSBT it signs (the Coldcard scenarios' one; `tests/specter.rs` keeps it the
