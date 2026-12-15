@@ -259,9 +259,10 @@ const CLASSIC1S: Board = Board {
 /// images. What tells the firmware it is a Pure is its BLE co-processor's
 /// hardware version, 984 (*from the image's code*; [`ble::HW_VERSION_PURE`],
 /// docs/wallets/onekey.md, *Classic 1S Pure*): the same wiring with that
-/// one parameter.
+/// parameter, and no battery for the co-processor to report (the firmware
+/// draws none on a 984 board whatever it is told).
 const CLASSIC1S_PURE: Board = Board {
-    params: &[("ble-hw-version", "984")],
+    params: &[("ble-hw-version", "984"), ("ble-battery", "none")],
     ..CLASSIC1S
 };
 

@@ -20,7 +20,8 @@
 //!
 //! | frame | who | answer |
 //! |---|---|---|
-//! | `04 01 01`, `05 01 01` | Classic bootloader, repeated | none modelled |
+//! | `04 01 01` | Classic bootloader and both applications, repeated until answered | none modelled |
+//! | `05 01 01` | get the battery level | `05 01` + bars, 0 (empty) to 4 (full), with a `battery` declared; none without (the Classic, the Pure) |
 //! | `06 01 01` | get version | `06 05 "1.5.3"` [?] |
 //! | `0B 00` | 1S application, first boot: get the public key | `0B 40` + X ‖ Y |
 //! | `0B 01` | 1S application, first boot: lock the public key | `0B 01 00` (status 0: done) |
@@ -31,8 +32,18 @@
 //! `seed` ([`Ble::public_key`]); the signature is ECDSA over the SHA-256 of
 //! the 16 bytes, which the application checks against the public key it
 //! pinned in its flash OTP on first boot (*from the image's code*;
-//! docs/wallets/onekey.md, *BLE co-processor*). Everything else is not
-//! modelled: the model records the frames ([`Ble::take_log`]) and a bring-up
+//! docs/wallets/onekey.md, *BLE co-processor*).
+//!
+//! The battery level is a declared, fixed number of bars (`battery`): the
+//! 1S application draws bars 0-4 (icons at 0x0818A870-0x0818A890) and
+//! nothing for a level past 4 or none at all (0x0801CF28), puts the level in
+//! `Features` (0x0801DCDA), and, off USB power, stops at a low-battery screen
+//! at 1 or less (0x08017D40). The co-processor's own firmware (published
+//! `bluetooth-firmware-classic` 1.5.4) makes the same 0-4 from its battery
+//! ADC and answers `05` from it. Charging is no co-processor message: the
+//! MCU takes USB power from its PC8 and animates the bars from the level up
+//! to 4 while it is high (0x0802AF00; all *from the image's code*).
+//! Everything else is not modelled: the model records the frames ([`Ble::take_log`]) and a bring-up
 //! tool can answer by hand ([`Ble::script_answer`]).
 
 use alloc::boxed::Box;
@@ -81,6 +92,9 @@ struct State {
     pro: bool,
     /// The hardware version `0F 01 01` answers (`hw-version`).
     hw_version: u16,
+    /// The battery level `05 01 01` answers, in bars (0-4), if the board
+    /// declares a battery (`battery`).
+    battery: Option<u8>,
 }
 
 impl State {
@@ -113,7 +127,7 @@ impl State {
                 let reply = if self.pro {
                     super::blepro::answer(&self.key, &payload)
                 } else {
-                    answer(&self.key, self.hw_version, &payload)
+                    answer(&self.key, self.hw_version, self.battery, &payload)
                 };
                 if self.log.len() < 4096 {
                     self.log.push(payload);
@@ -140,10 +154,19 @@ impl State {
 /// beside its "Please update BLE"; 1.5.3 is the newest it names.
 pub const VERSION: &str = "1.5.3";
 
-/// The hardware version the model reports by default [?]. The 1S
-/// application takes only 984, 2072 or 3300 (anything else and it asks
-/// again). Which of 2072 and 3300 a Classic 1S reports is not known.
+/// The hardware version the model reports by default. The 1S application
+/// and its bootloader take only 984, 2072 or 3300 (anything else and they
+/// ask again) and tell only 984 apart. The co-processor's firmware
+/// (`bluetooth-firmware-classic` 1.5.3 on, *from the image's code*) makes
+/// the number from the voltage on a board-identity pin, in mV: 886-1082
+/// gives 984, 1865-2279 gives 2072, 2970-3630 gives 3300; only 2072 boards
+/// get its thermistor charging window. So both are 1S boards (3300 the pin
+/// at the rail), which one a given unit is depends on its board revision.
 pub const HW_VERSION: u16 = 3300;
+
+/// The battery levels `battery` takes: none (no answer), or bars, empty to
+/// full. The 1S application draws 0-4 (*from the image's code*, 0x0801CF28).
+pub const BATTERY_LEVELS: &[&str] = &["none", "0", "1", "2", "3", "4"];
 
 /// The hardware version of the Classic 1S Pure's co-processor: 984 is what
 /// makes the 1S firmware a Pure (*from the image's code*, application
@@ -183,8 +206,11 @@ pub(super) fn public_key(key: &[u8; 32]) -> Option<[u8; 64]> {
 /// byte 4 as its command, byte 5 as the length of what follows
 /// (docs/wallets/onekey.md, *BLE co-processor*). Requests are `CMD LEN
 /// ARG..` for the queries, `CMD ARG..` for the key commands.
-fn answer(key: &[u8; 32], hw_version: u16, request: &[u8]) -> Option<Vec<u8>> {
+fn answer(key: &[u8; 32], hw_version: u16, battery: Option<u8>, request: &[u8]) -> Option<Vec<u8>> {
     match request {
+        // Get the battery level: one byte, bars 0-4; nothing without a
+        // battery.
+        [0x05, 0x01, 0x01] => battery.map(|bars| vec![0x05, 0x01, bars]),
         // Get version: the version string, at most 14 bytes.
         [0x06, 0x01, 0x01] => {
             let mut a = vec![0x06, VERSION.len() as u8];
@@ -247,6 +273,10 @@ impl Ble {
         let variant = r.or_enum("variant", "classic", &["classic", "pro"])?;
         let pro = variant == "pro";
         let hw_version = r.or_range("hw-version", u64::from(HW_VERSION), 0..=0xffff)? as u16;
+        let battery = r
+            .or_enum("battery", "none", BATTERY_LEVELS)?
+            .parse::<u8>()
+            .ok();
         r.finish()?;
         let side = Side::parse(side).unwrap_or(Side::B);
         Ok(Ble {
@@ -257,6 +287,7 @@ impl Ble {
                     key: mint_key(seed),
                     pro,
                     hw_version,
+                    battery,
                     ..State::default()
                 },
             ),
@@ -345,6 +376,12 @@ static CLASS: DeviceClass = DeviceClass {
             required: false,
             summary: "the hardware version `0F 01 01` answers (default 3300; 984 on the Classic 1S Pure)",
         },
+        PropertySpec {
+            name: "battery",
+            kind: ValueKind::Str,
+            required: false,
+            summary: "the battery level `05 01 01` answers, in bars: \"0\" (empty) to \"4\" (full), or \"none\" (default: no answer)",
+        },
     ],
     construct: |props| Ok(Box::new(Ble::new(props)?)),
 };
@@ -414,7 +451,8 @@ pub fn install(
             .prop(PropSchema::new("side", ValueKind::Str))
             .prop(PropSchema::new("seed", ValueKind::Uint))
             .prop(PropSchema::new("variant", ValueKind::Str))
-            .prop(PropSchema::new("hw-version", ValueKind::Uint).range(0, 0xffff)),
+            .prop(PropSchema::new("hw-version", ValueKind::Uint).range(0, 0xffff))
+            .prop(PropSchema::new("battery", ValueKind::Str)),
     );
     bindings.bind(CLASS_NAME, move |props| {
         let dev = Arc::new(Ble::new(props)?);
@@ -467,15 +505,16 @@ mod tests {
         // The key commands: the public key, its lock, a signature that
         // verifies against it over SHA-256 of the challenge.
         let key = mint_key(1);
-        let pk = answer(&key, HW_VERSION, &[0x0B, 0x00]).unwrap();
+        let pk = answer(&key, HW_VERSION, None, &[0x0B, 0x00]).unwrap();
         assert_eq!(&pk[..2], &[0x0B, 0x40]);
         assert_eq!(
-            answer(&key, HW_VERSION, &[0x0B, 0x01]),
+            answer(&key, HW_VERSION, None, &[0x0B, 0x01]),
             Some(vec![0x0B, 0x01, 0x00])
         );
         let sig = answer(
             &key,
             HW_VERSION,
+            None,
             &[0x0C, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
         )
         .unwrap();
@@ -493,13 +532,19 @@ mod tests {
                 .is_ok()
         );
         assert_eq!(
-            answer(&key, HW_VERSION, &[0x0F, 0x01, 0x01]),
+            answer(&key, HW_VERSION, None, &[0x0F, 0x01, 0x01]),
             Some(vec![0x0F, 0x02, 0xE4, 0x0C])
         );
         // The Pure's: 984, little-endian.
         assert_eq!(
-            answer(&key, HW_VERSION_PURE, &[0x0F, 0x01, 0x01]),
+            answer(&key, HW_VERSION_PURE, None, &[0x0F, 0x01, 0x01]),
             Some(vec![0x0F, 0x02, 0xD8, 0x03])
+        );
+        // The battery: bars when one is declared, no answer without.
+        assert_eq!(answer(&key, HW_VERSION, None, &[0x05, 0x01, 0x01]), None);
+        assert_eq!(
+            answer(&key, HW_VERSION, Some(3), &[0x05, 0x01, 0x01]),
+            Some(vec![0x05, 0x01, 0x03])
         );
         // Requests the model does not know get no answer.
         let mut s = State::default();

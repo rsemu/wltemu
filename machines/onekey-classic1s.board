@@ -88,6 +88,16 @@
   # on: 984 makes it a Classic 1S Pure, the 1S without a battery (the
   # device's name, no battery in the status bar; *from the image's code*,
   # docs/wallets/onekey.md, *Classic 1S Pure*). The Pure is this board with
-  # `ble-hw-version = 984` (src/wallet/onekey.rs); 3300 [?] for the 1S.
+  # `ble-hw-version = 984` (src/wallet/onekey.rs). The co-processor's own
+  # firmware makes the number from the voltage on a board-identity pin:
+  # 3300 (the pin at the rail) and 2072 are both 1S boards, which the MCU
+  # treats alike (docs/wallets/onekey.md, *BLE co-processor*); 3300 here.
+  #
+  # Its battery: the level `05 01 01` answers, in bars, "0" (empty) to "4"
+  # (full), or "none". The 1S has a 110 mAh cell, full here; the Pure has
+  # none (src/wallet/onekey.rs). Charging is not the co-processor's to say:
+  # the MCU senses USB power on PC8 (one of the pulled-up inputs above, so
+  # always powered here) and animates the bars up to full while it is.
   param ble-hw-version = 3300
-  object ble "onekey.ble" { link = "ble", clock = hse, seed = seed, hw-version = ble-hw-version }
+  param ble-battery = "4"
+  object ble "onekey.ble" { link = "ble", clock = hse, seed = seed, hw-version = ble-hw-version, battery = ble-battery }
