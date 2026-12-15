@@ -30,7 +30,7 @@ required-features = ["cli"]
 [features]
 # The binary's set: the CLI and every wallet family. An embedder turns the
 # defaults off and names the wallets it wants.
-default = ["cli", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "seedsigner", "lnbits"]
+default = ["cli", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "seedsigner", "lnbits", "cardware"]
 
 # The standard library. Everything under `src/` except the CLI and the host
 # glue is meant to stay `no_std + alloc`, like rsemu's emulation core. Each
@@ -429,6 +429,23 @@ lnbits = [
     "rsemu-dev-periph/dev-keypad-matrix",
 ]
 
+# Cardware (`cardware-wallet/cardware-hardware`, MIT + Commons Clause): an
+# STM32H743VIT6 with a 128 x 160 ST7735 TFT on SPI1, an OV2640 camera on
+# the DCMI (QR codes and video entropy), an OPTIGA Trust M on I2C2 and four
+# buttons. No image is published: the user builds the firmware from source
+# (docs/firmware.md, *Cardware*) and supplies it. docs/wallets/cardware.md.
+cardware = [
+    "rsemu-dev-stm32/machine-stm32h743",
+    "rsemu-cpu-arm/cpu-arm-v7m-fp",
+    "rsemu-dev-secure/dev-optiga",
+    "rsemu-dev-display/dev-st77xx",
+    "rsemu-dev-periph/dev-camera",
+    # The crates the board code names directly.
+    "rsemu-bus/bus-i2c",
+    "rsemu-bus/bus-spi",
+    "rsemu-bus/bus-uart",
+]
+
 # FAT card images (`wltemu::fat`): put files on an SD card image and take
 # them off, for the scenario `card` steps and `wltemu run --card`. Native
 # only (see the fstool comment below).
@@ -453,7 +470,7 @@ jit = [
 wasm = ["std"]
 
 # What the GitHub Pages site is built with: the boundary plus every wallet.
-web = ["wasm", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "seedsigner", "lnbits", "btc"]
+web = ["wasm", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "seedsigner", "lnbits", "cardware", "btc"]
 
 [dependencies]
 # rsemu, the emulation framework, as its 0.2 crates (github.com/rsemu): the

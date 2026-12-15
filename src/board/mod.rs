@@ -125,7 +125,8 @@ fn find_machine(src: &str) -> Option<usize> {
     feature = "passport",
     feature = "bitbox",
     feature = "specter",
-    feature = "keepkey"
+    feature = "keepkey",
+    feature = "cardware"
 ))]
 pub(crate) fn cortex_m(
     props: &rsemu_core::props::Props,
@@ -166,7 +167,8 @@ pub(crate) fn cortex_m(
         feature = "passport",
         feature = "bitbox",
         feature = "specter",
-        feature = "keepkey"
+        feature = "keepkey",
+        feature = "cardware"
     )
 ))]
 pub(crate) fn jit_diag(cpu: &rsemu_cpu_arm::v7m::ArmV7m) -> String {
@@ -189,7 +191,8 @@ pub(crate) fn jit_diag(cpu: &rsemu_cpu_arm::v7m::ArmV7m) -> String {
         feature = "passport",
         feature = "bitbox",
         feature = "specter",
-        feature = "keepkey"
+        feature = "keepkey",
+        feature = "cardware"
     )
 ))]
 pub(crate) fn jit_diag(_cpu: &rsemu_cpu_arm::v7m::ArmV7m) -> String {

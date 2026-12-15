@@ -37,6 +37,8 @@ pub enum Vendor {
     SeedSigner,
     /// LNbits (the "Bowser" hardware wallet), on off-the-shelf ESP32 boards.
     Lnbits,
+    /// Cardware Wallet.
+    Cardware,
 }
 
 impl Vendor {
@@ -55,6 +57,7 @@ impl Vendor {
             Vendor::Blockstream => "Blockstream",
             Vendor::SeedSigner => "SeedSigner",
             Vendor::Lnbits => "LNbits",
+            Vendor::Cardware => "Cardware",
         }
     }
 
@@ -73,6 +76,7 @@ impl Vendor {
             Vendor::Blockstream => "blockstream",
             Vendor::SeedSigner => "seedsigner",
             Vendor::Lnbits => "lnbits",
+            Vendor::Cardware => "cardware",
         }
     }
 }
@@ -2167,6 +2171,51 @@ pub static MODELS: &[Model] = &[
         }],
         status: Status::Planned,
     },
+    // ---- Cardware -------------------------------------------------------------
+    // MIT + Commons Clause (cardware-wallet/cardware-hardware: the firmware,
+    // despite the name, as an STM32CubeIDE project; read, the licence is not
+    // copyleft). No image is published and no schematic or BOM: the parts
+    // are the ones the firmware's drivers and its CubeMX `.ioc` name
+    // (machines/cardware.board). The user builds the firmware and supplies
+    // it (docs/firmware.md, *Cardware*). docs/wallets/cardware.md.
+    Model {
+        id: "cardware",
+        vendor: Vendor::Cardware,
+        name: "Cardware Wallet (Bitcoin-only)",
+        internal: "Cardware_H743",
+        year: 2025,
+        // The .ioc: STM32H743VITx (LQFP100), SYSCLK 480 MHz from the HSI
+        // through PLL1. The firmware never touches the RNG peripheral; its
+        // entropy is the camera's frames or dice rolls (main.cpp).
+        mcu: Chip {
+            part: "STM32H743VIT6",
+            role: "Cortex-M7 @ 480 MHz, 2 MiB flash, 1 MiB SRAM; JPEG codec, DMA2D, DCMI",
+            trng: true,
+        },
+        secure: &[Chip {
+            part: "OPTIGA Trust M [?]",
+            role: "on I2C2 at 0x30: the seed (encrypted), the PIN hash, the settings and the attempt counter in data objects 0xF1D0-0xF1D9",
+            trng: true,
+        }],
+        other: &[Chip {
+            part: "OV2640",
+            role: "camera on the DCMI in JPEG mode, SCCB on I2C1: QR codes (PSBTs) in, video entropy for a new seed",
+            trng: false,
+        }],
+        // ST7735.h: the 128 x 160 ST7735R configuration, portrait.
+        display: Display {
+            controller: "ST7735 [?]",
+            width: 128,
+            height: 160,
+            format: PixelFormat::Rgb565,
+        },
+        // BTN_1 - BTN_4 on PA0 - PA3 (main.h), named by what the screens do
+        // with them (main.cpp): BTN_1 leaves a screen, BTN_2 selects, BTN_3
+        // and BTN_4 move up and down a list.
+        input: &[Input::Buttons(&["back", "ok", "up", "down"])],
+        firmware: &[],
+        status: Status::Runs,
+    },
 ];
 
 // The ESP32 module of the touch boards [?] (no schematic read yet).
@@ -2316,6 +2365,7 @@ mod tests {
                 Vendor::Blockstream => "jade-",
                 Vendor::SeedSigner => "seedsigner",
                 Vendor::Lnbits => "lnbits-",
+                Vendor::Cardware => "cardware",
             };
             assert!(m.id.starts_with(family), "{}", m.id);
             assert!(

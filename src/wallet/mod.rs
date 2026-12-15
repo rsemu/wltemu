@@ -19,6 +19,8 @@ use crate::{Error, Result};
 
 #[cfg(feature = "bitbox")]
 pub mod bitbox;
+#[cfg(feature = "cardware")]
+pub mod cardware;
 #[cfg(feature = "coldcard")]
 pub mod coldcard;
 #[cfg(feature = "jade")]
@@ -261,7 +263,8 @@ impl CameraImage {
         feature = "krux",
         feature = "passport",
         feature = "jade",
-        feature = "seedsigner"
+        feature = "seedsigner",
+        feature = "cardware"
     ))]
     pub(crate) fn into_rsemu(self) -> rsemu_dev_periph::camera::Image {
         let n = self.width as usize * self.height as usize;
@@ -805,6 +808,12 @@ pub fn open_opts(id: &str, image: &[u8], opts: OpenOptions<'_>) -> Result<Box<dy
     if model.vendor == catalog::Vendor::CryptoAdvance {
         let identity = state::Identity::new(model.id, image, None, None);
         let board = specter::open(model, image, engine)?;
+        return Ok(Box::new(Opened { board, identity }));
+    }
+    #[cfg(feature = "cardware")]
+    if model.vendor == catalog::Vendor::Cardware {
+        let identity = state::Identity::new(model.id, image, None, None);
+        let board = cardware::open(model, image, engine)?;
         return Ok(Box::new(Opened { board, identity }));
     }
     #[cfg(feature = "bitbox")]

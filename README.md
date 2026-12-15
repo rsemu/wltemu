@@ -28,6 +28,8 @@ compared across versions, and driven by scripts.
   ESP32-2432S028R and ESP32-3248S035C are planned
 - **SeedSigner**: a Raspberry Pi Zero with the Waveshare 1.3" HAT, on its
   whole SeedSigner OS card image (Linux and the application)
+- **Cardware**: on firmware built from source (Cardware publishes no
+  image: [`docs/wallets/cardware.md`](docs/wallets/cardware.md))
 - **Ledger**: Nano S, on images the user loads: wltemu provides no Ledger
   or ST image ([`docs/wallets/ledger.md`](docs/wallets/ledger.md))
 

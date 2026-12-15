@@ -1,0 +1,94 @@
+  # Cardware: the board around the MCU.
+  #
+  # Spliced into rsemu's `stm32h743` machine (the STM32H743VIT6 is the
+  # LQFP100 package of the same die) by src/board, with the edits in
+  # src/wallet/cardware.rs. Every name not declared here (gpioa, spi1, i2c1,
+  # dcmi...) is the MCU file's.
+  #
+  # Source: the firmware repository, cardware-wallet/cardware-hardware at
+  # v1.0.0 (MIT + Commons Clause, read): its STM32CubeMX project
+  # `Cardware_H743.ioc` (the pin assignment and the peripherals' settings),
+  # `Core/Inc/main.h` (the pin labels) and the drivers that talk to each part
+  # (`ST7735.cpp`, `ov2640.cpp`, `optiga/pal/`). No schematic, BOM or board
+  # file is published (docs/wallets/cardware.md, *Open questions*), so every
+  # part below is named by the driver the firmware carries for it and every
+  # wiring fact that the pin map alone does not give carries [?].
+  #
+  # Not here: USART1 (PB14 TX, PB15 RX, 115200 8N1; the firmware prints its
+  # debug text there and nothing reads it back) stays the MCU file's
+  # `usart1` port; MCO1 on PA8 (HSI / 2, the camera's XCLK [?]: rsemu's
+  # sensor runs on its own clock); USER_BTN on PD4, an output the firmware
+  # drives low and never reads; the USB-C connector, power only (the MCU's
+  # USB pins are not assigned).
+
+  # -- display: 1.8" 128 x 160 TFT on SPI1, ST7735 controller ----------------
+  #
+  # SPI1 in one-line bidirectional mode, master, transmit only (SCK PA5,
+  # MOSI/SDA PA7; .ioc `Simplex_Bidirectional_Master`), 8-bit frames, CS
+  # PC4, D/C PB0, RESET PC5, all three GPIO outputs (main.h, ST7735.h).
+  # The driver is the 128 x 160 ST7735R "red/green tab" initialisation,
+  # INVOFF, MADCTL MX|MY|RGB, no column or row offset (ST7735.cpp,
+  # `ST7735_IS_160X128`): a twisted-nematic panel [?], normally white.
+  # MX|MY mirror both axes of the controller's 132 x 162 frame memory, so a
+  # window the driver addresses from (0, 0) lands in memory columns 4-131
+  # and rows 2-161, read back to front. That the picture comes out upright
+  # and whole with no offset in the driver says where the glass is: on
+  # those columns and rows, fitted with its first scanned row at the
+  # bottom, as on the common 1.8" ST7735R "red tab" modules [?].
+  object lcd "sitronix.st77xx" {
+    variant    = "st7735"
+    interface  = "spi4"
+    width      = 128
+    height     = 160
+    col-offset = 4
+    row-offset = 2
+    glass      = "normally-white"
+    mount      = "upside-down"
+  }
+  wire spi1.sck  -> lcd.sck
+  wire spi1.mosi -> lcd.mosi
+  wire gpioc.p4  -> lcd.cs  { pull = "up" }
+  wire gpiob.p0  -> lcd.dc  { pull = "up" }
+  wire gpioc.p5  -> lcd.res { pull = "up" }
+
+  # -- secure element: OPTIGA Trust M on I2C2 (SCL PB10, SDA PB11) at 0x30 --
+  #
+  # Infineon's host library in `Core/Src/optiga/`, its platform layer on
+  # `hi2c2` (pal_ifx_i2c_config.c) at the part's default address 0x30, its
+  # reset line SE_RST on PC0 (pal_ifx_i2c_config.c, main.h). The version
+  # is not named: the library is configured for a Trust M V3
+  # (optiga_lib_config.h's default) [?]. The firmware keeps its state in
+  # the part's data objects 0xF1D0 - 0xF1D9 (main.cpp).
+  object optiga "infineon.optiga" { bus = "i2c2", seed = seed }
+  wire gpioc.p0 -> optiga.rst { pull = "up" }
+
+  # -- camera: OV2640 on the DCMI, SCCB on I2C1 (SCL PB6, SDA PB9) ----------
+  #
+  # D0-D7 PC6 PC7 PC8 PC9 PE4 PD3 PE5 PE6, PIXCLK PA6, HSYNC PA4, VSYNC PB7
+  # (.ioc), JPEG mode on both ends (DCMI `JPEGMode`, ov2640.cpp's register
+  # tables). CAMERA_PWDN on PD5, held low (powered); CAMERA_RESET on PD6,
+  # pulsed low for 100 ms by `OV2640_Init`.
+  object cam "camera.sensor" {
+    model = "ov2640"
+    bus   = "i2c1"
+    scene = "camera"
+  }
+  wire gpiod.p5 -> cam.pwdn
+  wire gpiod.p6 -> cam.resetb
+
+  # DCMI_BASE, in front of the DCMI's own registers: a STOP-GAP until rsemu
+  # lets a snapshot finish when software clears CAPTURE before its end, as
+  # ST's HAL and this firmware need (rsemu#312, src/wallet/cardware/dcmi.rs).
+  # The MCU file's `map` of `dcmi` is pointed here (src/wallet/cardware.rs).
+  object dcmi-snapshot "cardware.dcmi-snapshot" { }
+
+  # -- buttons: BTN_1 - BTN_4 on PA0 - PA3 ------------------------------------
+  #
+  # The firmware configures the four pins as push-pull outputs driven low
+  # and reads a press as a one in IDR (main.cpp, `MX_GPIO_Init` and every
+  # screen's `HAL_GPIO_ReadPin`): each button closes its pin to the supply
+  # rail [?], which on silicon overpowers the low-driving output stage. rsemu
+  # resolves a supply against a push-pull output as low (rsemu#310),
+  # so the buttons are not wired here: src/wallet/cardware.rs stands in for
+  # them (a declared stop-gap) by setting the pin's output latch while a
+  # button is held, which is what IDR then reads.

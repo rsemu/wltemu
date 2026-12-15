@@ -67,6 +67,7 @@ The four scenarios:
 | Blockstream Jade v1.1 | **runs** (`scenarios/jade-v1-1/new-wallet.wlt`, development builds 1.0.38 – 1.0.42, 5 of 5: Set Up Jade -> Create New Wallet, the 12 words read off the three pages, a valid mnemonic, the quiz's four "Confirm word N" answered from them, USB chosen; the RPC then reports `UNSAVED`, no PIN) | **runs** (`restore-usb.wlt`, 1.0.42, the first release with recovery by word number: "abandon ×11 about" as a temporary signer, entered by word number on the digit spinners; over the CBOR RPC the account xpub and the first address, confirmed on the screen, are the mnemonic's) | — (BIP39 Passphrase is in Options; not scripted yet) | **runs** (`sign-psbt.wlt`, 1.0.42: `sign_psbt` over the serial RPC, the output and fee read off the review, the signed PSBT finalized and its input verified; the fingerprint on the home screen) | the PIN of a wallet set up on the device is set with Blockstream's PIN server through the companion app (not modelled); production builds stop in their NVS start-up; the camera gives no frame; `boot.wlt` passes on 1.0.31 – 1.0.42; 1.0.30 restarts early, 1.0.21 – 1.0.29 did not finish (docs/wallets/jade.md, *Matrix*) |
 | Blockstream Jade v1.0 / Plus / Core | `boot.wlt` each (1.0.42 development builds): the first screen, the carousel stepped with the wheel (v1.0) or the buttons, `get_version_info` over the serial link (v1.0) or USB (Plus, Core) | — | — | — | the v1.1's scenarios to port (the Plus's 320 x 170 screen needs its own regions and font) |
 | LNbits hardware wallet (Bowser) on the LILYGO T-Display | **runs** (`scenarios/lnbits-tdisplay/new-wallet.wlt`: `/wipe` over the encrypted serial session makes a 24-word wallet from the ESP32's RNG; the 24 words read off the screen one page at a time, a valid BIP-39 mnemonic whose BIP-84 account key and fingerprint are the ones the device reports) | **runs** (`restore.wlt`: "abandon ×11 about" by `/restore` over the session; the account key, the fingerprint 73c5da0a and the first receive address, shown on the screen, are the mnemonic's) | **runs** (`passphrase.wlt`: `/password` with "TREZOR"; the account key is the mnemonic's with that passphrase) | **runs** (`sign-psbt.wlt`: the PSBT sent in chunks, each output and the fee read off the review and accepted on the button, `/sign` accepted again; the signed PSBT finalized and its input verified) | 0.8.0 – 0.8.3 pass all five but 0.8.0's signing (it has no chunked PSBT transfer); 0.7.1 stops in its QIO bootloader (rsemu#305); 19 of 25 (docs/wallets/lnbits.md, *Matrix*); the CYD and ESP32-3248S035C need their panels and touch controllers in rsemu (#301 – #303) |
+| Cardware | not scripted yet: a new seed needs 64 dice rolls (D20), 99 (D6) or 64 camera frames, then a quiz of all 24 words | **runs** (`scenarios/cardware/restore.wlt`, v1.0.0 built from source: "abandon" x 23 "art" entered a letter and a word at a time, PIN 1234 set and confirmed, a power cycle, the PIN; the account zpub, the fingerprint and the first address read off ADDRESS and checked against the words) | none: the firmware has no passphrase | not yet: the payload is scanned, nothing is decoded (docs/wallets/cardware.md) | Cardware publishes no image: `tools/cardware/build.sh` builds v1.0.0 |
 
 "—": not runnable yet, the plan below says how it will be driven.
 
@@ -343,6 +344,22 @@ scenarios on all nine, 45 of 45.
 | `passphrase.wlt` (`scan-abandon.inc`, `export-xpub.inc`) | the same SeedQR, then BIP-39 Passphrase: "test" typed on the keyboard with the joystick, read back on Verify Passphrase; the new fingerprint and the passphrase wallet's account key checked against the words with the passphrase |
 | `new-seed-dice.wlt` | 50 dice rolls (a joystick path worked out beforehand, `nth` and `press $K`); the 12 words read off three pages: a valid mnemonic, the one SHA-256 of the rolls gives (as on Krux), and the fingerprint on Finalize Seed |
 | `sign-psbt.wlt` | the PSBT of scenarios/coldcard-mk3/unsigned.psbt as UR parts of 60 bytes held up in turn until the review shows; the amounts, the recipient address and the verified change read off Review Transaction, Transaction Math, Will Send and Your Change; Approve; the signed PSBT read off its animated UR (`capture SIGNED qr parts`), which SeedSigner trims of each input's UTXO records: `btc psbt` puts the spent output back (BIP-174 Combiner, `btc::psbt::with_spent`), finalizes it and verifies the input under Bitcoin Core's script rules |
+
+## Cardware: runnable
+
+`scenarios/cardware/`, on v1.0.0 built from source with
+`tools/cardware/build.sh` (Cardware publishes no image; the scenarios name
+`../../fw/cardware/cardware-v1.0.0.bin`, `--image` overrides). Text is read
+with `cardware.glyphs`, learned from the board's screens; each line of the
+7 x 10 font is read as its own region, since its lines touch. Every press
+redraws most of the screen over a bit-clocked SPI link, so the restore
+takes 8 to 10 host minutes; `restore.inc` keeps `checkpoint
+cardware-restored` (the main menu, unlocked).
+
+| scenario | what it does and checks |
+|---|---|
+| `first-screen.wlt` | boots to the onboarding screen, read; the selection bar (its colour) follows down and up |
+| `restore.wlt` (`restore.inc`) | Restore with "abandon" x 23 "art", PIN 1234 set and confirmed, "Wallet setup successfully", a power cycle, the PIN, the main menu; ADDRESS: the zpub, the fingerprint and the first address read line by line and checked with `btc xpub`, `btc fingerprint`, `btc address` |
 
 ## KeepKey (k1-14): runnable
 
