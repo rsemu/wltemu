@@ -52,14 +52,20 @@ wltemu matrix --model onekey-classic1s --versions all --jobs 3 \
 **The Classic 1S Pure** runs the same five on the same releases: it is the
 1S's board with its BLE co-processor reporting hardware version 984, which
 is how the firmware knows it is a Pure (docs/wallets/onekey.md, *Classic 1S
-Pure*). 6 of 6 with `pure.wlt` on 3.21.0 (2026-12-16), the virtual times and
-screens the 1S's; `restore.wlt` and `sign-message.wlt` on 3.11.0, 3.10.2 and
-3.7.1 as well:
+Pure*). On every release (2026-12-16, `--versions all --jobs 2`): the
+five pass 100 of 100 on the twenty images, and `pure.wlt` passes on the
+fifteen from 3.11.0 on; 3.7.1-3.10.2 name a Pure "OneKey Classic 1S", so
+it fails there by design:
 
 ```sh
-wltemu matrix --model onekey-classic1s-pure --versions 3.21.0 --jobs 2 \
+wltemu matrix --model onekey-classic1s-pure --versions all --jobs 2 \
   --scenario onboarding.wlt,restore.wlt,passphrase.wlt,sign-btc.wlt,sign-message.wlt,pure.wlt
 ```
+
+The 1S's co-processor model reports a full battery (`ble-battery`,
+machines/onekey-classic1s.board), drawn in the status bar and carried in
+`Features`; the Pure's reports none. With it the 1S's five passed 100 of
+100 again on the same day (`--jobs 2`, 2214 s).
 
 ## Prerequisites
 
@@ -72,6 +78,8 @@ wltemu matrix --model onekey-classic1s-pure --versions 3.21.0 --jobs 2 \
    Never commit images.
 3. The glyph font `onekey-classic1s.glyphs`: the Classic's
    (`onekey-classic.glyphs`, learned from emulator renders of the vendor's
-   font, so not in the repository) serves as it is, on every release; copy
-   it under that name beside the scenarios or in
-   `~/.local/share/wltemu/glyphs/`.
+   font, so not in the repository) serves the five as it is, on every
+   release; copy it under that name beside the scenarios or in
+   `~/.local/share/wltemu/glyphs/`. `pure.wlt` also needs four glyphs of
+   3.21.0's Device Info (the small capitals' `H` and `V`, its brackets),
+   learned into that local font with `wltemu glyphs learn` (2026-12-16).

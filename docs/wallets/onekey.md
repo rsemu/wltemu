@@ -35,7 +35,7 @@ does.
 |---|---|---|---|
 | Classic | **scenarios run** (native: onboarding, restore, passphrase, signing) | the stock **bootloader 2.0.0** (from the `classic-boot` updater; `bootloader auto`) hands over to **application 3.12.0**, which talks to its SE (I2C1, PB8/PB9, 0x10) through the `onekey.thd89` model, takes its four keys (`ok` PC2, `up` PC3, `down` PC5, `back` PA1) and speaks the Trezor wire protocol on USB. A new wallet is generated, its words read off the OLED, the device's word quiz answered and a PIN set, all on the device; a phrase is typed in letter by letter; addresses, a passphrase wallet, a message and a transaction are signed over USB and checked independently (*Scenarios*, below) | — (the BLE co-processor is answered only for its version; the SE model's unknown commands, see *Secure element*) |
 | Classic 1S | **scenarios run** (native: onboarding, restore, passphrase, signing; every loadable release, 3.7.1 to 3.21.0) | the stock **bootloader the 3.21.0 application carries**, then the 3.21.0 application (and each earlier one, with the session of *Before 3.21.0*): its SE handshake, its **BLE co-processor's** check (version, the public key it pins in OTP, its lock, a signature over a challenge, the hardware version: *BLE co-processor*), then its **SE session** (an ECDH key agreement with the SE key it pins in OTP, SHA-256-derived keys, an HMAC confirmation) and every wallet operation through the **encrypted, MAC'd envelope**, answered by `onekey.thd89`'s protocol-level stand-in for OneKey's encrypted applet: settings storage, PIN, mnemonic, the BIP-39 seed (with a passphrase), BIP-32 derivation, ECDSA signing (*Classic 1S: the SE protocol*). The Classic's five scenarios run, adapted to its screens (`scenarios/onekey-classic1s/`) | — (the applet's commands the scenarios do not use, see *Classic 1S: the SE protocol*) |
-| Classic 1S Pure | **scenarios run** (the 1S's five, `--model onekey-classic1s-pure`, and `pure.wlt`) | the Classic 1S's board and its releases, its BLE co-processor reporting hardware version **984**, which is what makes the firmware a Pure: "MODEL: OneKey Classic 1S Pure" under Device Info, `pure` and device type 6 in Features, no battery in the status bar (*Classic 1S Pure*) | as the 1S |
+| Classic 1S Pure | **scenarios run** (the 1S's five on every release, `--model onekey-classic1s-pure`, and `pure.wlt` from 3.11.0) | the Classic 1S's board and its releases, its BLE co-processor reporting hardware version **984**, which is what makes the firmware a Pure: "MODEL: OneKey Classic 1S Pure" under Device Info, `pure` and device type 6 in Features, no battery in the status bar (*Classic 1S Pure*) | as the 1S |
 | Pro | **runs: onboarding, restore, passphrase, signing** | the published **bootloader 2.8.4** on the *boardloader stand-in*, on rsemu's **`stm32h747`**: its first boot pins its four SEs' keys in OTP (`onekey.thd89`, variant `pro`: the 1S's pre-3.21.0 session and envelope, a key minted per SE), then **Factory Mode** on USB (serial number, a stand-in certificate written into the master SE, reboot); rebooted, it checks its **BLE co-processor** on UART4 (version, key pinned, a signed challenge) and starts **application 4.21.0**, which opens its SE sessions, mounts the two FAT volumes of its eMMC with OneKey's resource package and draws **"Language"**; on the device: a PIN, a new wallet's 12 words and the quiz, or "abandon x11 about" typed in; the lock screen, the PIN, the home screen; **USB** up (`1209:53C1`): addresses, an account key, a passphrase entered on the device, a transaction and a message signed (*Pro bootloader 2.8.4* and the sections after it, below; `scenarios/onekey-pro/`) | the application's own factory tests (NFC, fingerprint, flash LED) and burn-in are passed by a declared stand-in (their OTP records and `0:test_res`); no stop-gap since rsemu 0.0.30 (*rsemu issues*); the JPEGs (wallpapers, their thumbnails) decode through rsemu's JPEG codec, MDMA and DMA2D since rsemu 0.0.32 (rsemu#234, #235 fixed; *Pro application 4.21.0*); no fingerprint sensor, NFC or camera image |
 | Touch | **scenarios run** (onboarding, restore, passphrase, signing; from a blank board, through the bootloader's factory flow; every release from 4.0.0 to 4.12.0) | the published **bootloader 2.5.2** (from `touch/v4.10.0`) on the *boardloader stand-in*, on rsemu's **`stm32h747`**, 4.12.0's tail in the QUADSPI NOR: it records 32 bytes at 0x081E01E0 (its first boot), draws its red / green / blue colour bars, takes a tap on its **CST3xx** touch controller (I2C1, 0x1A), runs a **factory touch test**, **provisions its ATECC** on PD13 (bit-banged single wire; slot 0's lock goes through since rsemu 0.0.29, rsemu#195), runs its **factory tests** and shows **"Factory Mode" on USB** (the OTG_HS on its ULPI PHY attaches since 0.0.29, rsemu#199), where it takes a serial number and a certificate; rebooted, it starts the **4.12.0 application**, which talks to its ATECC (its edges exact since 0.0.29, rsemu#201), mounts the two FAT volumes of its eMMC, reads its fonts and icons off the first (OneKey's resource package, fetched at run time and laid out as the factory does: *Touch: the eMMC*) and runs its set-up on its touch screen: a new wallet (its words read off the screen, its quiz answered, a PIN) or one restored by typing its words; over USB it speaks the Trezor wire protocol, and the addresses it reports check out; it signs a transaction (reviewed on its screen, "Slide to Sign") and a message, and takes a passphrase typed on its keyboard (*Touch: onboarding*, *Touch: signing and the passphrase*, *Touch: across releases*, below) | no stop-gap since rsemu 0.0.30 (MDMA and the JPEG codec are rsemu's: *Touch: MDMA and JPEG*); 3.4.0, the one release of the first UI, has no fonts in the package OneKey pairs with it (*Touch: across releases*) |
 
@@ -1281,9 +1281,76 @@ Answers to command 11 (`0B`) and 12 (`0C`) share a handler: a one-byte
 body is a status, a 64-byte one the data. `onekey.ble` answers all four:
 its key is a secp256k1 key **minted by the emulator** from the board's
 `seed` (`Ble::public_key`; the real co-processor's key is per device and
-pinned at the factory [?]), its hardware version 3300 [?]. The parser
-also takes commands 1-5, 7, 13 and 14 (power, battery and the like,
-unmodelled; none is asked for before the SE session).
+pinned at the factory [?]), its hardware version 3300 (below).
+
+**The rest of the parser** (3.21.0, *from the image's code*: its jump
+table at 0x0808BD72, by command):
+
+| answer | what the application does with it | asked by |
+|---|---|---|
+| `01` + 1 byte | 1: a host is connected over Bluetooth (the status bar's connected icon, 0x0818A860) | pushed |
+| `02` + 1 byte | 1 or 2: a pairing request, its outcome (two screens) | pushed |
+| `03` + 6 bytes | the pairing code, shown as two groups of three | pushed |
+| `04` + 18 bytes | kept (the Bluetooth name, by its place in Device Info [?]) | `04 01 01` |
+| `05` + 1 byte | **the battery level**, taken when at most 5 | `05 01 01` |
+| `06` + up to 14 bytes | the version string | `06 01 01` |
+| `07` + 1 byte | the radio's switch, on if not 0 (the status bar's Bluetooth icon when no host is connected, 0x0818A868); the MCU turns it with `07 01 00`/`07 01 01` | `07 01 07` |
+| `0D` + 7 bytes, `0E` + 32 bytes | kept (a build id and a hash, as the Pro's [?]) | `0D 01 01`, `0E 01 01`, only past version "1.5.1" |
+| `0F` + 2 bytes | the hardware version (above) | `0F 01 01` |
+
+Commands 8-10 are taken and ignored. The status bar's redraw (0x0802AE74)
+asks `04`, `06`, `05`, `07` and then `0D`/`0E` again, each until it is
+answered.
+
+**The battery** (*from the image's code*). The level is a number of bars:
+the status bar draws one of five 16 x 8 icons, 0 (an empty outline,
+0x0818A890) to 4 (full, 0x0818A870), and clears the place for anything
+above 4 (0x0801CF28), so also before any answer (the level starts at
+0xFF). `Features` carries the level once known (field 520, 0x0801DCDA).
+Charging is **not** a co-processor message: the MCU reads its own **PC8**
+(GPIOC, bit 8; 0x0808B0E8) as USB power, draws a bolt (0x0818A850) at the
+right edge while it is high, and animates the bars from the level up to 4
+and back (0x0802AF00; a full battery stays full). Off USB power, the
+application asks `05` at boot until answered and, at 1 bar or fewer,
+stops at a low-battery screen until power comes (0x08017D40). On a Pure
+(hardware version 984) none of the icons is drawn and the low-battery and
+charging screens are skipped (*Classic 1S Pure*).
+
+The co-processor's own firmware agrees (OneKey publishes it, unlicensed,
+as `bluetooth-firmware-classic` release assets; 1.5.4, an nRF52832 image,
+`5283` header, code at 0x26000, *from the image's code*, no source): it
+makes the bars 0-4 from its battery ADC (thresholds 2840, 2915, 3106 and
+3252 in its units, 25 to 100 % for its Bluetooth battery service), sends
+`05 01` + bars on its own as the level changes, answers `05 01 01` with
+it, and uses a charging input of its own (P0.07) only to let the level
+rise while charging.
+
+`onekey.ble` answers `05 01 01` with its `battery` property: `"0"` to
+`"4"` bars, or `"none"` (no answer, the default: the Classic's board
+declares none). The 1S board declares a full cell (`param ble-battery =
+"4"`, machines/onekey-classic1s.board), which the status bar draws
+between the lock and the bolt, still, since a full battery does not
+animate; the Pure declares none. PC8 is one of the board's pulled-up
+inputs, so the board is always on USB power, as the emulator runs it. The
+pushed updates, the radio's switch and `04`, `0D`, `0E` are not answered.
+
+**The hardware version** (3300, 2072, 984). Both images, the application
+(0x0808BEB2) and its bootloader (0x0800734E), take exactly these three
+and test only `== 984` (*from the image's code*); 3.7.1-3.10.2 never ask
+(none holds the constants; 3.11.0, March 2025, the first release naming
+the Pure, is the first that does). The co-processor's firmware makes the
+number (1.5.3 on, the release of the same month; 1.4.1 has none of it):
+it reads the voltage on a board-identity pin and answers by band, in mV,
+886-1082 → **984**, 1865-2279 → **2072**, 2970-3630 → **3300**, anything
+else 0xFFFF (which the MCU refuses). Only a 2072 board gets its
+thermistor charging window (charging stopped above 45 °C, resumed from 4
+to 41 °C, on its P0.10). So both 2072 and 3300 are 1S boards, two board
+revisions (3300 the pin at the supply rail, the band a board without an
+identity divider falls in), and the MCU treats them alike: the model
+reports 3300, and either can be set (`ble-hw-version`). Which revision a
+given unit is depends on it; OneKey's BLE release notes (1.4.0-1.5.6)
+say nothing of hardware versions, and no teardown of a 1S was found
+(2026-12-16).
 
 ## rsemu issues
 
@@ -1512,7 +1579,16 @@ update host's copies). **Re-run on rsemu 0.0.31** (2026-12-10, the same
 command): **100 of 100** again, in 1598 s. **Re-run on rsemu 0.0.33**
 (2026-12-13, the same command, the crystal now `param hse-hz`): **100 of
 100**, in 1674 s. **Re-run on the rsemu 0.2 crates** (2026-12-13, the
-same command, one release build): **100 of 100**, in 1929 s.
+same command, one release build): **100 of 100**, in 1929 s. **Re-run
+with the battery answered** (2026-12-16, `--jobs 2`, the 1S declaring a
+full cell: *BLE co-processor*): **100 of 100**, in 2214 s on a loaded
+machine. `sign-message.wlt` on 3.21.0 now ends at 87 120 ms (87 160 ms
+before) on the same final screen, `ac2093efa6f75284` (a logo, with no
+status bar): the restore ends 30 ms sooner (84 410 ms against 84 440),
+since the status bar's redraw asks `05 01 01` and then waits 5 ms each
+time until the level is known (0x0802AE82), and once answered it stops
+asking. The screens with a status bar now draw the battery between the
+lock and the bolt, and `Features` carry field 520 = 4.
 
 | release | build | onboarding | restore | passphrase | sign-btc | sign-message |
 |---|---|---|---|---|---|---|
@@ -1559,7 +1635,13 @@ question "Do you want to sign this Bitcoin transaction?" under a "Sign
 Message" title. No SE command any scenario sends on any release is left
 answered "not supported", and the Classic's glyph font, copied as the
 1S's, reads every screen the scenarios read on every release: no glyph
-had to be learned.
+had to be learned for the five. For `pure.wlt`'s Device Info (3.21.0),
+four were (2026-12-16): the small capitals' `H` and `V` and the brackets
+of "3.21.0(be08c78-...)"; the menus' own face was in the font already.
+What had kept `pure.wlt` from reading the menus was the scroll bar down
+the right edge, which joins every text line of a menu into one for a
+whole-screen read: it now reads them by region (the inverted item, then
+each line of Device Info).
 
 ## Classic 1S Pure
 
@@ -1591,23 +1673,26 @@ BLE co-processor reports to `0F 01 01` (*BLE co-processor*). With 984:
 
 So the Pure is told apart by its co-processor, not by a missing fuel gauge
 (the 1S has none on the MCU's buses either: its battery level, too, comes
-from the co-processor, commands the model does not answer, *BLE
-co-processor*). Its Bluetooth screens stay (Device Info lists a Bluetooth
+from the co-processor, `05 01 01`, *BLE co-processor*). The model's Pure
+declares no battery (`ble-battery = "none"`), so its `Features` carry no
+level (field 520) where the 1S's carry 4. Its Bluetooth screens stay (Device Info lists a Bluetooth
 name and version on the Pure as on the 1S), which agrees with OneKey's page:
 the Pure has the co-processor and its radio.
 
 **The model**: the 1S's board, `machines/onekey-classic1s.board`, with
 its one parameter `ble-hw-version = 984` (`onekey.ble`'s `hw-version`;
 `CLASSIC1S_PURE` in src/wallet/onekey.rs), catalog id
-`onekey-classic1s-pure`, internal name `pure` (Features' own). Which
-hardware version a 1S reports, 3300 or 2072, is not known (3300 here [?]);
-984 for the Pure is the firmware's own test.
+`onekey-classic1s-pure`, internal name `pure` (Features' own), and
+`ble-battery = "none"`. A 1S reports 3300 or 2072 by its board revision
+(3300 here; *BLE co-processor*); 984 for the Pure is the firmware's own
+test, and the band its co-processor's firmware gives a board-identity
+voltage of about 1 V.
 
 **Black-box, run 2026-12-16** (3.21.0): the 1S's five scenarios pass on
 it unchanged (`wltemu matrix --model onekey-classic1s-pure`: 6 of 6 with
 `pure.wlt`), with the same virtual times and screens (`sign-message.wlt`:
 87 160 ms, final screen `ac2093efa6f75284`, as on the 1S; the home screen
-draws no battery on either, since the model reports no level).
+drew no battery on either then, since the model reported no level).
 `pure.wlt` reads "OneKey Classic 1S Pure" off Device Info; Features over
 USB carry `pure` (field 521) and 6 (field 600) where the 1S's carry
 `classic1s` and 1; in the menus the status bar packs the lock and USB icons
@@ -1616,6 +1701,26 @@ where the 1S leaves the battery's place between them. 3.11.0 (built
 also run on a 984 co-processor (`restore.wlt` and `sign-message.wlt`
 pass), as a 1S by name: on 3.10.2 Device Info reads "OneKey Classic 1S",
 so `pure.wlt` fails there, as it should.
+
+**Across releases** (2026-12-16, the battery answered on the 1S, none on
+the Pure; `--jobs 2`):
+
+```sh
+wltemu matrix --model onekey-classic1s-pure --versions all --jobs 2 \
+  --scenario onboarding.wlt,restore.wlt,passphrase.wlt,sign-btc.wlt,sign-message.wlt,pure.wlt
+```
+
+the five pass **100 of 100** on the twenty images, as on the 1S (2320 s
+for the 120 runs, the prefix cache filled as it went). `pure.wlt`, read
+line by line now (the end of *Classic 1S: the SE protocol*), passes on the
+fifteen images from 3.11.0 on, full and Bitcoin-only builds both (the
+Bitcoin-only builds, and every build before 3.14.0, have three items in
+Settings where the full builds since have a fourth, Security Key, which
+scrolls the list, so About Device is found in either row); on the five
+before (3.7.1-3.10.2) Device Info reads "OneKey Classic 1S", and it
+fails there by design. A first pass that looked for About Device in the
+middle row only failed on the Bitcoin-only builds and 3.11.0-3.12.1;
+`pure.wlt` alone, re-run: 15 of 20, the five expected.
 
 ## OneKey Mini
 
@@ -1685,11 +1790,15 @@ file OneKey itself serves.
   behaviour (`6C xx`, `80 CA 00 08`); its other command families
   (*Classic 1S: the SE protocol*).
 - The BLE co-processor (USART2 frames `5A A5 …`): its version, key,
-  signature and hardware version are answered; its real version, key
-  provisioning and hardware version are not known (a 1S's: 3300 or 2072;
-  a Pure's is 984 by the firmware's own test); the Classic's
-  `04`/`05` requests are never answered; the 1S's battery commands are
-  not answered, so neither board shows a battery level.
+  signature, hardware version and (1S) battery level are answered; its
+  real version and key provisioning are not known, nor which of the two
+  1S board revisions (hardware version 3300 or 2072, *BLE co-processor*)
+  a given unit is; the Classic's `04`/`05` requests are never answered
+  (the Classic declares no battery: what its application does with a
+  level is not looked at); `04`, `07`, `0D`, `0E` and the pushed updates
+  are not answered on the 1S; what a Pure's co-processor answers to
+  `05 01 01` (its firmware has no 984 case in its battery path, so
+  perhaps an ADC reading of no cell; the MCU ignores it on a Pure).
 - The Classic 1S Pure: its board (whether it is the 1S's PCB without the
   cell and charger, as its firmware treats it) and its year (3.11.0,
   March 2025, is the first release that names it) [?].

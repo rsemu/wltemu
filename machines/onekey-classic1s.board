@@ -51,7 +51,10 @@
   # -- Inputs the firmware leaves without an internal pull and polls: given
   # external pull-ups [?]. Left floating they read low and the 1S bootloader
   # waits on them for ever; with them the Classic bootloader draws a battery
-  # icon instead of a USB one, so one of the GPIOC pins senses power [?].
+  # icon instead of a USB one, so one of the GPIOC pins senses power. On the
+  # 1S it is PC8 (`c8`): the application reads it as USB power, high here,
+  # so the board always runs on USB (*from the image's code*, 0x0808B0E8;
+  # docs/wallets/onekey.md, *BLE co-processor*).
   # They share the one host keypad with the buttons (one keypad per keys
   # port); nothing ever presses them.
   object inputs "keypad.matrix" {
