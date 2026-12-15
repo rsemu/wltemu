@@ -21,7 +21,7 @@
   #   * A rotary encoder: rsemu has no model of one yet. The wheel's two
   #     contacts are keypad columns, and src/wallet/jade.rs closes and
   #     opens them in quadrature, one detent per press of `wheel-left` or
-  #     `wheel-right` (a stop-gap, rsemu issue).
+  #     `wheel-right` (a stop-gap for rsemu#283).
   #   * The CP2104 bridge and the battery, as on the v1.1.
 
   # -- Stop-gap: the image's padding segment (see machines/jade-v1-1.board).

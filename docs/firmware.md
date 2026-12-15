@@ -24,6 +24,7 @@ A source's asset `prefix` is a prefix, or a pattern with one `*`
 | Specter DIY | GitHub releases API, `cryptoadvance/specter-diy`, `initial_firmware_v*.bin` | `gh-release.tibane.net/...` | the asset's `digest` (only releases the API gives one for: 1.10.3, 1.10.5 as of 2026-12-06) |
 | BitBox02 / Nova | GitHub releases API, `BitBoxSwiss/bitbox02-firmware` (`firmware-bitbox02[nova]-*`, `firmware.v*`, `firmware-btc.v*`) | `gh-release.tibane.net/...` | the asset's `digest` (9.23.0 and later carry one) |
 | KeepKey | GitHub releases API, `keepkey/keepkey-firmware` (`v*` tags) | `gh-release.tibane.net/...`, GitHub's download host as the fallback | the asset's `digest` (2026 releases on); before that none: **unverified** |
+| Blockstream Jade | `jadefw.blockstream.com/bin/<board>/index.json` (Blockstream's own server, HTTPS) | the same directory | each file's `cmphash` (the SHA-256 of the file as published) |
 
 **Trezor fallback.** Trezor's own GitHub repository `trezor/data` carries the
 same `firmware/<slug>/releases.json` (identical for all six models, checked
@@ -287,6 +288,32 @@ download). 5.1 to 5.4 have no `auto`: no published bootloader runs them
 (docs/wallets/keepkey.md, *Firmware before 6.1*). The web page lists
 and fetches the same, with the same digests (`web/src/firmware`,
 `keepkeyBootFiles`).
+
+## Jade
+
+Blockstream's firmware server (checked 2026-12-15), one directory per
+board: `jade` (v1.0), `jade1.1`, `jade2.0` (Plus), `jade2.0c` (Core), and
+the development builds of each, `jadedev`, `jade1.1dev`, `jade2.0dev`,
+`jade2.0cdev`. Each has an `index.json` with `beta`, `stable` and
+`previous` lists of `full` images and `delta` patches (between installed
+versions; not images, not offered) and a `min_version`. A full entry names
+`filename` (`<version>_<config>_<size>_fw.bin`, `config` `noradio` or
+`ble`), `version`, `fwsize` (the image inflated), `cmphash` (the SHA-256 of
+the file as published) and `fwhash` (that of the image inflated). The
+files are the ESP-IDF app images, zlib-compressed (RFC 1950); Jade's OTA
+takes them so and inflates them itself.
+
+`wltemu fw list jade-v1-1` lists the development builds first (`jadedev`,
+the ones that run: docs/wallets/jade.md), then the production builds
+(`jade`), newest first, a version's `noradio` build before its `ble` one;
+each download is checked against its `cmphash`
+(`firmware::sources::jade_release_entries`; the page's `jadeList`, the
+same rule). The server answers an HTTP/2-only ALPN offer with TLS's
+`no_application_protocol` alert, so `src/http.rs` asks again for HTTP/1.1
+then. It sends `Access-Control-Allow-Origin: *`: the page fetches it
+directly. `firmware::jade` inflates an image and checks it is Jade's (an
+ESP-IDF app, its `esp_app_desc_t`, a `BOARD_TYPE` string); a bare app image
+is taken too.
 
 ## Ledger
 

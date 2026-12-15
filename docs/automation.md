@@ -906,6 +906,25 @@ capture SIGNED ckcc psbt:base64
 btc psbt "$SIGNED" spends ... pays ...
 ```
 
+### Jade steps: CBOR RPC, natively
+
+Blockstream Jade takes its host's requests as CBOR maps (RFC 8949) on its
+serial link: UART0 on the v1 boards, the CDC-ACM function on the Plus's and
+Core's USB (`src/drive/jade.rs`; docs/wallets/jade.md, *The host link*).
+
+| step | meaning |
+|---|---|
+| `jade send METHOD [key=value ...]` | a request `{"id": N, "method": METHOD, "params": {...}}` (no `params` without pairs; ids count up from 1). A value is `true`/`false`, an integer, `hex:..` or `b64:..` (bytes), `path:m/84h/0h/0h` (a BIP-32 path as integers), else text; variables are expanded |
+| `jade expect [ok\|error] [key=value ...] [within <time>]` | the next reply is a result (`ok`, the default) or an error, each `key=value` a field of it (`=value`: the result itself) by its text: bytes in Base64, numbers in decimal (default limit 60 s). Sets `$JADE` to the result's (or error's) text: a signed PSBT in Base64, as `btc psbt` takes it |
+
+```text
+jade    send auth_user network=mainnet
+jade    expect ok =true                        within 10s
+jade    send get_xpub network=mainnet path=path:m/84h/0h/0h
+jade    expect ok                              within 20s
+btc     xpub "$WORDS" m/84h/0h/0h $JADE
+```
+
 ## Cards: microSD images
 
 `Wallet::insert_card(slot, image)`, `card(slot)`, `eject_card(slot)` and

@@ -10,15 +10,23 @@
 //!
 //! **Boot.** Blockstream publishes the app only, zlib-compressed. The flash
 //! is laid out as Jade's partition table defines it
-//! ([`crate::firmware::jade::flash`]): the table at 0x9000, the app in slot
-//! `ota_0`, the rest erased. With no second-stage bootloader in the flash,
+//! ([`crate::firmware::jade::flash`]): the table (0x9000 on the ESP32,
+//! 0x8000 on the S3), the app in slot `ota_0`, the rest erased. With no second-stage bootloader in the flash,
 //! rsemu's boot stand-in maps and starts the app in `ota_0` directly, as
 //! ESP-IDF's bootloader would (rsemu's `esp32.boot`).
 //!
 //! **The host link.** On v1.0 and v1.1 the USB socket reaches UART0 through
 //! a CP2104 bridge, and Jade speaks its CBOR RPC on UART0; the bridge is
 //! not modelled (a byte pipe in its place), so [`Wallet::usb_send`] and
-//! [`Wallet::usb_take`] are UART0's bytes.
+//! [`Wallet::usb_take`] are UART0's bytes. On the Plus and Core they are the
+//! bytes of the CDC-ACM function Jade's TinyUSB presents on the S3's OTG
+//! port, which the board's USB host enumerates.
+//!
+//! **Stop-gaps** for what rsemu does not do yet, each named where it is
+//! made: the padding segment at address 0 (rsemu#279, the board files), the
+//! RTC registers the bootloader leaves ([`handoff`], rsemu#280), whole
+//! FIFO loads on UART0 ([`fill`], rsemu#282), and the v1.0's wheel turned
+//! in quadrature here (rsemu#283).
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -229,11 +237,12 @@ pub fn open_board(id: &str, bytes: &[u8]) -> Result<Jade> {
 /// does not run it again and reads them back: with them blank, Jade's
 /// `esp_timer` start-up asserts (`timer_ll_set_lact_clock_prescale`,
 /// `divider>=2`) and the panic handler overflows its stack. rsemu's boot
-/// stand-in boots the app directly and leaves them blank (rsemu-dev-esp32
-/// issue; docs/wallets/jade.md), so the board writes what the bootloader
-/// would: a 40 MHz crystal (the ESP32-D0WDQ6's, Jade's schematic) and the
-/// 80 MHz APB. ESP32 TRM v5.9 §31.4 for the registers' addresses; the
-/// encoding is ESP-IDF's `rtc_clk.c` (Apache-2.0), read as data.
+/// stand-in boots the app directly and leaves them blank (rsemu#280;
+/// docs/wallets/jade.md), so the board writes what the bootloader would: a
+/// 40 MHz crystal (X1 in the v1.0 BoM, "CRYSTAL,40Mhz") and the 80 MHz APB.
+/// The registers' addresses are the ESP32 TRM's RTC_CNTL register summary
+/// (0x3FF4_80B0, 0x3FF4_80B4); the encoding is ESP-IDF's `rtc_clk.c`
+/// (Apache-2.0), read as data. The S3 app needs none of it.
 fn handoff(machine: &Machine, chip: Chip) -> Result<()> {
     use rsemu_core::space::MemAttrs;
     use rsemu_core::value::Width;

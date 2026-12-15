@@ -24,7 +24,7 @@
   # address below 0x10000000 is "reserved for non-loaded addresses", 0 the
   # padding block). rsemu's boot stand-in copies it all the same and fails
   # on the unmapped address, so a scratch RAM sits at 0 to take it
-  # (rsemu-dev-esp32 issue, docs/wallets/jade.md). Nothing else is there on
+  # (rsemu#279, docs/wallets/jade.md). Nothing else is there on
   # the chip: firmware that reads address 0 reads this instead of faulting.
   object padding "ram" { size = 64K }
   map mem 0x0 size 64K = padding

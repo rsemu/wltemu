@@ -20,6 +20,7 @@ compared across versions, and driven by scripts.
 - **Foundation**: Passport Founder's Edition
 - **Krux**: M5StickV, Maix Amigo
 - **Specter DIY** (STM32F469 Discovery)
+- **Blockstream Jade**: v1.0, v1.1, Plus, Core
 - **KeepKey**
 - **Ledger**: Nano S, on images the user loads: wltemu provides no Ledger
   or ST image ([`docs/wallets/ledger.md`](docs/wallets/ledger.md))

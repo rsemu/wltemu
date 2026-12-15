@@ -82,7 +82,7 @@ end
 settle  500ms                                  within 10s
 repeat  8
 break if not screen ~ "Confirm word"
-capture T region 0 0 240 30 nospace
+capture T region 0 0 240 26 nospace
 nth     WANT "$WORDS" "$T"
 repeat  40
 settle  300ms                                  within 5s
