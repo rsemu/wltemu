@@ -14,12 +14,14 @@ the bytes are not trusted. Checked on 2026-12-05.
 | Coldcard | Coinkite's `signatures.txt`, clearsigned by Coinkite's release key (pinned: `4589 779A DFC1 4F33 2753 4EA8 A3A3 1BAD 5A2A 5B10`), read from `raw.githubusercontent.com/TibaneLabs/coldcard-firmware-archive/main/signatures.txt` | `media.githubusercontent.com/media/TibaneLabs/coldcard-firmware-archive/main/<dir>/<file>` (Git LFS: `raw.*` would return the pointer) | SHA-256 from the signed text |
 | CatCard | GitHub releases API, `TibaneLabs/catcard` | `gh-release.tibane.net/<repo>/<tag>/<asset>` | the asset's `digest` in the API |
 | OneKey | GitHub releases API, `OneKeyHQ/firmware`, `firmware-classic1s`, `firmware-pro` | `gh-release.tibane.net/...` | the asset's `digest` |
-| Foundation Passport | GitHub releases API, `Foundation-Devices/passport2`, assets `v*-founders-passport.bin` | `gh-release.tibane.net/...` | the asset's `digest`: v2.3.8 and later (2025-07 on); older assets have none and are not offered (each release's `-sha256` file and `.sig` are not used yet) |
+| Foundation Passport | GitHub releases API, `Foundation-Devices/passport2`, assets `v*-founders-passport.bin` (Founder's Edition), `v*-passport.bin!-founders-` (Batch 2) | `gh-release.tibane.net/...` | the asset's `digest`: v2.3.8 and later (2025-07 on); older assets have none and are not offered (each release's `-sha256` file and `.sig` are not used yet) |
 | Krux | GitHub releases API, `selfcustody/krux`, assets `krux-v*.zip` (one zip, every board) | `gh-release.tibane.net/...` | the asset's `digest`: v25.09.0 and later; older zips have none and are not offered (their `SHA256SUMS.sig` / `.zip.sig`, Krux's key, is not checked yet) |
 
 A source's asset `prefix` is a prefix, or a pattern with one `*`
 (`v*-founders-passport.bin`: Passport's asset names start with the version;
-`firmware::sources::asset_flavour`, and the page's copy of it).
+`firmware::sources::asset_flavour`, and the page's copy of it), either
+followed by `!text` that the name must not contain (`v*-passport.bin!-founders-`:
+the Batch 2 images, whose names end as the Founder's do).
 | Trezor | `data.trezor.io/firmware/<slug>/releases.json` | `data.trezor.io/firmware/<slug>/trezor-<slug>-<ver>.bin` | none published: shown as **unverified** |
 | Specter DIY | GitHub releases API, `cryptoadvance/specter-diy`, `initial_firmware_v*.bin` | `gh-release.tibane.net/...` | the asset's `digest` (only releases the API gives one for: 1.10.3, 1.10.5 as of 2026-12-06) |
 | BitBox02 / Nova | GitHub releases API, `BitBoxSwiss/bitbox02-firmware` (`firmware-bitbox02[nova]-*`, `firmware.v*`, `firmware-btc.v*`) | `gh-release.tibane.net/...` | the asset's `digest` (9.23.0 and later carry one) |

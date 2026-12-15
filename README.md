@@ -17,7 +17,7 @@ compared across versions, and driven by scripts.
 - **Trezor**: Model One, Model T, Safe 3, Safe 5, Safe 7
 - **OneKey**: Classic, Classic 1S, Touch, Pro
 - **BitBox02**: with the ATECC608 or the OPTIGA Trust M, and the Nova
-- **Foundation**: Passport Founder's Edition
+- **Foundation**: Passport Founder's Edition, Passport (Batch 2)
 - **Krux**: M5StickV, Maix Amigo
 - **Specter DIY** (STM32F469 Discovery)
 - **Blockstream Jade**: v1.0, v1.1, Plus, Core

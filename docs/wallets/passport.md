@@ -1,8 +1,11 @@
-# Foundation Passport (Founder's Edition)
+# Foundation Passport (Founder's Edition, Batch 2) and Passport Prime
 
-Catalog id `passport-founders`; board `machines/passport-founders.board` on
-rsemu's `stm32h753`; glue `src/wallet/passport.rs`; image format
-`src/firmware/passport.rs`.
+Catalog ids `passport-founders` and `passport-batch2`; boards
+`machines/passport-founders.board` and `machines/passport-batch2.board` on
+rsemu's `stm32h753`; glue `src/wallet/passport.rs` (one wallet, the boards'
+differences in its `Board`); image format `src/firmware/passport.rs`. The
+Founder's Edition first, then *Passport (Batch 2)*, then *Passport Prime*
+(feasibility only).
 
 ## Provenance
 
@@ -389,7 +392,10 @@ by much.
   assumed), what else it leaves in the secrets page, and the GPIO mode
   that drives the LEDs.
 - The load current on PWRMON_I.
-- Key labels of the navigation cluster and the bottom-right key.
+- Key positions on the keypad. What each pin means is settled by the
+  image's own key table (from the image's code, `0x081792DC`; *Passport
+  (Batch 2)*, Keys): the labels are right, `fn` is the firmware's `#` and
+  `power` its backspace.
 - Card-detect polarity (low with a card is what the firmware accepts).
 - What a unit's DTCM holds where v2.4.0's UR decoder keeps its limits
   (fountain decoder `+0xBC94`, `+0xBC98`, `+0xBCA0`, never written by the
@@ -407,3 +413,297 @@ by much.
   the OmniVision parts that name them `HSTART`/`HSIZE`/`VSTART`/`VSIZE`),
   which rsemu stores and reads back only; no document available places the
   scaler's 576 x 480 input inside that readout.
+
+## Passport (Batch 2)
+
+Catalog id `passport-batch2`: the Passport Foundation sold from 2022 on (its
+second production batch; Foundation's own name is plain "Passport"),
+`v<version>-passport.bin` in the same `Foundation-Devices/passport2`
+releases (catalog pattern `v*-passport.bin!-founders-`).
+
+### Provenance
+
+The hardware is Foundation's repository for this board,
+`Foundation-Devices/passport2-hardware` (CERN-OHL-S v2): main board
+`FD-KL-ASM-SUB-PCBA-MAIN` rev. A5 (schematic print
+`SCH_FD-KL-ASM-SUB-PCB-MAIN_A5.PDF`, the A5 production BOM, `CHANGES.txt`),
+and the ODB++ netlist, which was published at A3 (A4 and A5 change part
+values, DNIs and one switch, not nets). Pin numbers from the netlist, named
+by the STM32H753xI datasheet's LQFP100 pinout: the same reading gives every
+pin of the Founder's board that the firmware confirmed (PA0 the SE, PA15 the
+LCD select, PE15, PE11-PE14, PB10-PB12, PC3-PC5). The firmware was studied
+as for the Founder's: running it, and the published images' machine code
+("from the image's code"). The firmware's source is never read.
+
+### What differs from the Founder's board
+
+| | Founder's Edition (E1) | Batch 2 (A5) |
+|---|---|---|
+| display | Sharp memory LCD, 230 x 303 mono, SPI1 with hardware NSS | 2" IPS TFT, 240 x 320, 5-6-5 colour, 22-pin FPC: SPI1 (SCLK PA5, SI PA7), `LCD_SCS` PA15, `LCD_D/C` PE15, `LCD_RESET` PA8, `LCD_TE` PB5; write only. Backlight: `BKLED_EN` PB8 to a BCR421 linear LED driver, +5V0 anode. Controller: not named by the repository; the firmware drives it with MIPI DCS `CASET`/`RASET`/`RAMWR` and the stand-in's ST7789 set-up gives the right picture: an ST7789-class part `[?]` |
+| touch | none | none |
+| keypad | ADP5587 at 0x34, 18 keys as GPIs | the same part and address (the firmware probes 0x34, "rev A", then 0x30, "rev B"; from the image's code), its pins wired differently (below) |
+| SPI NOR | MX25V1635F, 2 MiB | Winbond W25Q64JV, 8 MiB (same SPI4 pins) |
+| camera | OVM7690 on a camera board, XCLK from its own oscillator | OVM7690 on the main board, same DCMI pins, XVCLK from the MCU (PB1) |
+| secure element | ATECC608A UDFN on PA0 | ATECC608A SOIC-8 (U5; the UDFN footprint U10 not fitted), same wire |
+| power | 2 x AAA, push-button load switch, supply monitor on the ADC | Li-ion cell (3-pin battery contacts), BQ25050 charger from USB-C (`CHG_CTRL` PB15, `CHG_STAT_B` PE8), BQ27520-G4 fuel gauge on I2C2 at 0x55 (`CHG_SOC_INT` PE10, `CHG_BAT_LOW` PE9), ADP2503 buck-boost to 2.8 V, TPS61253 boost to 5 V; a side power button (SW19) to the load switch and to PB0, `PWR_SHDN` PD14 |
+| USB | none | USB-C for power only: CC resistors, VBUS; D+/D- not connected (PA11/PA12 open) |
+| EEPROM | none | CAT24C04 (4 Kbit) on I2C2 |
+| board revision | resistor ladder on PC3_C (ADC) | three straps, `BRDREV0-2` on PD11-PD13: each a 10 k pull-down fitted and its pull-up not, so revision 0 |
+| light sensor | PC2_C | none |
+| LSE | none | footprint X1, not fitted (A4) |
+| debug | USART2 on pads | USART2 (PA2/PA3), JTAG/SWD and RTC lines on J4, not fitted |
+
+Keys. The netlist names the key nets `KBD_K0`-`K17` on both boards, on the
+same switch designators, but they are not the same keys: the firmware's own
+key table settles it. From the image's code, each edition's image has a
+table of 18 pairs (an ADP5587 GPI event code, 97-114 for R0-R7, C0-C9, and
+the LVGL key or character it gives): Batch 2 v2.4.0 at `0x08199510`, the
+Founder's v2.4.0 at `0x081792DC`. The Founder's table confirms that board's
+labels (its `fn` is the firmware's `#` and its `power` the firmware's
+backspace); the Batch 2 board gives each pin the label of the Founder's key
+the firmware makes of it: `1` C8, `2` C1, `3` R5, `4` C5, `5` C4, `6` R4, `7`
+C6, `8` C3, `9` R1, `0` R2, `up` R0, `down` C0, `left` C9, `right` R7, `back`
+C7 (ESC), `select` R6 (ENTER), `fn` R3 (`#`), `power` C2 (backspace). Where
+each sits on the keypad is not taken from the board here `[?]`.
+
+### Firmware and boot
+
+Black-box, from the images:
+
+- **Magic.** A Batch 2 image starts `PASS`, a Founder's `SSAP`: every
+  published `-passport.bin` (v2.0.1 to v2.4.0) and every
+  `-founders-passport.bin`. The magic picks the board (`fw::Edition`); an
+  image runs only on its own.
+- **Link address.** 128 KiB higher than the Founder's: the header at
+  `0x08040000`, the vector table at `0x08040800` (11 938 of the code's words
+  land on a NUL-preceded string with that base, at most 5 357 with any other;
+  the reset vector `0x08083EED` starts a function only there), so the
+  bootloader has 256 KiB.
+- **Secrets page** at `0x0803FF00` (from the image's code: the reads at
+  `0x0803FF00`, `+0x20`, `+0x29`, `+0x71` where the Founder's has
+  `0x0801FF00`), the same layout; the provisioning (`provision.rs`) is
+  shared.
+- **The LCD is the bootloader's.** v2.4.0's LCD driver (from the image's
+  code, around `0x08086DF4`): its `init` only calls `HAL_SPI_Init` for SPI1
+  (master, software NSS, 8-bit frames); drawing sets a window with `CASET`
+  `2Ah`, `RASET` `2Bh` and streams `RAMWR` `2Ch` pixels, 5-6-5 high byte
+  first, with `LCD_SCS` and `LCD_D/C` switched through their pin objects'
+  `BSRR`. Nothing sends `SLPOUT`, `COLMOD` or `DISPON`, and nothing sets the
+  modes of PA8, PA15, PE15 or PB8 (still their reset modes with the UI up,
+  from a run). So the bootloader must leave the controller awake and set
+  up, and the pins outputs, after drawing its own screens.
+
+**Bootloader stand-in (declared, `src/wallet/passport/stub.rs`).** As no
+bootloader is published, the board puts a table walker of its own at
+`0x08000000`, assembled from the source in that file: it sets the clocks
+and pins (PA8 and PA15 high, PE15, PB8 high: the backlight on), sends the
+controller `SLPOUT`, `COLMOD 55h`, `MADCTL 00h` `[?]`, `INVON` `[?]` and
+`DISPON` down SPI1 (ST7789VW §9.1), turns SPI1 off again, sets VTOR, the
+stack pointer and jumps to the firmware. `INVON` is what IPS glass needs for
+true colours (the board's `glass = "normally-black"`); the welcome screen's
+colours agree. What Foundation's bootloader sends besides (gamma, porches,
+power settings, `TEON`) is not known and does not change the picture in
+the model. The rest of the boot is the Founder's: direct, no signature check,
+the SE configured and locked as a bootloader leaves it, the SRAMs with
+rsemu's power-on pattern.
+
+**Not modelled.** The fuel gauge ([rsemu#277](https://github.com/rsemu/rsemu/issues/277)):
+nothing answers at 0x55, and v2.4.0 carries on (its `fuelgauge` task's reads
+fail; the battery indicator is drawn regardless). The EEPROM
+([rsemu#278](https://github.com/rsemu/rsemu/issues/278)): v2.4.0 does not
+address it (no 0xA0/0xA2 transfer in the image's code). The charger and its
+status lines, the backlight's brightness, the side power button (PB0) and
+`PWR_SHDN`, the noise source, the camera's clock (rsemu's sensor keeps its
+own).
+
+### Status (Batch 2)
+
+v2.4.0 on the rsemu 0.2 crates (rsemu-core 0.2.7, rsemu-dev-stm32 0.3.3):
+the board init prints its clocks on USART2 (480/480/240/120/120 MHz), the
+keypad controller is found ("keypad: using rev A keypad controller
+address"), the SE answers and the unit is blank (`pin_setup_attempt()
+ERROR: 3 (BLANK PIN!)`), and "Welcome to Passport" is up in colour about
+2.1 s after power-on. The keys the scenarios use (the digits, the
+navigation keys, `select`, `back`) do what their labels say.
+
+**Speed: about x0.09 of real time** (2026-12-15, interpreter, the same
+shared host): the panel's 153 600-byte frames cross SPI1 on its wired link,
+one scheduler event a bit unless rsemu's frame-level delivery applies, where
+the Founder's memory LCD sits on SPI1's transactional bus. 9.4 s of virtual
+time from power-on took 101 s; the import of "abandon x11 about" from the
+seed menu (97 s virtual) 1136 s.
+
+### Scenarios (Batch 2)
+
+`scenarios/passport-batch2/` runs the Founder's flows on this board, from a
+blank unit, with the same checks (wltemu's btc steps, never Foundation's
+software): `setup.inc` (checkpoint `passport-batch2-seed-menu`),
+`abandon.inc` (`passport-batch2-abandon`), `about.inc`, `address.inc`, and the
+scenarios:
+
+| scenario | checks | result (v2.4.0, 2026-12-15) |
+|---|---|---|
+| `restore.wlt` | the About fingerprint 73C5DA0A; the first receive address as text and from its QR code | **PASSED** (104.6 s virtual, 6 min from `passport-batch2-abandon`) |
+| `sign-psbt.wlt` | the review's destination and amounts; the signed PSBT from the card finalized and verified, the outputs paid | **PASSED** (104.3 s virtual, 5.5 min from `passport-batch2-abandon`; txid 68dffdb4...) |
+| `onboarding.wlt` | the Backup Code read and typed back, the backup on the card, the 12 words valid BIP-39 and their fingerprint (C93CE884 on this unit) and first address the device's, text and QR | **PASSED** (81.6 s virtual, 14 min from `passport-batch2-seed-menu`) |
+
+Reading the screen: `passport-batch2.glyphs` is learned from this board's
+frames (out of the repository, as every font). Text is grey on white in the
+card (`10 55 220 235`); the grey title strip over a card (`Seed Format`,
+`Backup Code`) is read in `40 60 160 25`, clear of its icons; a selected
+entry is white on a cyan bar and is read inside the bar (`24 142 192 20` for
+the word entry's first match, `50 106 170 22` for the card's file), where
+the reader takes cyan for the background. Addresses come in groups of four
+drawn alternately black and grey; the black face is bolder and kerned, so
+its letters touch and the font says `overlap 1`. The scenario regions skip
+the About page's scroll bar (`12 70 202 220`).
+
+Not ported: `passphrase.wlt`, `sign-qr.wlt`, `sign-qr-single.wlt` (the
+camera path is the Founder's OVM7690 and should carry over).
+
+### Across releases (Batch 2)
+
+`wltemu matrix --scenario scenarios/passport-batch2/restore.wlt,sign-psbt.wlt,onboarding.wlt
+--versions all --jobs 2` (2026-12-15, rsemu-core 0.2.7, rsemu-dev-stm32
+0.3.3): 22 published Batch 2 images, v2.0.1 to v2.4.0 (those before v2.3.8
+without a GitHub digest, first-seen SHA-256 pinned).
+
+| releases | restore | sign-psbt | onboarding | where the others stop |
+|---|---|---|---|---|
+| v2.4.0, v2.4.0-beta-7 | **pass** (104.6 s virtual) | **pass** (104.3 s) | **pass** (81.6 s) | — |
+| v2.2.0-beta-13, 2.2.0, 2.3.0-beta-10, 2.3.0, 2.3.1, 2.3.2-beta-12, 2.3.5, 2.3.8, 2.3.9, 2.3.10, 2.3.11 (11) | fail | fail | fail | the Security Check after the Terms of Use (`setup.inc`, waiting for the PIN page) |
+| v2.1.1, v2.1.2 | fail | fail | fail | the welcome screen, drawn but unread (another text rendering) |
+| v2.0.1, 2.0.2, 2.0.3, 2.0.4-beta, 2.0.4, 2.0.6, 2.0.7 (7) | fail | fail | fail | no screen at all |
+
+**6 of 66.** The two v2.4.0 releases end every scenario on the same virtual
+time (within 40 ms) and final screen hash, and their onboarding makes the
+same 12 words (the emulator's entropy is seeded): the same firmware where
+these flows go. The matrix's first pass ran every release from power-on;
+the two v2.4.0 lines were then re-run alone from the prefix states it kept
+(the first pass was cut short after their restores had passed): 1850 s for
+the six, restore 6 min and sign-psbt 5.5 min each from `passport-batch2-abandon`,
+onboarding 14 to 16 min from `passport-batch2-seed-menu`.
+
+Why the earlier releases stop, each black-box:
+
+- **v2.2.0-beta-13 to v2.3.11: the supply-chain Security Check.** After the
+  Terms of Use these releases ask to "confirm Passport was not tampered
+  with during shipping" and then to scan the Security Check QR code from
+  `validate.foundation.xyz` (from a run of v2.3.11). That code comes from
+  Foundation's validation service for a unit Foundation provisioned; an
+  emulated unit, its secure element minted here, has neither, and the flow
+  offers no way past it (back returns to the Terms of Use). Not a gap to
+  close in the emulator: the scenarios stop there, at `setup.inc`'s wait
+  for the PIN page. v2.4.0 and its beta go from the Terms of Use to the PIN.
+  These releases also go from the welcome screen straight to the setup
+  choice (no "quiet and secure place" page), which `setup.inc` allows.
+- **v2.1.1, v2.1.2: another text rendering.** The welcome screen is up, but
+  its text is drawn with other anti-aliasing (`656565` and more grey
+  levels, where v2.4.0 draws `6d6d6d`), so `passport-batch2.glyphs`, learned
+  on v2.4.0, reads none of it. A font for those releases would have to be
+  learned from their own screens; they would then meet the Security Check
+  as well `[?]`.
+- **v2.0.1 to v2.0.7: no screen.** v2.0.1 prints its banner on USART2
+  ("Passport by Foundation Devices Inc. (C) 2021-2022") and then never
+  draws, never addresses the secure element (no SE draw in 5 s) and never
+  probes the keypad controller; the core sits in its SysTick delay loop.
+  The cause is open (below): its LCD driver is the same as v2.4.0's (from
+  the image's code: `CASET`/`RASET`/`RAMWR` only), so the stand-in's set-up
+  is not it.
+
+## Passport Prime: feasibility (research only, 2026-12-15)
+
+No board, no catalog entry: what it would take.
+
+**Hardware** (Foundation-Devices/Passport-Prime-Hardware, CERN-OHL-S v2,
+"Passport Gen3" production board rev. D.6, its BOM; the schematic print and
+Altium sources are there too):
+
+| part | role |
+|---|---|
+| Microchip ATSAMA5D28C-D1G-CU | the SoC: one Cortex-A5 (ARMv7-A, VFPv4, NEON) at 500 MHz, with 1 Gbit of DDR2 in the package (the "D1G" SiP); secure boot, TRNG, AES/SHA/TDES, the TrustZone-capable `SAMA5D2` family |
+| Kingston EMMC64G-TY29 | 8 GB eMMC: the system |
+| Microchip MCP16501 | the SAMA5D2's PMIC |
+| ATECC608C | secure element (single wire) |
+| OVM7690 | camera (QR codes), as on the Passport |
+| Nordic nRF52805 | Bluetooth LE ("QuantumLink"), its own firmware (`Foundation-Devices/prime-ble-firmware`, GPL-3.0-or-later per its README's SPDX line: never read) |
+| ST25R95 | NFC reader/writer on SPI |
+| BQ24157, BQ27421-G1 | charger, fuel gauge |
+| TUSB320 | USB-C configuration channel; USB-C is also data |
+| DRV2605 | haptics |
+| LTR-303ALS, IS31FL3205 | light sensor, LED driver |
+| CAT24C512 | 64 KiB EEPROM |
+| display and touch | on a 50-pin board-to-board connector (J6): the panel, its controller and the touch controller are not in the board's BOM `[?]` |
+
+Foundation's marketing names a second secure element; this BOM shows only
+the ATECC608C `[?]` (it may sit on another board, or be the SoC's own secure
+storage).
+
+**Firmware.** KeyOS, Foundation's own Rust microkernel OS
+(`Foundation-Devices/KeyOS`, GPL-3.0-or-later: **never read**, as for the
+Passport's firmware). It is published as binaries:
+`Foundation-Devices/KeyOS-Releases` keeps the 1.0.0 components in its tree
+(`boot.bin` 62 KB, `recovery.bin`, `app.bin`, and the apps as ELF files with
+manifests), and its GitHub releases carry update tarballs (`release.tar`,
+`.sig`, `manifest.json`: v1.2.0, 1.2.1) and, from 1.4.0-beta1, whole
+recovery images (`KeyOS-v1.4.0-beta3-Recovery.bin`, 104 MiB, with a
+`.sha256`); 1.3.0 and 1.3.1 have no assets. So the images exist to run,
+as the Passport's do; per that repository's README the bootloader is signed
+"using SAM-BA and the customer key", i.e. the SAMA5D2's secure boot, so
+whether the ROM must also *decrypt* `boot.bin` (secure boot can require an
+AES-encrypted bootstrap) is the first thing to establish from the image,
+black-box `[?]`. No Microchip boot ROM is published, so the boot would be
+direct, past the ROM, as on the STM32 wallets.
+
+**What rsemu would need** (each an issue to file when the work starts):
+
+1. A **SAMA5D2 family crate** (`stm32`'s equivalent): the SAMA5D27/28 memory
+   map, PMC and clock tree, PIO4, AIC/SAIC, PIT and TC timers, FLEXCOM
+   (USART/SPI/TWI), the SDMMC (eMMC 5.1 and SD), the MPDDRC (the SiP's DDR2
+   as RAM), the L2 cache controller (rsemu has an L2C-310), the TRNG,
+   AES/SHA/TDES, the SFC fuses, the secure boot's key registers and the
+   BSC/backup area, the LCDC or the SPI/8080 path the display actually uses,
+   the ISC camera interface, UDPHS (USB device), and the RTC. rsemu has the
+   core (`cpu-arm-aprofile`, with VFP) and an A-profile platform base, so
+   the work is the SoC's peripherals, not the CPU.
+2. The **display** and **touch** controllers once identified (`[?]` above),
+   in `rsemu-dev-display` and `rsemu-dev-periph`.
+3. **ST25R95** (NFC; rsemu has the ST25DV tag and the ST25R3916 reader,
+   not this one), **BQ27421**
+   (with rsemu#277's BQ27520 the same family), **BQ24157**, **DRV2605**
+   (rsemu has a DRV2624), **TUSB320**, **CAT24C512** (rsemu#278's family),
+   **LTR-303ALS**, **IS31FL3205**, **MCP16501**.
+4. The **nRF52805** as a second core running its published image, on rsemu's
+   nRF52 family, or a declared protocol-level stand-in on its UART as the
+   OneKey and BitBox boards have for their BLE parts.
+5. The ATECC608C (rsemu's `atmel.atecc` has the 608A and B; the C revision's
+   differences are small `[?]`) and the OVM7690 exist.
+
+An estimate: the largest emulator work in the plan since the STM32H7, about
+the size of rsemu's K210 or ESP32 families, before the board glue here;
+and KeyOS is a multi-process OS on an MMU, so the speed will be the
+interpreter's on an A-profile core. Not started; docs/PLAN.md lists it as
+deferred.
+
+### Open questions (Batch 2)
+
+- The LCD controller (ST7789-class by its command set and the picture the
+  stand-in's set-up gives) and what Foundation's bootloader sends it besides
+  (`MADCTL`, `INVON` and the rest are assumed).
+- Where each key sits on the keypad (the labels are the firmware's key
+  table's; positions not taken from the board).
+- What the fuel gauge reports on a unit and what the firmware does with it
+  (rsemu#277), and whether any release uses the EEPROM (rsemu#278).
+- Why v2.0.x stalls after its banner (*Across releases (Batch 2)*): a part
+  it waits for that this board does not answer (the fuel gauge at 0x55,
+  rsemu#277), something a bootloader of that time left that the stand-in
+  does not, or the board revision: v2.0.1's pin names (from the image's
+  code) still include the Founder's `BDREV_ADC` and `NOISE_AMP1_EN`/`AMP2_EN`,
+  where v2.4.0 probes the keypad controller's address instead ("rev A"/"rev
+  B"); PC3 is not connected on this board (A5), so an ADC ladder there
+  reads whatever the model's default is.
+- The side power button on PB0 and `PWR_SHDN` on PD14, not modelled. The
+  image's board pin table (from the image's code, `0x081C3108`) also lists
+  PB2 and PC3, the Founder's `PWR_SHDN` and `BDREV_ADC` pins, which this
+  board wires to `RTC_OUT` and nothing; which names they carry there was
+  not established, and v2.4.0 runs without either.

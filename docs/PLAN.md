@@ -63,7 +63,7 @@ from READMEs, LICENSE files, release listings, BOMs and build configs only;
 |---|---|---|---|
 | KeepKey | STM32F205RG, 256x64 OLED (SSD1322 on a GPIO 8080 bus [?]), one button | LGPL-3.0: never read | [#130](https://github.com/rsemu/rsemu/issues/130) SSD1322, [#131](https://github.com/rsemu/rsemu/issues/131) GPIO 8080 front end |
 | Specter DIY / Shield / Shield Lite | STM32F469I-DISCO: DSI 480x800 (OTM8009A or NT35510), touch, QSPI NOR, SDRAM; GM65 QR scanner; Shield: ST8034HN smartcard interface, BQ25060 charger (BOM); Shield Lite: no battery, smartcard IC [?] | MIT; release includes its bootloader. Card: the MIT `specter-javacard` applets on NXP JCOP3 (closed card OS): an APDU-level model here | [#132](https://github.com/rsemu/rsemu/issues/132) F469 + DSI + QUADSPI, [#133](https://github.com/rsemu/rsemu/issues/133) DSI panels, [#134](https://github.com/rsemu/rsemu/issues/134) QR scanner; USART smartcard mode (`CR3.SCEN`, exists) on the F469 [?] |
-| Foundation Passport | STM32H753, ATECC608A (SWI), Sharp memory LCD [?], ADP5587 keypad, OVM7690 camera | MIT + GPL parts, derived from Coldcard: never read | [#135](https://github.com/rsemu/rsemu/issues/135) H7 SPI/QSPI/ADC/USB + H753, [#136](https://github.com/rsemu/rsemu/issues/136) DCMI, [#137](https://github.com/rsemu/rsemu/issues/137) camera sensors, [#138](https://github.com/rsemu/rsemu/issues/138) Sharp LCD, [#139](https://github.com/rsemu/rsemu/issues/139) ADP5587 |
+| Foundation Passport | STM32H753, ATECC608A (SWI), Sharp memory LCD [?] (Batch 2: 2" IPS, ST7789-class [?]), ADP5587 keypad, OVM7690 camera | MIT + GPL parts, derived from Coldcard: never read | [#135](https://github.com/rsemu/rsemu/issues/135) H7 SPI/QSPI/ADC/USB + H753, [#136](https://github.com/rsemu/rsemu/issues/136) DCMI, [#137](https://github.com/rsemu/rsemu/issues/137) camera sensors, [#138](https://github.com/rsemu/rsemu/issues/138) Sharp LCD, [#139](https://github.com/rsemu/rsemu/issues/139) ADP5587 |
 | BitBox02 / Nova | ATSAMD51J20A, ATECC608B (Nova: OPTIGA Trust M), 128x64 OLED (controller open), touch sliders (PTC); Nova: DA14531 BLE | Apache-2.0 | [#140](https://github.com/rsemu/rsemu/issues/140) SAMD51 (the PTC is the hard part) |
 | Krux | Kendryte K210 boards (M5StickV, Maix Amigo, ...): ST7789/ILI948x, cameras, AXP192/173 | MIT or Apache-2.0 | [#141](https://github.com/rsemu/rsemu/issues/141) K210, [#142](https://github.com/rsemu/rsemu/issues/142) AXP192, #137 |
 | Krux, other boards | the K210 boards the release zip also carries: Maix Dock, Maix Cube, Yahboom, WonderMV, Wonder K, TZT, Embed Fire; panels, touch controllers and cameras per board [?] | as Krux: `maixpy_<board>/` in the same `krux-v*.zip` | to file: one rsemu machine per board (and any panel, touch or sensor part missing) |
@@ -81,7 +81,9 @@ from READMEs, LICENSE files, release listings, BOMs and build configs only;
 | LNbits hardware wallet (Bowser) | off-the-shelf ESP32 boards: TTGO T-Display, ESP32-2432S028R, ESP32-3248S035C, ...; no secure element | MIT; per-board `.bin` on GitHub releases | #144 ESP32; to file: the boards' panels and touch controllers [?] |
 
 Deferred: Keystone 3 (MH1903S [?], DS28S60 under NDA [?], MAX32520), Passport
-Prime (SAMA5D2 [?]), Bitkey (MIT, but cannot be built: the fingerprint matcher
+Prime (ATSAMA5D28C, a Cortex-A5 SiP, by its published D.6 BOM; KeyOS images
+are published, rsemu has no SAMA5D2 family: docs/wallets/passport.md,
+*Passport Prime: feasibility*), Bitkey (MIT, but cannot be built: the fingerprint matcher
 is a closed library, and images come only through the app; gen 1 EFR32MG24,
 gen 2 of 2026 EFR32MG24 + STM32U585 UI co-processor), Cypherock X1, Portal,
 Frostsnap, Coldcard Mk1 (STM32L475RG + ATECC508A; v1.x/v2.x images not
@@ -103,7 +105,11 @@ discontinued); hobby builds with no fixed board or no images (M5Stack wallet,
 SFYL, Walt, Abacus, Arduino micro-bitcoin, Sphinx Key) and Trezor One kits
 (Pitrezor, MCUDEV), which bring no firmware of their own. The Ledger Nano S board is in,
 on images the user loads: wltemu provides none (docs/wallets/ledger.md). Open: the BitBox02 OLED
-controller, the Passport Batch 2 display, the Jade v1 PMIC and camera.
+controller, the Jade v1 PMIC and camera. The Passport Batch 2 display is
+settled (`passport-batch2`, 2026-12-15): a 2" IPS panel on SPI1 that the
+firmware drives as an ST7789-class controller [?] (rsemu's `sitronix.st77xx`),
+woken by a declared bootloader stand-in (docs/wallets/passport.md,
+*Passport (Batch 2)*).
 
 ## 3. Architecture
 
