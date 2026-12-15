@@ -609,7 +609,7 @@ png     after-pin.png
 | `engine <interp\|jit>` | header: the engine to run on when the front end names none (`--engine`, `WLTEMU_ENGINE`, the page's choice win over it). A speed knob only: the run is the same on both, and where the JIT cannot run (the browser build, a board without an ARMv7-M core) it interprets with a note ("Engines") |
 | `state <file.wltstate>` | header: start from this state instead of power-on (a `state save` file or any save state of the same model and image; "Scenarios from a state") |
 | `run <time>` | advance virtual time |
-| `press <key>`, `hold <key>`, `release <key>` | keys by label; the label may be a variable (`nth K "$MOVES" $N`, then `press $K`: a joystick path worked out beforehand, SeedSigner's dice keypad) |
+| `press <key>`, `hold <key>`, `release <key>` | keys by label; the label may be a variable (`nth K "$MOVES" $N`, then `press $K`: a joystick path worked out beforehand, SeedSigner's dice keypad; `press $NEXT`: one include drives boards whose keys are named apart, Jade) |
 | `type <text>` | one key per character |
 | `touch <x> <y> [<time>]` | tap the touch panel (with a time: hold it that long, e.g. "hold to confirm") |
 | `touch <x> <y> down`, `touch <x> <y> up` | put a finger down and leave it while other steps run, or lift it: two contacts at once (the BitBox02's confirm gesture holds both sliders) |

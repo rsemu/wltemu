@@ -20,4 +20,4 @@ press   left
 wait    region 0 90 190 40 ~ "Set Up Jade"     within 5s
 
 jade    send get_version_info
-jade    expect ok BOARD_TYPE=JADE_V2C JADE_VERSION=1.0.42 JADE_STATE=UNINIT   within 10s
+jade    expect ok BOARD_TYPE=JADE_V2C JADE_STATE=UNINIT   within 10s

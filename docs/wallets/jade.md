@@ -171,12 +171,12 @@ about the firmware itself decide how a script presses:
 
 | model | first screen | driven | scenarios |
 |---|---|---|---|
-| `jade-v1-1` | 1.0.42 dev | jog switch, front button, serial RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
+| `jade-v1-1` | 1.0.31 – 1.0.42, dev and production 1.0.42 | jog switch, front button, serial RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
 | `jade-v1` | 1.0.42 dev | wheel, front button, serial RPC | `boot.wlt` |
 | `jade-plus` | 1.0.42 dev | side and front buttons, USB RPC | `boot.wlt` |
 | `jade-core` | 1.0.42 dev | as Plus | `boot.wlt` |
 
-`scenarios/jade-v1-1/` (1.0.42 development build, `jade-v1-1.glyphs`):
+`scenarios/jade-v1-1/` (`fw:1.0.42`, the development build; `jade-v1-1.glyphs`):
 
 - `boot.wlt`: the first screen ("Set Up Jade", "Uninitialized", the unit
   name from the minted MAC), the carousel stepped both ways.
@@ -185,7 +185,8 @@ about the firmware itself decide how a script presses:
   quiz's four "Confirm word N" answered from them, USB chosen; the RPC
   reports the state `UNSAVED`, no PIN.
 - `restore-usb.wlt`: "abandon x11 about" as a temporary signer, by word
-  number on the digit spinners (`words-abandon.inc`); over the RPC the
+  number on the digit spinners (`words-abandon.inc`), or before 1.0.42 on
+  the letter keyboard (`letters-abandon.inc`); over the RPC the
   board type, the BIP-84 account xpub and the first receive address
   (confirmed on the screen) are the mnemonic's.
 - `sign-psbt.wlt`: the same wallet signs `unsigned.psbt` over the RPC; the
@@ -197,41 +198,57 @@ The matrix over releases: see *Matrix*.
 
 ### Matrix
 
-`boot.wlt` over the v1.1's development builds (`wltemu matrix --scenario
-scenarios/jade-v1-1/boot.wlt --source jadedev --jobs 2 --versions ...`,
-2026-12-15, the `noradio` builds):
+The v1.1's development builds (`wltemu matrix --model jade-v1-1 --source
+jadedev --jobs 2 --no-prefix-state --scenario scenarios/jade-v1-1/
+{boot,new-wallet,restore-usb,sign-psbt}.wlt --versions ...`, 2026-12-15,
+the `noradio` builds):
 
 | releases | result |
 |---|---|
-| 1.0.31 – 1.0.42 (12) | **pass**: the first screen ("Setup Jade" before 1.0.37, "Set Up Jade" from it), the carousel both ways; 11 – 20 s each |
-| 1.0.30 | **fail**: the splash, then a restart at about 3 s of virtual time, and the PRO core idle after it (not root-caused; *Open questions*) |
-| 1.0.21 – 1.0.29 | no result: the runs had not ended after several minutes each and were stopped |
+| 1.0.31 – 1.0.42 (12) | **all four pass** (48 runs): boot in 7 – 15 s of wall time, new-wallet 18 – 23 s, restore-usb and sign-psbt 31 – 39 s |
+| 1.0.21 – 1.0.30 (9) | **fail**: the splash, then a panic about 2.3 s in (rsemu#291) and a restart that never comes back (rsemu#292); *Older releases* |
 | 0.1.x | not run |
 
-`new-wallet.wlt`, `restore-usb.wlt` and `sign-psbt.wlt` over 1.0.38 –
-1.0.42 (2026-12-15): `new-wallet.wlt` **passes on all five** (35 – 50 s
-each; the words differ per release, the quiz is read and answered);
-`restore-usb.wlt` and `sign-psbt.wlt` **pass on 1.0.42** and stop before
-it at the word entry: recovery by BIP-39 word number arrived in 1.0.42
-(Jade's CHANGELOG, "Allow recovery via BIP39 word indices"); earlier
-releases take each word on a letter keyboard ("Insert word N"), which no
-scenario drives yet.
+The scenarios carry what changed between releases: "Setup Jade" before
+1.0.37 and "Set Up Jade" from it; "temporarily login using" before 1.0.37,
+"log in with" from it; recovery by BIP-39 word number from 1.0.42 (Jade's
+CHANGELOG, "Allow recovery via BIP39 word indices") and on the letter
+keyboard before it (`words-abandon.inc`, `letters-abandon.inc`; the
+restore takes whichever the release offers); the address on the PSBT
+review cut to one line before 1.0.42; "Sign Transaction" in 1.0.42,
+"Send Transaction" before.
 
 Production 1.0.42 (`jade`, `noradio`) passes all four v1.1 scenarios
 (2026-12-15, `wltemu script ... --image`), in 4 to 169 s of virtual time
 each, as the development build does (*Production images*).
 
+### Older releases
+
+1.0.21 to 1.0.30 are built with ESP-IDF v5.0.2 to v5.1.3 (their
+`esp_app_desc_t`), whose ESP32 newlib is the mask ROM's. ESP-IDF calls the
+ROM's `_cleanup_r` on every task deletion, and rsemu's ROM model, which
+installs it as each task's cleanup hook in its own `__sinit`, does not
+model it (rsemu#291): Jade deletes its boot camera task about 2.3 s in,
+the call raises, and Jade panics. The restart after the panic does not
+reboot the app (rsemu#292): the APP CPU is never released and the PRO CPU
+spins in a FreeRTOS list (1.0.22 – 1.0.30) or faults again and again
+(1.0.21, which is also slow in wall time: why its runs never ended). No
+stop-gap: a ROM function cannot be supplied from a board. 1.0.31
+(ESP-IDF v5.2.2) and later do not call it.
+
 ## Open questions
 
-- **The camera delivers no frame when scanning (v1.1).** The QR scanner's
-  screen stays black and `esp_camera_fb_get` returns nothing after the
-  scanner re-initialises the camera; boot's entropy capture runs. Not
-  root-caused; restore and signing go over USB instead.
+- **The v1 boards' camera sees black** (rsemu#290). Frames arrive (the
+  scanner's preview is redrawn every 50 ms), but every pixel is 0: with
+  Jade's 20 MHz XCLK, esp32-camera samples in I2S `RX_FIFO_MOD` 3
+  (`SM_0A00_0B00`, "fifo receives 00 s1 00 00") and reads each pixel from
+  bits 23:16 of the FIFO word (`target/esp32/ll_cam.c`, v2.1.7, Apache-2.0),
+  where rsemu's I2S puts a 32-bit-mode sample in bits 15:0. Boot's
+  entropy capture never looked at the pixels, which is why it seemed to
+  work. No board-side stop-gap (the receiver's `data-shift` stops at 8):
+  restore and signing go over USB until rsemu takes the fix.
 - **Save states do not load** (rsemu#281: a SPI DMA walk), so the
   scenarios use no `checkpoint`.
-- **1.0.30 restarts early** (about 3 s into the boot, after the splash)
-  and does not come back; 1.0.21 – 1.0.29 did not finish their runs;
-  1.0.31 and later run. Not root-caused.
 - The `ble` builds: no radio is modelled (rsemu's Bluetooth registers are
   storage).
 - The Plus's power MCU is rsemu's register-file stand-in: the battery reads

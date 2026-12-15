@@ -25,11 +25,14 @@ jade    send sign_psbt network=mainnet psbt=b64:$PSBT
 # shown. On the review the forward arrow is selected; on "Sign
 # Transaction" the cross is, and the tick one step forward.
 wait    screen ~ "Output 1/1"                  within 20s
-expect  screen ~ "To: bc1qw508d6qejxtdg"
+# Releases before 1.0.42 show the address cut to one line: its first
+# sixteen characters.
+expect  screen ~ "To: bc1qw508d6qejxtd"
 expect  screen ~ "0.00060000 BTC"
 png     jade-psbt-output.png
 press   front
-wait    screen ~ "Sign Transaction"            within 10s
+# "Sign Transaction" (1.0.42), "Send Transaction" before.
+wait    screen ~ " Transaction"                within 10s
 expect  screen ~ "Fee: 0.00001000 BTC"
 press   right
 settle  300ms                                  within 5s

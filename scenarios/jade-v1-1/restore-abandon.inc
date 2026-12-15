@@ -1,7 +1,8 @@
 # Jade v1.1: log in with "abandon x11 about" as a temporary signer, to the
 # screen that waits for a wallet app on USB. Options -> Temporary Signer
 # -> 12 Words -> Index Number, the twelve word numbers on the number pad
-# (`words-abandon.inc`), no CompactSeedQR export, then USB as the
+# (`words-abandon.inc`; before 1.0.42, the words on the letter keyboard:
+# `letters-abandon.inc`), no CompactSeedQR export, then USB as the
 # connection. A temporary wallet needs no PIN: Jade's `auth_user` takes
 # it as it is (`main/process/auth_user.c`).
 
@@ -17,7 +18,8 @@ settle  500ms                                  within 5s
 press   right
 settle  300ms                                  within 5s
 press   front
-wait    screen ~ "temporarily log in with"     within 5s
+# "log in with" (1.0.37 on), "login using" before.
+wait    screen ~ "temporarily log"             within 5s
 press   front
 
 # Restore Wallet: "Scan QR" is selected; 12 Words is two steps back. Then
@@ -29,11 +31,21 @@ press   left
 settle  300ms                                  within 5s
 press   front
 settle  500ms                                  within 5s
+# 1.0.42 asks for the entry method (Word, Index Number: one step forward);
+# ("nsert word": the font may not know the title's capital I)
+# earlier releases go straight to the letter keyboard.
+repeat  1
+break if screen ~ "nsert word"
 press   right
 settle  300ms                                  within 5s
 press   front
 settle  500ms                                  within 5s
 include words-abandon.inc
+end
+repeat  1
+break if not screen ~ "nsert word"
+include letters-abandon.inc
+end
 
 # No CompactSeedQR export ("Yes" is selected; "No" is one step back).
 wait    screen ~ "as a CompactSeedQR?"         within 20s

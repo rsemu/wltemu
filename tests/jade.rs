@@ -258,6 +258,7 @@ fn the_scenarios_parse() {
             "first-screen.inc" => include_str!("../scenarios/jade-v1-1/first-screen.inc"),
             "restore-abandon.inc" => include_str!("../scenarios/jade-v1-1/restore-abandon.inc"),
             "words-abandon.inc" => include_str!("../scenarios/jade-v1-1/words-abandon.inc"),
+            "letters-abandon.inc" => include_str!("../scenarios/jade-v1-1/letters-abandon.inc"),
             _ => return Err(format!("no {name}")),
         }
         .into())

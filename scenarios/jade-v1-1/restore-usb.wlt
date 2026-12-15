@@ -10,7 +10,7 @@
 include restore-abandon.inc
 
 jade    send get_version_info
-jade    expect ok BOARD_TYPE=JADE_V1.1 JADE_VERSION=1.0.42 JADE_STATE=TEMP
+jade    expect ok BOARD_TYPE=JADE_V1.1 JADE_STATE=TEMP
 
 jade    send auth_user network=mainnet
 jade    expect ok =true                        within 10s

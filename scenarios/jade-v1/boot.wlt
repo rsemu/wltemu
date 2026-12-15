@@ -24,4 +24,4 @@ press   wheel-left
 wait    region 0 70 150 28 ~ "Jade"            within 5s
 
 jade    send get_version_info
-jade    expect ok BOARD_TYPE=JADE JADE_VERSION=1.0.42 JADE_STATE=UNINIT   within 10s
+jade    expect ok BOARD_TYPE=JADE JADE_STATE=UNINIT   within 10s
