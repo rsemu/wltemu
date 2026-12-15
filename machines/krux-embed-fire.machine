@@ -1,6 +1,6 @@
 # krux-embed-fire — Embed Fire's K210 AI-vision board as Krux builds it: a
 # Kendryte K210 with a 2.4" 240 x 320 ST7789V IPS panel under a Hynitron
-# CST816S touch panel, an OV2640 camera and one button.
+# CST816S touch panel, an OV2640 or GC2145 camera and one button.
 #
 # rsemu's machines/k210-soc.machine with the board around it; rsemu has no
 # Embed Fire machine of its own.
@@ -17,8 +17,9 @@
 #           high); the 8080 bus on SPI0
 #   touch   CST816S at 0x15 on I2C0 (`I2C_SCL: 13`, `I2C_SDA: 12`), INT IO15
 #   keys    `BUTTON_B: 16` (next); on a touch board Krux enters with a tap
-#   camera  OV2640 or GC2145 (Krux's parts table); OV2640 here, product ID
-#           0x2642 (`OV2640_ID`) [?]; SCCB on IO24/IO25 from I2C2
+#   camera  OV2640 or GC2145 (Krux's parts table); the GC2145 here [?]:
+#           rsemu's OV2640 comes out of reset on the wrong register bank,
+#           so MaixPy finds no sensor (rsemu#306). SCCB on IO24/IO25 from I2C2
 #
 # Not modelled: the TF card on IO6-IO9, the green LED (IO17), the serial
 # connector, the 8080 bus's RD line.
@@ -58,7 +59,9 @@ machine "krux-embed-fire" extends "k210-soc" {
   }
   wire touch.int -> fpioa.io15 { pull = "up" }
 
-  object camera "camera.sensor" { model = "ov2640", bus = "i2c2", chip-id = 0x2642 }
+  # The board's other camera, a GC2145, until rsemu#306: an OV2640 unit is
+  # `model = "ov2640", chip-id = 0x2642` (Krux's `OV2640_ID`).
+  object camera "camera.sensor" { model = "gc2145", bus = "i2c2" }
   wire dvp.reset -> camera.resetb
   wire dvp.pwdn -> camera.pwdn
 

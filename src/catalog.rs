@@ -1472,7 +1472,7 @@ pub static MODELS: &[Model] = &[
         secure: &[],
         other: &[
             Chip {
-                part: "OV2640",
+                part: "GC2145",
                 role: "camera on the DVP; Krux draws new-mnemonic entropy from its frames",
                 trng: true,
             },

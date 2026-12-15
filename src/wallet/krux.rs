@@ -229,7 +229,7 @@ const TZT: BoardSpec = BoardSpec {
 };
 
 /// `machines/krux-embed-fire.machine`: the ST7789V, the CST816S (its
-/// stand-in), the OV2640, button B (IO16).
+/// stand-in), the GC2145 (units also ship with an OV2640), button B (IO16).
 const EMBED_FIRE: BoardSpec = BoardSpec {
     dir: "embed_fire",
     machine: "krux-embed-fire",
