@@ -18,7 +18,8 @@ compared across versions, and driven by scripts.
 - **OneKey**: Classic, Classic 1S, Touch, Pro
 - **BitBox02**: with the ATECC608 or the OPTIGA Trust M, and the Nova
 - **Foundation**: Passport Founder's Edition, Passport (Batch 2)
-- **Krux**: M5StickV, Maix Amigo
+- **Krux**: M5StickV, Maix Amigo, Maix Dock, Maix Cube, Yahboom K210 module,
+  WonderMV, WonderK PRO, TZT, Embed Fire
 - **Specter DIY** (STM32F469 Discovery)
 - **Blockstream Jade**: v1.0, v1.1, Plus, Core
 - **KeepKey**

@@ -1,10 +1,16 @@
 # Krux (Kendryte K210 boards)
 
-Catalog ids `krux-m5stickv` and `krux-amigo`; the boards are rsemu's own
-`m5stickv` and `maix-amigo` machines (the `k210-soc` base and each board's
-parts); glue `src/wallet/krux.rs`; release format `src/firmware/krux.rs`.
-Scenarios: `scenarios/krux/` (M5StickV, buttons) and
-`scenarios/krux-amigo/` (Maix Amigo, touch).
+Catalog ids `krux-m5stickv` and `krux-amigo`, on rsemu's own `m5stickv`
+and `maix-amigo` machines (the `k210-soc` base and each board's parts);
+and `krux-dock`, `krux-cube`, `krux-yahboom`, `krux-wonder-mv`,
+`krux-wonder-k`, `krux-tzt` and `krux-embed-fire`, on wltemu's
+`machines/krux-*.machine`, which extend the same `k210-soc` (*Hardware:
+the other boards*). One glue for all nine, `src/wallet/krux.rs`, with a
+table of what differs per board; release format `src/firmware/krux.rs`.
+Scenarios: `scenarios/krux/` (M5StickV, buttons), `scenarios/krux-amigo/`
+(Maix Amigo, touch), `scenarios/krux-touch/` (the five 240 x 320 touch
+boards, one set run with `--model`), `scenarios/krux-dock/` (the
+encoder) and `scenarios/krux-cube/` (the three-way button).
 
 ## Provenance
 
@@ -88,6 +94,69 @@ guide ("Buttons in the Wrong Order") says some Amigo panels behave the
 data sheet's way: `-p lcd-address-order=frame` models those. The
 scenarios now tap where Krux lays things out and read addresses and the
 summary as text, as the StickV's do.
+
+## Hardware: the other boards
+
+Every `krux-v*.zip` also carries `maixpy_<board>/` for seven more K210
+boards. rsemu has no machine for any of them (rsemu#298 asks for them
+upstream), so each is a wltemu `.machine` that `include`s rsemu's
+`k210-soc.machine` and `extends` it, as rsemu's own boards do: the panel
+on SPI0, the camera on the DVP with its SCCB from I2C2, the touch panel or
+PMU on I2C0, the buttons on their pads. The source for every pad is
+Krux's per-board configuration, which the release itself runs (the
+`board.py` of `selfcustody/MaixPy`'s `projects/maixpy_<board>/`, MIT),
+with Krux's `display.py`, `touch.py`, `touchscreens/`, `input.py`,
+`rotary.py`, `camera.py` and its parts page (`docs/parts.en.md`) for
+which part each board carries; no maker's schematic was to hand, so what
+only the firmware says is marked `[?]` in the machine file.
+
+| board (`maixpy_`) | panel | touch | camera | input | PMU |
+|---|---|---|---|---|---|
+| Maix Dock (`dock`) | ST7789 2.4" 240 x 320, TN [?]; RST IO37, D/CX IO38 | none | GC0328 | click-encoder: push IO9, contacts IO10/IO11 | none |
+| Maix Cube (`cube`) | ST7789 1.3" 240 x 240 IPS, the glass turned a quarter (`mount = "anticlockwise"`) [?] | none | OV7740 (ID 0x7742) | A IO10 enter, B IO16 next, C IO11 previous | AXP173, I2C0 on IO30/IO31 |
+| Yahboom K210 module (`yahboom`) | ST7789 2" 240 x 320 IPS; RST IO23, D/CX IO31 | FT6x36 0x38, INT IO22 | GC2145 (v1.1; v1.0 has an OV2640) [?] | B IO16 next, C IO17 previous | none |
+| WonderMV (`wonder_mv`) | ST7789 2" IPS; RST IO21, D/CX IO8 | FT6x36 0x38, INT IO41 | GC2145 | A IO26, B IO47 | none |
+| WonderK PRO (`wonder_k`) | ST7789 2.8" 240 x 320, no INVON: normally white [?]; RST IO36, D/CX IO37 | GT911 0x5D, INT IO26 (RST IO29 not modelled) | GC2145 | A IO25, B IO31 | none |
+| TZT (`tzt`) | ST7789 2" IPS; RST IO39, D/CX IO37 | FT6x36 0x38, INT IO22 | GC2145 (or GC0328) [?] | A IO16, B IO12, C IO11, X IO13 (Krux reads no X) | none |
+| Embed Fire (`embed_fire`) | ST7789V 2.4" IPS (MaixPy's `lcd_type` 6 sequence sends INVON); RST IO29, D/CX IO27 | CST816S 0x15, INT IO15 (stand-in below) | GC2145 (units ship with it or an OV2640; the OV2640 waits for rsemu#306) [?] | B IO16 | none |
+
+On a touch board Krux enters with a tap and has no A; a board without C
+has no "previous" (the PMU power key that stands for it on the StickV is
+not there). Not modelled on any: the TF card, LEDs, backlight PWM (rsemu's
+panels have no backlight to dim), microphones and speakers, serial
+connectors.
+
+Embed Fire ships with an OV2640 or a GC2145 camera. Its machine has the
+GC2145 for now: rsemu's OV2640 comes out of reset with the DSP register
+bank selected, where the datasheet's `RA_DLMT` default (`0x7F`) selects
+the sensor bank, so MaixPy, which reads the product ID without selecting
+a bank, finds no sensor ("Camera not found"; rsemu#306).
+
+Three parts are declared stop-gaps:
+
+- **The panel's bus.** These modules sit on the 8-bit 8080 bus, which
+  MaixPy drives as SPI0 in octal frame format (`oct = true`), as on the
+  Amigo. rsemu's `sitronix.st77xx` takes `i8080-8` only as a mapped region,
+  not on a named SPI bus, so the machines declare `spi4` on `spi0`: the
+  same bytes and the same D/CX pin. The one difference, RAMCTRL's ENDIAN,
+  is a command MaixPy never sends (rsemu#296).
+- **Embed Fire's CST816S.** rsemu has no model (rsemu#297). Its touch
+  report is register for register the FT6x06's first point (`01h`
+  gesture, `02h` count, `03h`-`06h` X and Y with the event in `03h` bits
+  7:6), so a `focaltech.ft6x06` at 0x15 with `mirror-x` (Krux takes X as
+  `240 - x`) answers what Krux's `cst816.py` reads. Krux reads a touch
+  only from a "contact" report, which the stand-in gives from its second
+  scan of a touch on.
+- **The Dock's encoder.** rsemu has no rotary encoder (rsemu#283). Its two
+  contacts are keys of the board's `keypad.matrix`, and the glue turns a
+  press of `cw` or `ccw` into the four contact changes of one quadrature
+  cycle, 20 ms apart (the save state carries a detent under way). Krux's
+  `rotary.py` reads both contacts in a GPIO interrupt handler that
+  MicroPython runs between its 10 ms polls: with changes 5 ms apart the
+  first detent after boot was lost every time (changes read together),
+  at 20 ms every detent counts once (inside the 80 ms debounce). `cw`
+  is Krux's "next"; which way that is on a given KY-040 depends on how it
+  is wired [?].
 
 ## Firmware and boot
 
@@ -333,6 +402,119 @@ Receive -> the first address's screen, its text captured as `$A1$A2$A3`),
 StickV's `lens_corr` is StickV-only in `render_image`), so the preview is
 the camera's whole QVGA frame.
 
+### The other boards
+
+v26.11.0's builds for the seven boards boot the same real chain on
+wltemu's machines (*Hardware: the other boards*) to Krux's disclaimer in
+about 4.5 s of virtual time and to the login menu in about 7 s, and the
+Krux flows the StickV and the Amigo run run on them (2026-12-15):
+
+- **The five touch boards** (Yahboom, WonderMV, WonderK PRO, TZT, Embed
+  Fire) draw the same 240 x 320 screens pixel for pixel in the same 8 x 16
+  font (the disclaimer hashes alike on all five), so one set of scenarios,
+  `scenarios/krux-touch/`, runs on each: `model krux-yahboom` in the
+  files, `--model krux-tzt` (and so on) on `wltemu script` or `wltemu
+  matrix`. They are the Amigo's, their taps scaled to 240 x 320 (Krux lays
+  a touch screen out in bands proportional to its height). Each board
+  drives them through its own touch controller (the FT6x36, the WonderK
+  PRO's GT911, Embed Fire's CST816S stand-in) and its camera (a GC2145 on
+  each: Embed Fire's OV2640 variant waits for rsemu#306).
+- **The WonderK PRO is the exception**: it boots and draws the first
+  screen, but every tap after the first reads to Krux as a swipe
+  (rsemu#304). Its GT911 model zeroes the point records in the report
+  after a lift, and Krux's `gt911.py` keeps reading the point for 100 ms
+  after the last interrupt without looking at the status, so the finger
+  "comes up" at (0, 0): a tap at (120, 100) is a swipe left. The
+  disclaimer takes any gesture, so the first tap gets through; the login
+  menu takes none. Traced with `WLTEMU_KRUX_TOUCH` (*Verified by*, below)
+  and the controller's status in `diag`. Its buttons (A IO25, B IO31)
+  work; the scenarios wait for the model.
+- **The Dock** draws the same 240 x 320 layout for buttons, so it reads
+  with the touch boards' font; `scenarios/krux-dock/` are the StickV's
+  scenarios with `cw` and `ccw` for B and power, and the touch boards'
+  regions. Its address screen is the touch boards' to the pixel.
+- **The Cube** draws as the StickV does (`has_minimal_display`, the
+  same 8 x 14 font, which `krux-m5stickv.glyphs` reads) on 240 x 240;
+  `scenarios/krux-cube/` are the StickV's with C for power. Every press
+  there waits for a still screen: Krux holds the Cube's buttons to a
+  release filter of ten polls and a 200 ms settling time
+  (`need_release_filter`, `_handle_button_press`), and the StickV's runs
+  of presses 200 ms apart lost presses on the Cube. The address's QR code fills its screen and Krux draws no text
+  under it, so the Cube's address checks are from the code alone.
+
+| scenario | touch boards (Yahboom) | Dock | Cube |
+|---|---|---|---|
+| `first-screen.wlt` | **runs** | **runs** (the encoder both ways) | **runs** |
+| `restore-camera.wlt` | **runs**, 15.0 s | **runs**, 15.7 s | **runs**, 21.4 s |
+| `sign-psbt.wlt` | **runs**, 19.9 s | **runs**, 21.4 s | **runs**, 28.7 s |
+| `sign-psbt-ur.wlt` | **runs**, 23.4 s | **runs**, 24.9 s | **runs**, 31.2 s |
+| `sign-psbt-bbqr.wlt` | **runs**, 21.0 s | **runs**, 22.5 s | **runs**, 28.8 s |
+| `passphrase.wlt` | **runs**, 23.9 s | **runs**, 58.2 s | **runs**, 75.5 s |
+| `new-mnemonic-camera.wlt` | **runs**, 22.6 s | **runs**, 23.0 s | **runs**, 29.8 s |
+| `new-mnemonic-dice.wlt` | **runs**, 55.3 s | **runs**, 201.7 s | **runs**, 246.2 s |
+
+(Virtual time of a run from power-on, v26.11.0; the Dock's and the Cube's
+dice are the StickV's presses, 50 rolls of up to seven each, with the
+StickV's second of still screen after each roll.) The dice words, and the
+passphrase wallet's fingerprint and address, are the StickV's and the
+Amigo's, as they must be: the same rolls, the same hash. The camera's
+words differ from board to board (each sensor scales the same `camera
+noise` scene its own way) and are checked against themselves.
+
+Embed Fire's panel was first modelled as Krux's `invert=False` suggests,
+a normally white glass: the picture came out as its complement. MaixPy's
+ST7789V sequence for that board sends INVON itself, so the glass is IPS
+(normally black), as the other IPS boards'.
+
+#### Release matrix
+
+`wltemu matrix --scenario <set>/first-screen.wlt --model <board>
+--versions all --jobs 2` over the 21 releases the fetcher lists (22.03.0
+to 26.11.0; the eight from 25.09.0 carry GitHub digests, the others are
+fetched unverified), 2026-12-15, release build, prefix states kept. A
+release that does not carry the board's `maixpy_<board>/` is refused as
+the wrong model. The Cube, Yahboom, WonderMV, TZT and Embed Fire pass on
+every release that carries them.
+
+| board | carried by | passes | does not |
+|---|---|---|---|
+| Maix Dock | 22.08.0 on (20) | 24.03.0 to 26.11.0 (15); 22.08.0 and 22.08.2 on a re-run (below) | 23.09.0, 23.09.1: their encoder debounce is 50 ms (`Settings().encoder.debounce` in 23.09.1's source; the buttons' 80 ms later), shorter than the stop-gap's 60 ms detent, so a detent's last change counts again and the selection lands on Settings |
+| Maix Cube | 24.07.0 on (14) | all 14 | |
+| Yahboom | 24.03.0 on (15) | all 15 | |
+| WonderMV | 24.09.0 on (13) | all 13 | |
+| TZT | 25.10.0 on (7) | all 7 | |
+| Embed Fire | 26.03.0 on (5) | all 5 | |
+| WonderK PRO | 26.03.0 on (5) | none | each boots and draws the disclaimer; a tap after the first is read as a swipe (rsemu#304), at the login menu or already at the disclaimer's second page |
+
+The Dock's 2022 releases first failed on the scenario, not the board:
+it waited for "Via Camera", which their New Mnemonic menu does not have.
+It now waits for "Via D20", which every release has, and 22.08.0 and
+22.08.2 pass with it (`--versions 22.08.0,22.08.2,23.09.1`; 23.09.1 still
+counts twice).
+
+`first-screen.wlt` boots, takes the disclaimer where the release has one
+(the 2022 and 2023 releases boot straight to the login menu), reads the
+login menu and opens a menu by input (a tap on the touch boards, three
+detents on and two back on the Dock, B and C on the Cube). Between
+releases the screens differ in words (Load Mnemonic's sources are "Via
+Camera", "Via Manual Input" in 2024, "QR Code", "Words" in 2026; the
+2022 releases draw the selected entry in an outline box and have no
+camera entropy): the scenario waits for what every release shares.
+
+#### Every scenario on every touch board
+
+`scenarios/krux-touch/`'s seven scenarios (all but `first-screen.wlt`)
+with `--model` and `--versions 26.11.0`, two jobs, 2026-12-15: the
+Yahboom, WonderMV, TZT and Embed Fire run all seven (the WonderMV in 22
+minutes of wall time, the TZT in 23, from the touch boards' shared
+prefix states; the dice one about 12 minutes each). Each board's own
+touch controller and camera take the same taps and the same codes, and
+every scenario ends on the same screen, to the hash, on all four (the
+camera-entropy words too: the same GC2145 sees the same scene); the
+virtual times differ by a few hundred milliseconds with the boot (the
+WonderMV's camera start redraws the splash). The WonderK PRO is left
+out (rsemu#304).
+
 ### A single code of a whole PSBT
 
 A single camera code of the 488-character PSBT (version 14 at level M) is
@@ -355,7 +537,11 @@ slightly pincushioned at its edges; it does not change the scale.
 Verified by `tests/krux.rs` (a synthetic kfpkg in CI; a release with
 `WLTEMU_KRUX_ZIP`, which prints the console and can dump registers,
 continue from a save state with `WLTEMU_KRUX_STATE`, press buttons with
-`WLTEMU_KRUX_KEYS` and save every new frame with `WLTEMU_KRUX_FRAMES`) and
+`WLTEMU_KRUX_KEYS`, tap the touch panel with `WLTEMU_KRUX_TOUCH` (the
+touch controller's state every 10 ms of the tap) and save every new frame
+with `WLTEMU_KRUX_FRAMES`; `WLTEMU_KRUX_MODEL` picks the board; the other
+boards each build from a synthetic release and take every input their
+catalog model lists) and
 `tests/save_state.rs` (save states fork identically).
 
 ### The font
@@ -406,10 +592,22 @@ dashes or as unknown glyphs (`�`, U+FFFD), which `~` matches ignore.
   not known `[?]`. A photo of a real Amigo on Krux's defaults showing the
   "Esc | Go" prompt would say which a given unit is.
 
+- The other boards' parts no schematic confirmed (*Hardware: the other
+  boards*, the `[?]` in each `machines/krux-*.machine`): the camera a
+  Yahboom, TZT or Embed Fire unit carries (each ships with one of two),
+  whether the Dock's and WonderK PRO's glass is TN (Krux leaves INVON off
+  there), where the Cube's 240 x 240 glass sits in the ST7789's RAM, and
+  which way a Dock builder's encoder turns for "next". A photo of each
+  board's PCB, or the maker's schematic, would settle them.
+
 ## Next
 
-- The other boards in the release (Dock, Cube, Yahboom, WonderMV, ...),
-  each as rsemu gains its machine.
+- Move the seven board machines upstream (rsemu#298), and drop the
+  stop-gaps as rsemu gains the ST7789's 8080 bus on SPI0 (#296), the
+  CST816S (#297) and a rotary encoder (#283).
+- The WonderK PRO's scenarios, once the GT911 model keeps the point
+  records it does not rewrite (rsemu#304): `scenarios/krux-touch/` with
+  `--model krux-wonder-k`.
 - The TF card on SPI with a GPIO select.
 - Checking the release signature (`SHA256SUMS.sig`, Krux's key
   `selfcustody.pem`) for zips without a GitHub digest.

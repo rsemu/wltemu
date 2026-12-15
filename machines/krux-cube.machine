@@ -30,11 +30,12 @@ machine "krux-cube" extends "k210-soc" {
   # -- the panel ---------------------------------------------------------------
   #
   # 240 x 240 of IPS glass (Krux sends INVON: `lcd.init(invert=True)`) on the
-  # ST7789's 240 x 320 frame memory. Krux draws it upside down from MaixPy's
-  # default (`PORTRAIT = 2` on the Cube) with `offset_h0 = 80`, which with
-  # MADCTL's MY puts the picture in frame memory's rows 0-239: the glass sits
-  # at the top of the controller's RAM [?]. `spi4` stands for the 8080 bus
-  # on SPI0, as on krux-dock.machine.
+  # ST7789's 240 x 320 frame memory, at its top [?]: Krux's portrait on the
+  # Cube is MaixPy's rotation 2 (`PORTRAIT = 2`), with `offset_h0 = 80`, and
+  # the whole picture lands in rows 0-239. Krux's portrait comes out a
+  # quarter turn from the controller's own, so the module is fitted turned a
+  # quarter (`mount = "anticlockwise"`): with it, Krux's text reads upright
+  # [?]. `spi4` stands for the 8080 bus on SPI0, as on krux-dock.machine.
   object lcd "sitronix.st77xx" {
     variant = "st7789", interface = "spi4", glass = "normally-black"
     width = 240, height = 240, mount = "anticlockwise"
