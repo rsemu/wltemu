@@ -18,15 +18,21 @@ trezor  send   GetFeatures
 trezor  expect Features initialized=true within 10s
 # The menus, read line by line: a whole-screen read fails on them, since
 # the scroll bar down the right edge joins every line into one. The
-# selected item is drawn inverted, General at the top of Settings, then
-# the middle row as the list scrolls; About Device's first item, Device
-# Info, at its top.
+# selected item is drawn inverted: General at the top of Settings; About
+# Device, two down, in the middle row where a fourth item (Security Key,
+# the full builds from 3.14.0) scrolls the list, the third row where
+# Settings has three (the Bitcoin-only builds, 3.11.0-3.12.1); About
+# Device's first item, Device Info, at its top.
 press   ok
 wait    region 1 10 120 8 ~ "General"       within 10s
 png     pure-settings.png
 press   down
 press   down
-wait    region 1 20 120 9 ~ "About Device"  within 10s
+repeat  20
+  break if region 1 20 120 9 ~ "About Device"
+  break if region 1 31 120 9 ~ "About Device"
+  run   500ms
+end
 press   ok
 wait    region 1 10 120 8 ~ "Device Info"   within 10s
 press   ok
