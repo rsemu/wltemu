@@ -53,7 +53,7 @@ settle  700ms                             within 10s
 wait    screen ~ "BIP39 Mnemonic"         within 30s
 settle  700ms                             within 10s
 png     krux-cube-new-words.png
-capture NEW region 0 34 240 162 words
+capture NEW region 0 34 240 165 words
 append  NEW region 0 199 120 13 words
 btc     mnemonic "$NEW" count 12
 capture FP region 92 18 90 17 nospace
