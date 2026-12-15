@@ -323,7 +323,7 @@ parts); results come back as QR codes read off the panel and as text read
 with `seedsigner.glyphs`, learned from the board's screens
 (docs/wallets/seedsigner.md, *The font*). The matrix over the nine
 releases (docs/wallets/seedsigner.md, *Release matrix*): `first-screen` on
-0.7.0-rc1 – 0.8.8, `sign-psbt` on 0.7.0-rc1 – 0.8.8, `new-seed-dice` on
+all nine, `sign-psbt` on 0.7.0-rc1 – 0.8.8, `new-seed-dice` on
 0.8.0 – 0.8.8, `restore` on 0.8.7 and 0.8.8 (its xpub export is theirs).
 
 | scenario | what it does and checks |

@@ -148,7 +148,7 @@ kept). Every image boots Linux and the application to Home.
 
 | scenario | passes | does not |
 |---|---|---|
-| `first-screen.wlt` | 0.7.0-rc1 to 0.8.8 (8) | 0.6.0: its text renders with other bitmaps, the font is still being taught them |
+| `first-screen.wlt` | all nine, 0.6.0 to 0.8.8 | |
 | `restore.wlt` | 0.8.7, 0.8.8 | 0.7.0-rc1 to 0.8.6 load the SeedQR and pass both fingerprint checks, then stop: their Export xpub asks for a coordinator instead of the QR format (the scenario's header); 0.6.0: font |
 | `new-seed-dice.wlt` | 0.8.0 to 0.8.8 (6): the same twelve words and fingerprint on every one | 0.7.0-rc1, 0.7.0: Home does not take the joystick's press after a direction (*Open questions*); 0.6.0: font |
 | `sign-psbt.wlt` | 0.7.0-rc1 to 0.8.8 (8): the same signed transaction from each, verified | 0.6.0: font |
