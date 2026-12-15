@@ -27,8 +27,13 @@ keytime 100ms 200ms settle 400ms
 wait    region 10 55 220 235 ~ "Welcome to Passport"    within 10s
 png     passport-welcome.png
 press   select
+# "Make sure you are in a quiet and secure place" comes next in the later
+# releases; the earlier ones go straight to the setup choice.
+repeat  1
+break if region 10 55 220 235 ~ "Manual Setup"
 wait    region 10 55 220 235 ~ "quiet and secure"       within 10s
 press   select
+end
 wait    region 10 55 220 235 ~ "Manual Setup"           within 10s
 press   down
 press   select
