@@ -55,6 +55,8 @@ pub fn catalog() -> rsemu_core::Result<Catalog> {
     rsemu_dev_nrf52::register(&mut c)?;
     #[cfg(feature = "rsemu-dev-esp32")]
     rsemu_dev_esp32::register(&mut c)?;
+    #[cfg(feature = "rsemu-dev-bcm2835")]
+    rsemu_dev_bcm2835::register(&mut c)?;
     Ok(c)
 }
 

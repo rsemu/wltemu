@@ -30,7 +30,7 @@ required-features = ["cli"]
 [features]
 # The binary's set: the CLI and every wallet family. An embedder turns the
 # defaults off and names the wallets it wants.
-default = ["cli", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade"]
+default = ["cli", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "seedsigner"]
 
 # The standard library. Everything under `src/` except the CLI and the host
 # glue is meant to stay `no_std + alloc`, like rsemu's emulation core. Each
@@ -41,6 +41,7 @@ std = [
     "rsemu-cpu-arm?/std",
     "rsemu-cpu-riscv?/std",
     "rsemu-cpu-xtensa?/std",
+    "rsemu-dev-bcm2835?/std",
     "rsemu-dev-display?/std",
     "rsemu-dev-esp32?/std",
     "rsemu-dev-k210?/std",
@@ -375,6 +376,24 @@ jade = [
     "rsemu-bus/bus-usb",
 ]
 
+# SeedSigner: a Raspberry Pi Zero (BCM2835, ARM1176JZF-S) with the Waveshare
+# 1.3" LCD HAT (the ST7789 on SPI0, a joystick and three keys on GPIO) and
+# the Pi camera: rsemu's `seedsigner` board, which runs the release's whole
+# SD-card image (SeedSigner OS: Linux and the Python application). The
+# camera is rsemu's VCHIQ/MMAL stand-in for the VideoCore, a named
+# high-level boundary (rsemu#146). docs/wallets/seedsigner.md.
+seedsigner = [
+    "rsemu-dev-bcm2835/machine-seedsigner",
+    # The crates the board code names directly: the panel capture, the
+    # keypad and the camera scene, the card in the socket.
+    "rsemu-cpu-arm/cpu-arm-aprofile",
+    "rsemu-dev-display/dev-st77xx",
+    "rsemu-dev-periph/dev-keypad-matrix",
+    "rsemu-dev-periph/dev-camera",
+    "rsemu-dev-storage/dev-sd-card",
+    "rsemu-core/dev-medium",
+]
+
 # FAT card images (`wltemu::fat`): put files on an SD card image and take
 # them off, for the scenario `card` steps and `wltemu run --card`. Native
 # only (see the fstool comment below).
@@ -399,7 +418,7 @@ jit = [
 wasm = ["std"]
 
 # What the GitHub Pages site is built with: the boundary plus every wallet.
-web = ["wasm", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "btc"]
+web = ["wasm", "coldcard", "trezor", "onekey", "passport", "krux", "bitbox", "specter", "keepkey", "ledger", "jade", "seedsigner", "btc"]
 
 [dependencies]
 # rsemu, the emulation framework, as its 0.2 crates (github.com/rsemu): the
@@ -426,6 +445,8 @@ rsemu-cpu-riscv = { version = "0.2.5", default-features = false, optional = true
 rsemu-dev-display = { version = "0.2.3", default-features = false, optional = true }
 # Espressif ESP32 and ESP32-S3 and their Jade boards.
 rsemu-dev-esp32 = { version = "0.2.3", default-features = false, optional = true }
+# Broadcom BCM2835 and the boards built on it (Raspberry Pi Zero, SeedSigner).
+rsemu-dev-bcm2835 = { version = "0.2.5", default-features = false, optional = true }
 # Kendryte K210 and its boards (M5StickV, Maix Amigo): Krux.
 rsemu-dev-k210 = { version = "0.2.3", default-features = false, optional = true }
 # Nordic nRF52832/52840 (the Trezor Safe 7's BLE co-processor).

@@ -538,7 +538,8 @@ impl<'a> Reader<'a> {
         feature = "specter",
         feature = "bitbox",
         feature = "passport",
-        feature = "krux"
+        feature = "krux",
+        feature = "seedsigner"
     )),
     allow(dead_code)
 )]
@@ -566,7 +567,8 @@ pub(crate) fn board_section(
         feature = "specter",
         feature = "bitbox",
         feature = "passport",
-        feature = "krux"
+        feature = "krux",
+        feature = "seedsigner"
     )),
     allow(dead_code)
 )]
@@ -599,7 +601,8 @@ pub(crate) fn load_board_section(
         feature = "specter",
         feature = "bitbox",
         feature = "passport",
-        feature = "krux"
+        feature = "krux",
+        feature = "seedsigner"
     )),
     allow(dead_code)
 )]

@@ -173,6 +173,10 @@ function hex(n) {
         KeepKey{{ report.updater ? " updater" : "" }} · {{ report.version ?? "no version" }}
         <div class="dim">code {{ report.codeLen.toLocaleString() }} B at +{{ report.codeOffset }}</div>
       </template>
+      <template v-else-if="report.format === 'sdcard'">
+        SD card image · {{ (report.len / 1048576).toFixed(0) }} MiB
+        <div class="dim">kernel {{ report.kernel }}, {{ report.kernelLen.toLocaleString() }} B</div>
+      </template>
       <template v-else-if="report.format === 'passport'">
         Passport · {{ report.version }} · {{ report.date }}
         <div class="dim">code {{ report.codeLen.toLocaleString() }} B</div>

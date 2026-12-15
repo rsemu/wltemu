@@ -33,6 +33,8 @@ pub enum Vendor {
     Ledger,
     /// Blockstream (Jade).
     Blockstream,
+    /// SeedSigner, built from off-the-shelf Raspberry Pi parts.
+    SeedSigner,
 }
 
 impl Vendor {
@@ -49,6 +51,7 @@ impl Vendor {
             Vendor::KeepKey => "KeepKey",
             Vendor::Ledger => "Ledger",
             Vendor::Blockstream => "Blockstream",
+            Vendor::SeedSigner => "SeedSigner",
         }
     }
 
@@ -65,6 +68,7 @@ impl Vendor {
             Vendor::KeepKey => "keepkey",
             Vendor::Ledger => "ledger",
             Vendor::Blockstream => "blockstream",
+            Vendor::SeedSigner => "seedsigner",
         }
     }
 }
@@ -1240,6 +1244,61 @@ pub static MODELS: &[Model] = &[
         // scenarios/krux-amigo/ run. docs/wallets/krux.md.
         status: Status::Runs,
     },
+    // ---- SeedSigner -----------------------------------------------------------
+    // MIT firmware (SeedSigner/seedsigner) for a device built from parts:
+    // a Raspberry Pi Zero (v1.3, no wireless), the Waveshare 1.3" LCD HAT
+    // and a Pi camera. A release since 0.6.0 is SeedSigner OS, a whole
+    // SD-card image per Pi model (`seedsigner_os.<version>.pi0.img`): a FAT
+    // partition with the Pi's boot files and a Linux kernel whose initramfs
+    // carries Python and the application. docs/wallets/seedsigner.md.
+    Model {
+        id: "seedsigner",
+        vendor: Vendor::SeedSigner,
+        name: "SeedSigner (Raspberry Pi Zero)",
+        internal: "pi0",
+        year: 2021,
+        // Raspberry Pi Zero product brief: BCM2835, 1 GHz single core,
+        // 512 MB RAM. Its RNG block (`bcm2835-rng`, the kernel's hwrng)
+        // feeds Linux's entropy pool [?] (not in Broadcom's peripherals
+        // document; rsemu models it from the Pi's public documentation).
+        mcu: Chip {
+            part: "BCM2835",
+            role: "ARM1176JZF-S @ 1 GHz, 512 MiB SDRAM, the VideoCore IV (Raspberry Pi Zero)",
+            trng: true,
+        },
+        secure: &[],
+        other: &[
+            Chip {
+                part: "OV5647",
+                role: "camera on the VideoCore's CSI-2 (behind MMAL); SeedSigner scans QR codes and draws new-seed entropy from a photo",
+                trng: false,
+            },
+            Chip {
+                part: "microSD",
+                role: "SeedSigner OS: the boot partition, the kernel and its initramfs",
+                trng: false,
+            },
+        ],
+        // Waveshare's 1.3inch LCD HAT wiki: an ST7789 240 x 240 IPS panel on
+        // SPI0 (CE0, DC on GPIO 25).
+        display: Display {
+            controller: "ST7789",
+            width: 240,
+            height: 240,
+            format: PixelFormat::Rgb565,
+        },
+        // The HAT's five-way joystick (GPIO 6/19/5/26/13) and KEY1-KEY3
+        // (GPIO 21/20/16), each a switch to ground (Waveshare's wiki).
+        input: &[Input::Buttons(&[
+            "up", "down", "left", "right", "press", "key1", "key2", "key3",
+        ])],
+        firmware: &[FirmwareSource::GithubReleases {
+            label: "SeedSigner",
+            repo: "SeedSigner/seedsigner",
+            prefix: "seedsigner_os.*.pi0.img",
+        }],
+        status: Status::Boots,
+    },
     // ---- BitBox Swiss BitBox02 ----------------------------------------------
     // Firmware Apache-2.0 (licence-safe to read; black-box first all the
     // same, docs/wallets/bitbox02.md). Releases: from 9.23,
@@ -1730,6 +1789,7 @@ mod tests {
                 Vendor::KeepKey => "keepkey-",
                 Vendor::Ledger => "ledger-",
                 Vendor::Blockstream => "jade-",
+                Vendor::SeedSigner => "seedsigner",
             };
             assert!(m.id.starts_with(family), "{}", m.id);
             assert!(

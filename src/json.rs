@@ -377,6 +377,12 @@ pub fn image_report(bytes: &[u8]) -> String {
                 j.app.len()
             );
         }
+        #[cfg(feature = "seedsigner")]
+        Ok(Image::SeedSigner(c)) => {
+            out.push_str("{\"format\":\"sdcard\",\"kernel\":");
+            string(&mut out, &c.kernel);
+            let _ = write!(out, ",\"kernelLen\":{},\"len\":{}}}", c.kernel_len, c.len);
+        }
     }
     out
 }

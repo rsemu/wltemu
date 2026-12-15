@@ -33,6 +33,8 @@ pub mod ledger;
 pub mod onekey;
 #[cfg(feature = "passport")]
 pub mod passport;
+#[cfg(feature = "seedsigner")]
+pub mod seedsigner;
 #[cfg(feature = "specter")]
 pub mod specter;
 #[cfg(any(feature = "bitbox", feature = "specter"))]
@@ -253,7 +255,12 @@ impl CameraImage {
     }
 
     /// rsemu's form of it, for a board's camera scene.
-    #[cfg(any(feature = "krux", feature = "passport", feature = "jade"))]
+    #[cfg(any(
+        feature = "krux",
+        feature = "passport",
+        feature = "jade",
+        feature = "seedsigner"
+    ))]
     pub(crate) fn into_rsemu(self) -> rsemu_dev_periph::camera::Image {
         let n = self.width as usize * self.height as usize;
         let img = if self.pixels.len() == n * 3 {
@@ -741,7 +748,10 @@ impl core::fmt::Display for Engine {
 fn translatable(model: &Model) -> bool {
     !matches!(
         model.vendor,
-        catalog::Vendor::Krux | catalog::Vendor::Ledger | catalog::Vendor::Blockstream
+        catalog::Vendor::Krux
+            | catalog::Vendor::Ledger
+            | catalog::Vendor::Blockstream
+            | catalog::Vendor::SeedSigner
     ) && !model.mcu.part.starts_with("STM32U5")
 }
 
@@ -834,6 +844,8 @@ pub fn open_opts(id: &str, image: &[u8], opts: OpenOptions<'_>) -> Result<Box<dy
         catalog::Vendor::KeepKey => keepkey::open(model, image, bytes, boot, seed, engine),
         #[cfg(feature = "jade")]
         catalog::Vendor::Blockstream => jade::open(model, image, seed),
+        #[cfg(feature = "seedsigner")]
+        catalog::Vendor::SeedSigner => seedsigner::open(model, image, bytes),
         #[allow(unreachable_patterns)]
         _ => {
             let _ = image;

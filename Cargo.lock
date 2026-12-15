@@ -217,6 +217,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsemu-dev-bcm2835"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5165174e8dedd26ce106616ba620571f65437a98aa08d79f83010995a8ffdf9a"
+dependencies = [
+ "rsemu-bus",
+ "rsemu-core",
+ "rsemu-cpu-arm",
+ "rsemu-dev-display",
+ "rsemu-dev-periph",
+ "rsemu-dev-platform",
+ "rsemu-dev-storage",
+ "rsemu-dev-usb",
+]
+
+[[package]]
 name = "rsemu-dev-display"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -532,6 +548,7 @@ dependencies = [
  "rsemu-cpu-arm",
  "rsemu-cpu-riscv",
  "rsemu-cpu-xtensa",
+ "rsemu-dev-bcm2835",
  "rsemu-dev-display",
  "rsemu-dev-esp32",
  "rsemu-dev-k210",

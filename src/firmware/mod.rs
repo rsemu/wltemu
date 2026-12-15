@@ -12,6 +12,7 @@
 //! | zip: a release or a `kboot.kfpkg` | Krux (K210 boards) | `krux` |
 //! | `KPKY` header | KeepKey `.bin` | [`keepkey`] |
 //! | zlib, or an ESP-IDF app (`0xE9`) | Blockstream Jade | `jade` |
+//! | an SD-card image: MBR, a FAT boot partition with `config.txt` | SeedSigner OS (Raspberry Pi Zero) | `seedsigner` |
 
 pub mod dfuse;
 #[cfg(feature = "jade")]
@@ -20,6 +21,8 @@ pub mod keepkey;
 #[cfg(feature = "krux")]
 pub mod krux;
 pub mod passport;
+#[cfg(feature = "seedsigner")]
+pub mod seedsigner;
 pub mod sources;
 pub mod trezor;
 #[cfg(any(feature = "krux", feature = "onekey"))]
@@ -43,6 +46,9 @@ pub enum Image {
     /// as.
     #[cfg(feature = "jade")]
     Jade(jade::JadeImage),
+    /// A Raspberry Pi boot card image (SeedSigner OS).
+    #[cfg(feature = "seedsigner")]
+    SeedSigner(seedsigner::SdImage),
 }
 
 /// Recognise an image by its magic and parse it.
@@ -66,6 +72,12 @@ pub fn identify(bytes: &[u8]) -> crate::Result<Image> {
     #[cfg(feature = "jade")]
     if let Some(img) = jade::parse(bytes)? {
         return Ok(Image::Jade(img));
+    }
+    // Last: a card image is recognised by its partition table and file
+    // system, not by a magic at offset 0.
+    #[cfg(feature = "seedsigner")]
+    if let Some(img) = seedsigner::parse(bytes)? {
+        return Ok(Image::SeedSigner(img));
     }
     Err(crate::Error::BadImage("unrecognised firmware format"))
 }
