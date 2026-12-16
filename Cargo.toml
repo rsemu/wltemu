@@ -388,6 +388,11 @@ jade = [
     "rsemu-bus/bus-usb",
     # The ESP32 flash's read-address stop-gap (rsemu#287, src/wallet/esp32fix.rs).
     "rsemu-bus/bus-spi",
+    # The S3's DMA-AES stop-gap (rsemu#317, src/wallet/esp32fix/s3dma.rs),
+    # and the hash of a provisioned Plus's attestation record (jade.rs).
+    "dep:purecrypto",
+    "purecrypto/cipher",
+    "purecrypto/hash",
 ]
 
 # SeedSigner: a Raspberry Pi Zero (BCM2835, ARM1176JZF-S) with the Waveshare

@@ -1,0 +1,27 @@
+  # A production Jade Plus / Core: what the ESP32-S3 board adds when it runs
+  # a release image (flash encryption and secure boot burnt in its eFuses).
+  #
+  # Spliced after the board's own fragment by src/wallet/jade.rs, for a
+  # signed image only.
+
+  # -- Stop-gap: the XTS-AES flash-encryption block ---------------------------
+  #
+  # ESP-IDF writes to an encrypted partition through the S3's XTS-AES block
+  # at 0x600CC000 (DR_REG_EXT_MEM_ENC, ESP-IDF's `soc/esp32s3/include/soc/
+  # soc.h`; its registers in `hwcrypto_reg.h`, the sequence in
+  # `hal/esp32s3/include/hal/spi_flash_encrypted_ll.h`; Apache-2.0, read as
+  # data): up to 64 bytes of plaintext at +0x00, the size at +0x40, the
+  # destination at +0x44, the flash address at +0x48, TRIGGER at +0x4C,
+  # then STATE (+0x58) polled while it reads 1 (busy), RELEASE at +0x50 and
+  # STATE polled until it reads 3 (released), DESTROY at +0x54; the SPI1
+  # page program in between takes the block's ciphertext. rsemu maps
+  # nothing there (a bus fault: the app panics at its first encrypted
+  # write, about 0.8 s in, and restarts, over and over) and models no flash
+  # encryption at all: its cache reads the flash as stored, so the program
+  # writing the plaintext SPI1 was given is the matching half. A read-only
+  # block takes the writes, its STATE reading 3 (the bytes at +0x58 come
+  # from the board's `xts` image, src/wallet/jade.rs; the rest reads as
+  # ones), so each wait ends at once (rsemu#319, the S3's half of the
+  # ESP32's rsemu#289; docs/wallets/jade.md, *Production images*).
+  object flashxts "rom" { size = 4K, fill = 0xff, image = "xts" }
+  map mem 0x600cc000 size 4K = flashxts

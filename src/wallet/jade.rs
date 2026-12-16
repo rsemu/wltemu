@@ -27,9 +27,12 @@
 //! RTC registers the bootloader leaves ([`handoff`], rsemu#280), whole
 //! FIFO loads on UART0 ([`fill`], rsemu#282), the v1.0's wheel turned
 //! in quadrature here (rsemu#283), the ESP32 flash's dual and quad reads
-//! re-aligned ([`esp32fix`], rsemu#287), and on a production board the
-//! eFuses a provisioned unit has ([`provision`], rsemu#288) and the
-//! flash-encryption block (rsemu#289, `machines/jade-esp32-production.board`).
+//! re-aligned ([`esp32fix`], rsemu#287), the S3's DMA-AES and DMA-SHA
+//! (`esp32fix::s3dma`, rsemu#317, #318), and on a production board the
+//! eFuses a provisioned unit has ([`provision`], rsemu#288, #293), a
+//! Plus's or Core's factory attestation ([`attest_partition`]), an S3 ROM
+//! function (`esp32fix::rom`, rsemu#316) and the flash-encryption block
+//! (rsemu#289, #319: `machines/jade-*-production.board`).
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -115,7 +118,7 @@ const PLUS: BoardSpec = BoardSpec {
     flash: 8 << 20,
     keys: &[("left", "left"), ("right", "right"), ("front", "press")],
     fragment: include_str!("../../machines/jade-plus.board"),
-    edits: &[],
+    edits: &esp32fix::s3dma::EDITS,
     camera: true,
     link: "usb",
     fifo_stopgap: false,
@@ -192,11 +195,16 @@ const CORE: BoardSpec = BoardSpec {
     flash: 8 << 20,
     keys: &[("left", "left"), ("right", "right"), ("front", "press")],
     fragment: include_str!("../../machines/jade-core.board"),
-    edits: &[Edit {
-        find: "  object camsensor \"camera.sensor\" { model = camera, bus = \"i2c1\", port = \"dvp0\" }\n",
-        replace: "",
-        why: "the Jade Core has no camera",
-    }],
+    edits: &[
+        Edit {
+            find: "  object camsensor \"camera.sensor\" { model = camera, bus = \"i2c1\", port = \"dvp0\" }\n",
+            replace: "",
+            why: "the Jade Core has no camera",
+        },
+        esp32fix::s3dma::EDITS[0],
+        esp32fix::s3dma::EDITS[1],
+        esp32fix::s3dma::EDITS[2],
+    ],
     camera: false,
     link: "usb",
     fifo_stopgap: false,
@@ -269,6 +277,18 @@ fn handoff(machine: &Machine, chip: Chip) -> Result<()> {
 /// The ESP32 production board's addition (a signed image only).
 const ESP32_PRODUCTION: &str = include_str!("../../machines/jade-esp32-production.board");
 
+/// The ESP32-S3 production board's addition (a signed image only).
+const S3_PRODUCTION: &str = include_str!("../../machines/jade-s3-production.board");
+
+/// The S3 production board's XTS-AES block stand-in, up to its `STATE`
+/// register (+0x58): ones, then `STATE` = 3, "released"
+/// (machines/jade-s3-production.board).
+fn xts_image() -> Vec<u8> {
+    let mut b = alloc::vec![0xff; 0x5c];
+    b[0x58..0x5c].copy_from_slice(&3u32.to_le_bytes());
+    b
+}
+
 /// The eFuses of a provisioned production Jade v1.0 / v1.1 beyond the
 /// flash-encryption and secure-boot keys rsemu mints (its `flash-encryption`
 /// and `secure-boot` parameters): what ESP-IDF's bootloader burns on the
@@ -289,55 +309,194 @@ const ESP32_PRODUCTION_FUSES: [(usize, u32); 2] = [
     (6, (1 << 2) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9)),
 ];
 
-/// Stop-gap: burn [`ESP32_PRODUCTION_FUSES`] before the firmware starts, so
-/// it finds a provisioned unit and burns nothing itself.
+/// The eFuses of a provisioned production Jade Plus / Core beyond the
+/// flash-encryption and secure-boot keys rsemu mints (its `flash-encryption`
+/// and `secure-boot` parameters: `KEY0` an XTS-AES-128 key, read-protected,
+/// `KEY1` the secure-boot digest, `SPI_BOOT_CRYPT_CNT` 1, `SECURE_BOOT_EN`):
+/// what ESP-IDF's bootloader burns on the first boot of a release-mode,
+/// Secure Boot V2 S3 (`bootloader_support`:
+/// `esp32s3/flash_encryption_secure_features.c`,
+/// `esp32s3/secure_boot_secure_features.c`,
+/// `esp_flash_encryption_set_release_mode`; `esp_efuse_write_key` for the
+/// two keys), and what the app's own start-up would burn otherwise
+/// (`efuse/src/esp_efuse_startup.c`, `init_efuse`:
+/// `esp_flash_encryption_init_checks`, `esp_secure_boot_init_checks`'s
+/// `secure_boot_v2_check`, `esp_efuse_disable_rom_download_mode`,
+/// `esp_efuse_set_rom_log_scheme`), under Jade's production configuration
+/// (`configs/production/sdkconfig_jade_v2_prod.defaults`, `_v2c_`: release
+/// flash encryption, `SECURE_DISABLE_ROM_DL_MODE`, `BOOT_ROM_LOG_ALWAYS_OFF`,
+/// JTAG not allowed). ESP-IDF v5.5, Apache-2.0, read as data; bit positions
+/// from `efuse/esp32s3/esp_efuse_table.csv`, as BLOCK0 words 0-4.
+///
+/// Word 0 (`WR_DIS`): bit 2 (`DIS_ICACHE` and the download-mode and JTAG
+/// bits that share it), 8 and 9 (`KEY_PURPOSE_0`, `_1`), 23 and 24
+/// (`BLOCK_KEY0`, `_1`). Word 1: `DIS_DOWNLOAD_ICACHE` (bit 42),
+/// `DIS_DOWNLOAD_DCACHE` (43), `SOFT_DIS_JTAG` all three (48-50),
+/// `DIS_PAD_JTAG` (51), `DIS_DOWNLOAD_MANUAL_ENCRYPT` (52). Word 2:
+/// `SPI_BOOT_CRYPT_CNT` at its maximum, 7 (82-84: release mode),
+/// `SECURE_BOOT_KEY_REVOKE1` and `_2` (86, 87: the unused digest slots).
+/// Word 3: `DIS_USB_JTAG` (118). Word 4: `DIS_DOWNLOAD_MODE` (128),
+/// `DIS_DIRECT_BOOT` (129), `UART_PRINT_CONTROL` 3, "Disable" (134-135).
+///
+/// And Jade's own factory provisioning, its attestation (*Attestation* in
+/// docs/wallets/jade.md; Jade's `main/attestation/attestation.c`,
+/// `attestation_initialise`): `KEY5` holds an HMAC key with purpose 7,
+/// `HMAC_DOWN_DIGITAL_SIGNATURE` (word 3 bits 12-15: `KEY_PURPOSE_5`, bits
+/// 108-111), read- and write-protected (`RD_DIS` bit 5, word 1; `WR_DIS`
+/// bits 13 and 28, `KEY_PURPOSE_5` and `BLOCK_KEY5`), and then
+/// `WR_DIS.RD_DIS` (word 0 bit 0), the bit secure boot's first boot leaves
+/// for Jade to burn last (`SECURE_BOOT_V2_ALLOW_EFUSE_RD_DIS`).
+const S3_PRODUCTION_FUSES: [(usize, u32); 5] = [
+    (
+        0,
+        (1 << 0) | (1 << 2) | (1 << 8) | (1 << 9) | (1 << 13) | (1 << 23) | (1 << 24) | (1 << 28),
+    ),
+    (
+        1,
+        (1 << 5) | (1 << 10) | (1 << 11) | (7 << 16) | (1 << 19) | (1 << 20),
+    ),
+    (2, (7 << 18) | (1 << 22) | (1 << 23)),
+    (3, (7 << 12) | (1 << 22)),
+    (4, (1 << 0) | (1 << 1) | (3 << 6)),
+];
+
+/// Where the S3 boards' `attest` partition is (Jade's `partitionss3.csv`;
+/// `firmware::jade`'s table).
+const S3_ATTEST_PARTITION: usize = 0x7f_f000;
+
+/// The S3's `KEY5` (BLOCK9): where a provisioned Jade Plus / Core keeps its
+/// attestation HMAC key (`JADE_ATTEST_EFUSE`).
+const S3_ATTEST_KEY_BLOCK: u32 = 9;
+
+/// The machine's default seed (rsemu's `esp32s3.machine`, `param seed = 1`):
+/// what the minted values derive from when the board is given none.
+const DEFAULT_SEED: u64 = 1;
+
+/// The attestation HMAC key a provisioned unit burnt into `KEY5`, minted
+/// from the machine seed (CLAUDE.md: per-device secrets are minted).
+fn attest_hmac_key(seed: u64) -> [u8; 32] {
+    let mut k = [0u8; 32];
+    rsemu_core::rand::Stream::new(rsemu_core::rand::derive_seed(
+        seed,
+        "wltemu.jade/attest-hmac",
+    ))
+    .fill(&mut k);
+    k
+}
+
+/// Stop-gap: the `attest` partition (0x7FF000, 4 KiB) of a Jade Plus / Core
+/// that left the factory, as Jade's `save_attestation_data` writes it: a
+/// version byte (1), then its `attestation_data_t` (2952 bytes: the
+/// DS-encrypted RSA-4096 key as `esp_ds_data_t` — `rsa_length`
+/// `ESP_DS_RSA_4096` = 127, a 16-byte IV, 1584 bytes of `c`, ESP-IDF
+/// `esp_ds.h` —, the key's public PEM in 832 bytes, Blockstream's signature
+/// over it in 512, the two lengths as `u16`), then the SHA-256 of the
+/// struct. At boot Jade checks the version, the hash, the PEM's terminator,
+/// `rsa_length` and a non-zero signature length (`load_attestation_data`),
+/// and its GUI draws nothing until it does (`gui.c`,
+/// `gui_awaiting_attestation_data`).
+///
+/// Everything in it is minted from the seed: the encrypted key, a
+/// placeholder PEM and signature. Blockstream's signature cannot be minted
+/// and the S3's Digital Signature peripheral is not modelled, so
+/// `sign_attestation` gives nothing a verifier accepts (docs/wallets/jade.md,
+/// *Production images*).
+fn attest_partition(seed: u64) -> Vec<u8> {
+    const STRUCT: usize = 1604 + 832 + 512 + 2 + 2;
+    let mut rng = rsemu_core::rand::Stream::new(rsemu_core::rand::derive_seed(
+        seed,
+        "wltemu.jade/attest-data",
+    ));
+    let mut d = alloc::vec![0u8; STRUCT];
+    // esp_ds_data_t: rsa_length, iv, c.
+    d[..4].copy_from_slice(&127u32.to_le_bytes());
+    rng.fill(&mut d[4..1604]);
+    // The public key's PEM, NUL-terminated: a placeholder of the right
+    // shape (800 bytes is a 4096-bit key's), its body minted.
+    let mut body = [0u8; 540];
+    rng.fill(&mut body);
+    let mut pem = String::from("-----BEGIN PUBLIC KEY-----\n");
+    let b64 = crate::drive::jade::base64(&body);
+    for line in b64.as_bytes().chunks(64) {
+        pem.push_str(core::str::from_utf8(line).unwrap_or(""));
+        pem.push('\n');
+    }
+    pem.push_str("-----END PUBLIC KEY-----\n");
+    let pem = &pem.as_bytes()[..pem.len().min(831)];
+    d[1604..1604 + pem.len()].copy_from_slice(pem);
+    // The external signature, 512 bytes.
+    rng.fill(&mut d[2436..2948]);
+    d[2948..2950].copy_from_slice(&(pem.len() as u16).to_le_bytes());
+    d[2950..2952].copy_from_slice(&512u16.to_le_bytes());
+    let mut out = alloc::vec![1u8];
+    out.extend_from_slice(&d);
+    out.extend_from_slice(&purecrypto::hash::sha256(&d));
+    out
+}
+
+/// Stop-gap: burn the eFuses of a provisioned production unit
+/// ([`ESP32_PRODUCTION_FUSES`], [`S3_PRODUCTION_FUSES`]) before the firmware
+/// starts, so it finds a provisioned unit and burns nothing itself.
 ///
 /// The app's own start-up would burn the missing bits (ESP-IDF's
-/// `init_efuse`: `esp_flash_encryption_init_checks`, then
-/// `esp_efuse_disable_rom_download_mode` for Jade's
-/// `CONFIG_SECURE_DISABLE_ROM_DL_MODE`), and fails: rsemu's eFuse
-/// controller has the two `EFUSE_CONF` opcodes the wrong way round (ESP-IDF
+/// `init_efuse`), and fails. On the ESP32: rsemu's eFuse controller has the
+/// two `EFUSE_CONF` opcodes the wrong way round (ESP-IDF
 /// `soc/esp32/include/soc/efuse_defs.h`: `EFUSE_WRITE_OP_CODE` 0x5A5A,
 /// `EFUSE_READ_OP_CODE` 0x5AA5; the ESP32 TRM's eFuse Controller chapter,
-/// *Programming* and *Software Reading*), so a burn changes
-/// nothing, ESP-IDF's check of the written data fails, `init_efuse`
-/// returns `ESP_FAIL` and start-up aborts before the scheduler runs
-/// (rsemu#288; docs/wallets/jade.md, *Production images*).
+/// *Programming* and *Software Reading*), so a burn changes nothing,
+/// ESP-IDF's check of the written data fails, `init_efuse` returns
+/// `ESP_FAIL` and start-up aborts before the scheduler runs (rsemu#288). On
+/// the S3, ESP-IDF's eFuse HAL programs through the ROM's
+/// `ets_efuse_clear_program_registers` and `ets_efuse_rs_calculate`, which
+/// rsemu's ROM model lacks (rsemu#293): the first burn stops the app.
+/// docs/wallets/jade.md, *Production images*.
 ///
 /// The burn goes through the controller as firmware would: the write
-/// registers (BLOCK0's at 0x3FF5_A01C), then the program command under
-/// both opcodes, then the read command under both, so it holds whichever
-/// way rsemu reads them. A program only ever sets bits.
-fn provision(machine: &Machine, chip: Chip) -> Result<()> {
+/// registers (the ESP32's BLOCK0 ones at 0x3FF5_A01C; the S3's `PGM_DATA0`
+/// at 0x6000_7000, `BLK_NUM` 0 in `EFUSE_CMD`), then the program command
+/// under both opcodes, then the read command under both, so it holds
+/// whichever way rsemu reads them. A program only ever sets bits.
+fn provision(machine: &Machine, chip: Chip, seed: u64) -> Result<()> {
     use rsemu_core::space::MemAttrs;
     use rsemu_core::value::Width;
-    const EFUSE: u64 = 0x3ff5_a000;
-    const WDATA0: u64 = 0x1c;
-    const CONF: u64 = 0xfc;
-    const CMD: u64 = 0x104;
-    if chip != Chip::Esp32 {
-        return Ok(());
-    }
+    let (efuse, wdata0, conf, cmd, fuses): (u64, u64, u64, u64, &[(usize, u32)]) = match chip {
+        Chip::Esp32 => (0x3ff5_a000, 0x1c, 0xfc, 0x104, &ESP32_PRODUCTION_FUSES),
+        Chip::Esp32S3 => (0x6000_7000, 0x00, 0x1cc, 0x1d4, &S3_PRODUCTION_FUSES),
+    };
     let mem = machine
         .space("mem")
         .ok_or(Error::Unimplemented("the machine has no `mem` space"))?;
     let w = |off: u64, v: u32| {
-        mem.write(EFUSE + off, Width::U32, u64::from(v), MemAttrs::DEFAULT)
+        mem.write(efuse + off, Width::U32, u64::from(v), MemAttrs::DEFAULT)
             .map_err(|e| Error::Emulator(alloc::format!("eFuse {off:#x}: {e}")))
     };
-    for (word, bits) in ESP32_PRODUCTION_FUSES {
-        w(WDATA0 + 4 * word as u64, bits)?;
+    if chip == Chip::Esp32S3 {
+        // The attestation HMAC key into KEY5 first (`BLK_NUM` 9), as Jade's
+        // `esp_efuse_write_key` burns it before protecting it.
+        for (i, word) in attest_hmac_key(seed).as_chunks::<4>().0.iter().enumerate() {
+            w(wdata0 + 4 * i as u64, u32::from_le_bytes(*word))?;
+        }
+        for op in [0x5aa5, 0x5a5a] {
+            w(conf, op)?;
+            w(cmd, 2 | (S3_ATTEST_KEY_BLOCK << 2))?;
+        }
+        for i in 0..8 {
+            w(wdata0 + 4 * i, 0)?;
+        }
+    }
+    for &(word, bits) in fuses {
+        w(wdata0 + 4 * word as u64, bits)?;
     }
     for op in [0x5aa5, 0x5a5a] {
-        w(CONF, op)?;
-        w(CMD, 2)?;
+        w(conf, op)?;
+        w(cmd, 2)?;
     }
-    for (word, _) in ESP32_PRODUCTION_FUSES {
-        w(WDATA0 + 4 * word as u64, 0)?;
+    for &(word, _) in fuses {
+        w(wdata0 + 4 * word as u64, 0)?;
     }
     for op in [0x5a5a, 0x5aa5] {
-        w(CONF, op)?;
-        w(CMD, 1)?;
+        w(conf, op)?;
+        w(cmd, 1)?;
     }
     Ok(())
 }
@@ -478,18 +637,31 @@ impl Jade {
         if img.board.is_some_and(|b| b != board.board_type) {
             return Err(Error::WrongModel);
         }
-        let flash = fw::flash(img, board.flash)?;
+        let mut flash = fw::flash(img, board.flash)?;
+        let seed_or_default = seed.unwrap_or(DEFAULT_SEED);
+        // A production Plus / Core left the factory attested (attest_partition).
+        if img.signed && board.chip == Chip::Esp32S3 {
+            let rec = attest_partition(seed_or_default);
+            let at = S3_ATTEST_PARTITION;
+            flash
+                .get_mut(at..at + rec.len())
+                .ok_or(Error::Unimplemented(
+                    "a flash too small for the attestation partition",
+                ))?
+                .copy_from_slice(&rec);
+        }
 
         let cat = crate::emu::catalog().map_err(rs)?;
         let entry = cat.machine(board.machine).ok_or(Error::Unimplemented(
             "rsemu was built without the ESP32 machines",
         ))?;
-        // A release image runs on a production board: the ESP32's adds the
-        // flash-encryption block's stand-in (machines/jade-esp32-production.board).
-        let fragment = if img.signed && board.chip == Chip::Esp32 {
-            alloc::format!("{}{}", board.fragment, ESP32_PRODUCTION)
-        } else {
-            String::from(board.fragment)
+        // A release image runs on a production board: each adds its
+        // flash-encryption block's stand-in (machines/jade-esp32-production.board,
+        // machines/jade-s3-production.board).
+        let fragment = match (img.signed, board.chip) {
+            (true, Chip::Esp32) => alloc::format!("{}{}", board.fragment, ESP32_PRODUCTION),
+            (true, Chip::Esp32S3) => alloc::format!("{}{}", board.fragment, S3_PRODUCTION),
+            (false, _) => String::from(board.fragment),
         };
         let source = crate::board::compose_with(entry.source, board.edits, model.id, &fragment)?;
 
@@ -501,6 +673,11 @@ impl Jade {
         // The ESP32 flash's read-address stop-gap (rsemu#287), which
         // `esp32fix::FLASH_EDIT` places on the ESP32 boards.
         esp32fix::install(&mut registry, &mut classes, &mut bindings).map_err(rs)?;
+        // The S3's DMA-AES and DMA-SHA (rsemu#317, #318), which
+        // `esp32fix::s3dma::EDITS` places on the S3 boards.
+        let dma_shims: Arc<Captured<esp32fix::s3dma::Shim>> = Arc::new(Captured::new());
+        esp32fix::s3dma::install(&mut registry, &mut classes, &mut bindings, &dma_shims)
+            .map_err(rs)?;
         bindings.replace("cpu.xtensa", move |props| {
             let cpu = Arc::new(Cpu::from_props(props)?);
             kept.push(&cpu);
@@ -518,6 +695,9 @@ impl Jade {
             .with_bindings(bindings)
             .with_includes(cat.includes());
         options.realize.media.insert("flash", flash);
+        if img.signed && board.chip == Chip::Esp32S3 {
+            options.realize.media.insert("xts", xts_image());
+        }
         let params = &mut options.resolve.params;
         params.push((
             String::from("app-offset"),
@@ -566,10 +746,19 @@ impl Jade {
         let machine =
             rsemu_core::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
         handoff(&machine, board.chip)?;
-        if img.signed {
-            provision(&machine, board.chip)?;
+        for shim in dma_shims.all() {
+            if !shim.attach(&machine, shim.target()) {
+                return Err(Error::Unimplemented("the S3 machine lacks its AES or SHA"));
+            }
         }
         let cores = captured.all();
+        // The S3 ROM functions rsemu's model lacks (esp32fix::rom::S3).
+        if board.chip == Chip::Esp32S3 {
+            esp32fix::rom::install(&cores, esp32fix::rom::S3).map_err(rs)?;
+        }
+        if img.signed {
+            provision(&machine, board.chip, seed_or_default)?;
+        }
         let boot = boot_slot
             .all()
             .pop()

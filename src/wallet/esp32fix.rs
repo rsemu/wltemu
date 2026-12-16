@@ -49,6 +49,11 @@ use rsemu_core::sync::{LockRank, Mutex};
 
 use crate::board::Edit;
 
+#[cfg(feature = "jade")]
+pub(crate) mod rom;
+#[cfg(feature = "jade")]
+pub(crate) mod s3dma;
+
 /// The class name a machine description writes.
 pub(crate) const CLASS_NAME: &str = "wltemu.esp32-flash-read-fix";
 

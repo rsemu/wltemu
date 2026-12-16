@@ -125,15 +125,62 @@ Two stop-gaps get it there, both for the ESP32 boards:
   real unit they are those patterns decrypted with the unit's key); NVS
   encryption itself runs on them as on the part.
 
-The Plus and Core production builds stop in ESP-IDF's start-up: the S3's
-eFuse HAL programs through the ROM's `ets_efuse_clear_program_registers`,
-which rsemu's S3 ROM model lacks (rsemu#293), and the S3 controller has the
-opcode swap too (rsemu#288). The ESP32's stop-gap would carry over (burn
-what a provisioned S3 has, so that the app burns nothing: `SPI_BOOT_CRYPT_CNT`
-at 7, the key blocks' and key purposes' write disables, the unused
-secure-boot digests revoked, the download-mode settings), but the S3's
-list is longer and its flash-encryption registers are untried; not done
-yet.
+The Plus and Core production builds (ESP32-S3) run the four scenarios as
+their development builds do (1.0.42; *Matrix*), behind five more
+stop-gaps, all made for a signed image on an S3 board but the two DMA
+modes, which every S3 board has:
+
+- **The eFuses of a provisioned unit** (rsemu#293, rsemu#288). The S3's
+  eFuse HAL programs through the ROM's `ets_efuse_clear_program_registers`
+  and `ets_efuse_rs_calculate`, which rsemu's ROM model lacks, so the
+  first burn stops the app. The board burns, through the controller under
+  both opcode pairs (`PGM_DATA0`, `BLK_NUM` in `EFUSE_CMD`), what ESP-IDF's
+  release-mode, Secure Boot V2 first boot and the app's own start-up would
+  (`bootloader_support`'s `esp32s3/flash_encryption_secure_features.c`,
+  `esp32s3/secure_boot_secure_features.c`,
+  `esp_flash_encryption_set_release_mode`; `efuse/src/esp_efuse_startup.c`,
+  `init_efuse`), under Jade's production configuration
+  (`configs/production/sdkconfig_jade_v2_prod.defaults`):
+  `SPI_BOOT_CRYPT_CNT` 7, `DIS_DOWNLOAD_MANUAL_ENCRYPT`,
+  `DIS_DOWNLOAD_ICACHE`/`DCACHE`, `SOFT_DIS_JTAG`, `DIS_PAD_JTAG`,
+  `DIS_USB_JTAG`, `DIS_DIRECT_BOOT`, `DIS_DOWNLOAD_MODE`, the unused
+  secure-boot digests revoked, the key purposes' and key blocks' write
+  disables, `UART_PRINT_CONTROL` 3 ("Disable", `BOOT_ROM_LOG_ALWAYS_OFF`)
+  (`src/wallet/jade.rs`, `S3_PRODUCTION_FUSES`).
+- **The attestation a Plus leaves the factory with.** A production Plus or
+  Core draws nothing at all (its GUI shows "awaiting attestation data",
+  a blank screen: `gui.c`, `gui_awaiting_attestation_data`) until
+  Blockstream's factory has registered its attestation key
+  (`register_attestation`, `main/attestation/attestation.c`): an HMAC key
+  in eFuse `KEY5` with purpose `HMAC_DOWN_DIGITAL_SIGNATURE`, read- and
+  write-protected, `WR_DIS.RD_DIS` burnt after it, and the `attest`
+  partition (0x7FF000) holding the DS-encrypted RSA-4096 key, its public
+  PEM, Blockstream's signature over it and the SHA-256 of the lot. The
+  board mints all of it from the machine seed (`attest_hmac_key`,
+  `attest_partition`): the key, the encrypted key blob, a placeholder PEM
+  and signature. Jade checks only the record's shape and hash at boot.
+  Blockstream's signature cannot be minted and the S3's Digital Signature
+  peripheral is not modelled, so `sign_attestation` gives nothing a
+  verifier accepts.
+- **A ROM function** (rsemu#316): `init_efuse` reads the ROM log setting
+  with `ets_efuse_get_uart_print_control`, which rsemu's S3 ROM model
+  lacks; the board answers it from the eFuse read register, in front of
+  rsemu's ROM handler (`src/wallet/esp32fix/rom.rs`).
+- **The XTS-AES flash-encryption block** (rsemu#319, the S3's half of
+  rsemu#289): ESP-IDF writes an encrypted partition through the block at
+  0x600CC000, which rsemu does not map; a read-only block whose `STATE`
+  reads 3 stands in (`machines/jade-s3-production.board`), the page
+  program writing the plaintext as on the ESP32 boards.
+- **DMA-AES and DMA-SHA** (rsemu#317, rsemu#318): ESP-IDF's S3 crypto runs
+  through the accelerators' DMA modes, which rsemu does not model: an AES
+  operation (every encrypted NVS access) waits for ever, and a SHA of 64
+  bytes or more returns a wrong digest (the attestation record's hash
+  check aborts the app). Two regions in front of `esp32.aes` and
+  `esp32.sha` run a DMA start through rsemu's GDMA seam, the SHA's blocks
+  folded in by rsemu's own Typical-mode engine
+  (`src/wallet/esp32fix/s3dma.rs`). This one is on the development builds'
+  boards too: their hashes were wrong before it (silently: nothing the
+  scenarios check used them).
 
 ## The host link
 
@@ -283,8 +330,6 @@ stop-gap: a ROM function cannot be supplied from a board. 1.0.31
   releases, so every stop-gap stays.
 - **1.0.21 – 1.0.30** panic early and do not come back (rsemu#291,
   rsemu#292; *Older releases*).
-- **Plus and Core production builds** stop in their eFuse start-up
-  (rsemu#293, rsemu#288; *Production images*).
 - The Plus's camera (GC0308 on the S3's LCD_CAM) is untried.
 - The `ble` builds: no radio is modelled (rsemu's Bluetooth registers are
   storage).
