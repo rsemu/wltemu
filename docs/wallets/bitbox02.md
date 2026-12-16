@@ -238,6 +238,21 @@ docs/automation.md), from BitBox's Apache-2.0 sources: the Python library
   `restore_backup`, `btc_pub`, `btc` signing, `set_mnemonic_passphrase_enabled`,
   `unlock`.
 
+### The web panel
+
+The web UI's *BitBox02 host* panel (docs/automation.md, "The BitBox02
+panel") is this session on the wallet running interactively, on all three
+boards, in the tab and over `wltemu serve` alike: pairing (the code shown
+beside the device's), *create wallet* (`set_password`, then `create_backup`
+onto a card or `show_mnemonic`), restore from words or from a card backup,
+the xpub and addresses, message and transaction signing, U2F, and any
+`Request` by form. It taps the sliders for what a mouse cannot do (the
+two-finger confirm) or should not have to (typing on the keyboard), over
+virtual time (`drive::fingers`). The card it inserts is formatted by
+`drive::bitbox::card` (FAT16, one partition 1 MiB in), the same bytes on
+both backends, since the browser build cannot link the FAT32 formatter the
+`card` steps use; the firmware mounts either.
+
 ## The OPTIGA Trust M (later BitBox02s, the Nova)
 
 The firmware drives one secure chip or the other by the shared chunk's

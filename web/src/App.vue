@@ -9,6 +9,8 @@ import EntropyLeds from "./components/EntropyLeds.vue";
 import ScenarioPanel from "./components/ScenarioPanel.vue";
 import { ENGINE_NAMES } from "./scenarios.js";
 import TrezorPanel from "./components/TrezorPanel.vue";
+import BitboxPanel from "./components/BitboxPanel.vue";
+import KeepKeyPanel from "./components/KeepKeyPanel.vue";
 import StatePanel from "./components/StatePanel.vue";
 import CameraPanel from "./components/CameraPanel.vue";
 
@@ -112,6 +114,12 @@ async function restart() {
 const model = computed(() => models.value.find((m) => m.id === selectedId.value) ?? null);
 // Wallets that speak the Trezor wire protocol (OneKey's derives from it).
 const speaksTrezor = computed(() => ["satoshilabs", "onekey"].includes(model.value?.vendor));
+// The BitBox02 family (all three boards) speaks its own USB protocol, played
+// by the BitBox panel; a KeepKey the Trezor framing with its own messages,
+// set up and used from the KeepKey panel (the raw messages in the Trezor
+// panel under it).
+const isBitbox = computed(() => model.value?.vendor === "bitbox");
+const isKeepKey = computed(() => model.value?.vendor === "keepkey");
 // The Safe 7 speaks only the Trezor Host Protocol (docs/wallets/trezor.md, *Safe 7: THP*).
 const speaksThp = computed(() => model.value?.id === "trezor-t3w1");
 
@@ -321,6 +329,9 @@ function onInput(ev) {
           <EntropyLeds :key="model.id" :sources="model.entropy" :counts="entropy" />
           <CameraPanel v-if="live" :key="model.id" :model="model" :backend="backend" @log="say" />
           <TrezorPanel v-if="live && speaksTrezor" :key="opened" :backend="backend" :thp="speaksThp" @log="say" />
+          <BitboxPanel v-if="live && isBitbox" :key="opened" :backend="backend" :model="model" @log="say" />
+          <KeepKeyPanel v-if="live && isKeepKey" :key="opened" :backend="backend" @log="say" />
+          <TrezorPanel v-if="live && isKeepKey" :key="`kk-${opened}`" :backend="backend" title="keepkey messages" @log="say" />
           <div class="console">
             <div v-for="(l, i) in log" :key="i" class="line" :class="l.kind">
               <span class="t">{{ l.at }}</span>{{ l.text }}

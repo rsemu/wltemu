@@ -21,11 +21,12 @@ rectangles), speed and entropy counters, and the page only renders them
 | `src/backend.js` | the two transports; the whole JS side of the wasm ABI |
 | `src/firmware/` | version listings and downloads per firmware source (docs/firmware.md), downloads kept in Cache Storage |
 | `src/App.vue` | layout, the event console |
+| `src/bitbox.js` | the BitBox02 host session over either backend (`BitboxHost`), and the one-line summary of its results |
 | `src/scenarios.js` | scenario runs behind a transport (`ServerScenarios` over `wltemu serve`, `WasmScenarios` in the tab), and the fold of their events into what the panel shows |
 | `src/scenario-worker.js` | the Web Worker an in-tab scenario run happens in (its own instance of the module) |
 | `src/fonts.js` | glyph fonts the user picked for in-tab runs, kept in local storage |
 | `virtual:wltemu-scenarios` | the repository's `scenarios/` texts (`.wlt`, `.inc`, `.psbt`, `.txt`), bundled at build time (`vite.config.js`) |
-| `src/components/` | `ModelList`, `DeviceFace`, `FirmwarePanel`, `StatePanel` (save states, storage), `CameraPanel` (camera / QR scanner), `TrezorPanel`, `HardwareSheet`, `ScenarioPanel` (the scenarios tab) |
+| `src/components/` | `ModelList`, `DeviceFace`, `FirmwarePanel`, `StatePanel` (save states, storage), `CameraPanel` (camera / QR scanner), `TrezorPanel`, `BitboxPanel` (the BitBox02 host), `KeepKeyPanel` (the KeepKey host), `HardwareSheet`, `ScenarioPanel` (the scenarios tab) |
 | `src/states.js` | save states and the images they need, the prefix states of in-tab scenario runs, and the files chosen for them (images, resource packages, includes, the files steps read), in IndexedDB |
 | `e2e/` | the browser tests (below) |
 | `public/wltemu.wasm` | *not committed*: copy the cargo build product in |
@@ -179,6 +180,9 @@ screenshot.
 | storage | the storage view lists states and images with sizes; deleting the states drops the image they needed |
 | bootloader in flash | a release brings its bootloader; an application alone then runs on it; *boot directly* runs it without |
 | trezor host: generic form | `GetAddress` with a multisig of two pubkeys (nested messages, paths, hex bytes) and two signatures (repeated bytes): what was sent, field by field; *edit & resend* refills the form and the changed message goes out |
+| bitbox host: the panel's calls | (synthetic image) on a BitBox02: the session starts, `info` goes out, a blank card goes in and out, a password typed queues taps that *drop queued taps* clears, a character the keyboard lacks is refused, the session ends |
+| bitbox host: pair and create a wallet | (cached BitBox02 9.29.0, bitcoin-only) the orientation tapped, `info`, `reset`, `pair` with the code shown and confirmed on the device, a blank card in, *create wallet* with the password typed twice and held, the backup to the card ("Is today?", held), `device_info` initialized, the account zpub |
+| keepkey host: set up and get an address | (cached KeepKey 7.14.2 and its boot code; in the tab the page's own fetches answered from the cache) `Initialize`, *new wallet* with the session answering `EntropyRequest`, each backup page confirmed with *hold button* until `Success`, then a BIP-84 address |
 | firmware panel over the server (offline) | a `wltemu serve` of its own on a cache holding a CatCard list and image, the network a dead proxy: Coinkite's list fails in its place, 9.9.9 is listed, fetched by the server (verified) and boots; *restart* has the server fetch it again; a state saved on it, loaded after another image ran, re-opens it through the server; the storage view lists it as the server's |
 | firmware list steers to the factory image | a synthetic Coinkite list of a Mk4 release (plain build listed first) and an older plain build: the list puts *9.9.9 (factory)* first and marks the plain builds *needs factory image first*; `?version=9.9.9` opens the factory build (in the tab: verified, boots, and the plain build then boots on the bootloader it left; `?version=9.9.8`, with no factory build, opens as asked with a warning). Over the server, whose Coinkite list is checked against Coinkite's own key, the server's `firmwareList` answer is replaced by the same release in its shape (its order and `needsFactory` are tests/serve.rs's) and the test checks that the page asks the server for the factory file |
 | image reports | the panel's report of a Trezor, Passport, Specter DIY and BitBox02 image (no page error on any) |

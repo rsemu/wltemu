@@ -172,6 +172,18 @@ cipher; 6.3 and 6.4 ask no confirmation of the passphrase; 6.7 to 7.2 and
 face; 7.9.x and 7.10.0 draw marks under part of a signed message, 7.14.x
 show its spaces as `\x20` and scroll its second line in.
 
+### The web panel
+
+The web UI's *KeepKey host* panel (docs/automation.md, "The KeepKey panel")
+drives the same session from the page, in the tab and over `wltemu serve`:
+`ResetDevice` with the host's entropy answered by the session itself, the
+recovery cipher typed letter by letter as read off the OLED (`WordAck` for
+the scrambled words before 6.3), the PIN matrix, `GetAddress`,
+`GetPublicKey`, `SignMessage` and `SignTx` (the plan the `trezor sign-tx`
+step uses). *Hold button* holds the confirm button 1.5 s of virtual time,
+past the check mark; the raw messages are in the Trezor host panel under
+it, titled *keepkey messages*.
+
 ### Scrambled-word recovery (1.0.3 to 6.2.2)
 
 Observed on 6.2.2 (and run on every release from 1.0.3 to 6.2.2 but 5.1-5.4), with

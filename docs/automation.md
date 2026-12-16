@@ -1258,11 +1258,13 @@ Load a firmware image (the firmware panel), and the panel appears.
 | call (server) | `call` (wasm) | args | answer |
 |---|---|---|---|
 | `trezorSchema` | `schema` | | `{messages: [{name, wireId, fields: [{name, tag, type, ref?, repeated}]}], enums: [{name, values: [[NAME, n], ...]}]}`; `type` is `uint`, `sint`, `bool`, `string`, `bytes`, `enum` or `message`, `ref` the enum's or message's name, `wireId` `null` for a message that only travels inside another. Needs no wallet |
-| `trezorStart` | `start` | `{autoAck?, passphrase?, thp?}` | attaches a session to the open wallet, or changes the running one's settings (`passphrase: null`: do not answer `PassphraseRequest`; `thp: true` on a new session: speak THP, the Safe 7, as `trezor start thp`); answers as `trezorHistory` from its end |
+| `trezorStart` | `start` | `{autoAck?, passphrase?, entropy?, thp?}` | attaches a session to the open wallet, or changes the running one's settings (`passphrase: null`: do not answer `PassphraseRequest`; `entropy`: hex bytes the session answers `EntropyRequest` with, as `EntropyAck`, `null` to leave it to the page; `thp: true` on a new session: speak THP, the Safe 7, as `trezor start thp`); answers as `trezorHistory` from its end |
 | `trezorCode` | `code` | `{code}` | THP code-entry pairing: the CPace answer for the six digits on the device's screen (as `trezor code`); `{index}` |
 | `trezorStop` | `stop` | | `{session: false}` |
 | `trezorSend` | `send` | `{name, fields?}` | `{index}`: the message's place in the history. It goes out at the next 1 ms slice once the device's USB is configured |
-| `trezorHistory` | `history` | `{from?}` | `{session: true, autoAck, passphrase, next, entries: [...]}` from entry `from` on (`next` is where the next call starts), or `{session: false}` |
+| `trezorSignTx` | `signtx` | `{inputs: [{path, address, amount}], outputs: [{address, amount}], change?: [{path, amount}]}` | `SignTx`, every `TxRequest` then answered by the session from this plan (as `trezor sign-tx`: each input spends a made-up transaction paying `amount` satoshis to `address`, the device's own at `path`); the last `TxRequest` (`TXFINISHED`) carries the signed transaction as `signed_tx`; `{index}` |
+| `trezorPress` | `press` | `{index?, ms?}` | hold button `index` (0) for `ms` (1500) of virtual time, then 500 ms before the next press (`drive::fingers`: timed as on the device whatever the page's pace; the KeepKey panel's *hold button*); `{taps}`, the events still to play |
+| `trezorHistory` | `history` | `{from?}` | `{session: true, autoAck, passphrase, entropy, signing, next, entries: [...], taps}` from entry `from` on (`next` is where the next call starts; `entropy`: whether the session answers `EntropyRequest`; `signing`: a `trezorSignTx` under way; `taps`: `trezorPress` events still to play), or `{session: false, taps}` |
 
 `fields` in a send is an object by field name: integers as numbers or as
 decimal / `0x` strings (a `uint64` past 2^53 needs a string), `true`/`false`,
@@ -1289,6 +1291,107 @@ with `{"call": ..., "args": {...}}` as UTF-8 JSON, answering `{"ok": ...}` or
 `{"error": "..."}` in the result buffer. A session and a `bridge` both want
 the wallet's USB, so the server refuses one while the other is open; opening
 another image ends the session.
+
+## The KeepKey panel
+
+A KeepKey (`keepkey-k1-14`) gets a *KeepKey host* panel, and under it the
+Trezor host panel titled *keepkey messages* for any message of KeepKey's
+schema: a KeepKey speaks the Trezor framing with its own messages
+(`drive::keepkey`), so both are the Trezor host session above, its schema
+KeepKey's. The KeepKey panel is the flows a person needs, as KeepKey's
+client offers them:
+
+- **New wallet**: `ResetDevice` (12, 18 or 24 words, label, PIN and
+  passphrase protection). The session answers the device's `EntropyRequest`
+  by itself with the panel's entropy (`trezorStart {entropy}`); the words
+  are on the device, written down page by page, each page confirmed by
+  holding its button.
+- **Restore**: `RecoveryDevice`; for each `CharacterRequest` the device
+  draws a fresh substitution cipher, and each key typed in the panel's
+  cipher box goes out at once as `CharacterAck` (space: the next word,
+  enter: done, backspace: delete). Releases before 6.3 ask for words by
+  name (`WordRequest`): a word box.
+- **PIN**: on `PinMatrixRequest` a 3 x 3 grid of blank keys; click where the
+  device shows each digit (positions numbered as on a keypad, 7 8 9 on top),
+  then *send PIN* (`PinMatrixAck`).
+- **Use**: `GetAddress`, `GetPublicKey`, `SignMessage`, and *sign a
+  transaction* (`trezorSignTx`; *fetch* asks the device for the input
+  path's address, not shown). The signed transaction shows when it is done.
+- **Hold button** (`trezorPress`): the device's button held 1.5 s of
+  virtual time, past the check mark. A KeepKey confirms on a held press;
+  the device face's button holds for as long as the mouse is down, in wall
+  time, which in the tab is not the device's.
+
+The e2e test sets a published 7.14.2 up and gets an address on both
+backends (`web/e2e/run.mjs`, "keepkey host").
+
+## The BitBox02 panel
+
+The three BitBox02 boards (`bitbox02`, `bitbox02-optiga`, `bitbox02-nova`)
+get a *BitBox02 host* panel: wltemu plays the BitBoxApp over USB, on the
+wallet running interactively. It is the session a scenario's `bitbox` steps
+drive (`drive::bitbox::Session`: the arbitration layer, the Noise channel,
+`Request`/`Response`, signing, U2F), started and fed by one library function,
+`drive::bitbox::live::call`, behind `bitbox*` calls on the server and
+`wltemu_bitbox` in the tab, as the Trezor panel is.
+
+- **Connect**: `info` (the unencrypted device info), `reset` (the device's
+  host session), `pair` (the Noise handshake). The pairing code shows in the
+  panel as on the device; confirm it on the device (top right). A device
+  that knows the host (its static key is fixed) pairs without asking.
+- **Device**: the device is driven on its face, a click on the upper or
+  lower half of the screen a finger on that slider. Because a mouse is one
+  finger, and the tab's emulator runs slower than the device, the panel
+  also taps the sliders for you over virtual time (`drive::fingers`): *tap
+  ✓* / *tap ✕* (the upper slider's ends), the lower slider's ends, *hold
+  both* (the two-finger confirm a password, a backup or a transaction
+  takes), *wait 2 s* (what comes after waits for the next screen, so a
+  sequence can be queued at once, as a scenario's `run` spaces its steps), *type* a password on the device's keyboard (from its `abc` keys,
+  the ATECC unit's, or its `123` keys, the OPTIGA units' and the Nova's) and
+  one recovery word, as `bitbox type` / `pin` / `word` do. *insert blank
+  card* puts a freshly formatted card in the microSD slot
+  (`drive::bitbox::card`; the firmware never formats one itself).
+- **Set up**: *create wallet* (`set_password` with the panel's entropy, the
+  password then typed twice on the device, each held to confirm), then the
+  backup, *to microSD* (`create_backup`: "Is today?", then held) or *as
+  recovery words* (`show_mnemonic`: the words on the device, then its
+  quiz); or *restore from words* (`restore_from_mnemonic`, the words entered
+  on the device; *type the words* types a 12- or 18-word phrase for you) or
+  *from microSD* (`list_backups`, then `restore_backup` of the one chosen).
+- **Use**: `device_info`, `fingerprint`, the account xpub and an address
+  (`btc_pub`, shown on the device or not), *sign* a message
+  (`btc.sign_message`), *sign a transaction* (`signTx`: P2WPKH, the spent
+  output made up; *fetch* gets the account's xpub the host needs).
+- **U2F** (the multi edition): `init`, `register` and `authenticate` on the
+  U2F interface, as a browser; the session moves between the two USB
+  interfaces by itself (`Session::auto_interface`).
+- **Any request**: every `Request` of the schema, its fields in a form.
+
+| call (server) | `call` (wasm) | args | answer |
+|---|---|---|---|
+| `bitboxSchema` | `schema` | | the `Request`/`Response` messages, as `trezorSchema` |
+| `bitboxStart` | `start` | | attaches the session (and the taps) to the open wallet; as `bitboxHistory` |
+| `bitboxStop` | `stop` | | `{session: false}` |
+| `bitboxHistory` | `history` | `{from?}` | `{session: true, paired, code, busy, fingers, card, next, entries}`: `code` the last handshake's pairing code, `busy` an op under way or queued, `fingers` taps still to play, `card` whether a card is in (`null`: no slot); entries as the Trezor panel's, `name` the op (`info`, `pair`, `request`, `u2f_register`, ...) going out and the result (`paired`, the `Response`'s field: `device_info`, `pub`, `btc`, ...; `signed` with `tx`; `failed` with `why`) coming in |
+| `bitboxInfo`, `bitboxReset`, `bitboxPair`, `bitboxU2fInit` | `info`, `reset`, `pair`, `u2fInit` | | queued; `{index}` |
+| `bitboxRequest` | `request` | `{name, fields?}` | one encrypted `Request`: its oneof field `name`, `fields` as `trezorSend` takes them; `{index}` |
+| `bitboxSignTx` | `signTx` | `{account, xpub, inputs: [{path, amount}], outputs: [{address, amount}], change?: [{path, amount}]}` | as `bitbox sign-tx`; ends in `signed` |
+| `bitboxU2fRegister`, `bitboxU2fAuth` | `u2fRegister`, `u2fAuth` | `{appId, challenge}` | as `bitbox u2f-register` / `u2f-auth` |
+| `bitboxType` | `type` | `{text, keyboard?: "lower"\|"digits"}` | the taps that type `text`; `{taps}` |
+| `bitboxWord`, `bitboxWords` | `word`, `words` | `{word}`, `{mnemonic}` | one recovery word; a whole phrase, each word confirmed |
+| `bitboxTap`, `bitboxConfirm`, `bitboxHold`, `bitboxWait`, `bitboxClearTaps` | `tap`, ... | `{x, y}`, -, -, `{ms}`, - | a tap anywhere on the 128 x 64 picture; the check mark; both sliders held; a pause before what comes next; the queue dropped |
+| `bitboxCard` | `card` | `{insert}` | a blank card in, or the card out; as `bitboxHistory` with no entries |
+
+The server pushes `{"push":"bitbox", ...}` with `bitboxHistory`'s fields
+whenever entries arrive or the state moves; the tab polls `history`. A
+loaded state, or another image, ends the session (the channel belongs to
+the run replaced: pair again). The host's keys and channel ids come from a
+counter and the taps play at fixed virtual instants, so a session is a pure
+function of the calls and when they came, on both backends alike.
+
+The e2e tests pair a published 9.29.0 and create a wallet to a backup on
+the card, then read its xpub, on both backends (`web/e2e/run.mjs`, "bitbox
+host").
 
 ## The matrix: `wltemu matrix`
 

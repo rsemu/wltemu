@@ -14,6 +14,9 @@ const props = defineProps({
   lines: { type: Boolean, default: false },
   // Offer "edit" on sent messages.
   editable: { type: Boolean, default: false },
+  // A row's one-line summary, for another protocol's entries (the BitBox02
+  // panel's); the Trezor wire's by default.
+  describe: { type: Function, default: null },
 });
 const emit = defineEmits(["edit"]);
 const open = ref(new Set());
@@ -55,7 +58,7 @@ watch(
         <span class="name">{{ e.name }}</span>
         <span v-if="e.auto" class="tag">auto</span>
         <span v-if="lines && e.line" class="tag ln">line {{ e.line }}</span>
-        <span class="gist">{{ gist(e) || brief(e.fields) }}</span>
+        <span class="gist">{{ (describe ?? gist)(e) || brief(e.fields) }}</span>
       </button>
       <div v-if="open.has(e.index)" class="body">
         <FieldTree :fields="e.fields" />

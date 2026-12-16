@@ -10,7 +10,8 @@ import { PATHS, TrezorHost, emptyState, gist, scriptTypeFor, stateFrom, toFields
 // watch both directions; the device keeps running and takes button presses
 // and touches as usual meanwhile.
 
-const props = defineProps({ backend: Object, thp: Boolean });
+// `title`: the heading (a KeepKey's raw messages go through it too).
+const props = defineProps({ backend: Object, thp: Boolean, title: { type: String, default: "trezor host" } });
 const emit = defineEmits(["log"]);
 
 const schema = shallowRef(null);
@@ -174,7 +175,7 @@ function clear() {
 <template>
   <section class="trezor">
     <header class="head">
-      <h2>trezor host</h2>
+      <h2>{{ title }}</h2>
       <span class="state" :class="{ on: state.session }">{{ state.session ? "session open" : "no session" }}</span>
       <label class="opt" title="answer ButtonRequest with ButtonAck by itself; the device then waits for its own button"><input v-model="autoAck" type="checkbox" /> auto ButtonAck</label>
       <label class="opt" title="answer PassphraseRequest with this passphrase"><input v-model="usePass" type="checkbox" /> passphrase</label>

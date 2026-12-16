@@ -262,6 +262,7 @@ class Skip extends Error {}
 const skip = (why) => {
   throw new Skip(why);
 };
+const trace = (s) => process.env.E2E_TRACE && console.log(`    .. ${s}`);
 const assert = (c, msg) => {
   if (!c) throw new Error(msg);
 };
@@ -519,6 +520,169 @@ const TESTS = [
       await t.until(`!!document.querySelector(".trezor .quick button")`, "the panel");
       await t.click(".trezor .quick button", "GetFeatures");
       await t.until(`__t.all(".trezor .history .msg.in .name").some((n) => n.textContent === "Features")`, "Features from the device", 180_000);
+    },
+  ],
+  [
+    "bitbox host: the panel's calls through each backend (synthetic image)",
+    async (t) => {
+      // The wiring: the session, the slider taps and the card. A synthetic
+      // image answers nothing; the real ones below go through to a wallet.
+      await t.open("?model=bitbox02");
+      await t.firmware(file("synthetic-bitbox02.bin", fx.bitbox02()));
+      await t.logged("BitBox02: running synthetic-bitbox02.bin");
+      await t.until(`!!document.querySelector(".bitbox .head")`, "the panel");
+      assert(!(await t.eval(`!!document.querySelector(".trezor")`)), "no Trezor panel on a BitBox02");
+      await t.click(".bitbox .head button.go", "start session");
+      await t.until(`document.querySelector(".bitbox .head .state")?.textContent.includes("session open")`, "the session");
+      await t.click(".bitbox .quick button", "info");
+      await t.until(`__t.all(".bitbox .history .msg.out .name").some((n) => n.textContent === "info")`, "info in the history");
+      // A blank card in, and out again.
+      await t.click(".bitbox button.card-in");
+      await t.until(`__t.byText(".bitbox .qform span", "a card is in")`, "the card in");
+      await t.click(".bitbox .qform button", "eject");
+      await t.until(`__t.byText(".bitbox .qform span", "no card")`, "the card out");
+      // The password typed: taps queue and play out over virtual time.
+      await t.fill(".bitbox input.pw", "abc");
+      await t.click(".bitbox button.type");
+      await t.until(`document.querySelector(".bitbox .head .taps")?.textContent.includes("taps queued")`, "taps queued");
+      await t.click(".bitbox .quick button", "drop queued taps");
+      await t.until(`!document.querySelector(".bitbox .head .taps")`, "the taps dropped");
+      // A request the host refuses (letters and digits only) is shown.
+      await t.fill(".bitbox input.pw", "a b");
+      await t.click(".bitbox button.type");
+      await t.until(`document.querySelector(".bitbox .err")?.textContent.includes("letters and digits")`, "the refusal shown");
+      await t.click(".bitbox .head button", "end session");
+      await t.until(`document.querySelector(".bitbox .head .state")?.textContent.includes("no session")`, "the session ended");
+      await t.noErrors();
+    },
+  ],
+  [
+    "bitbox host: pair and create a wallet on a published BitBox02 (cached 9.29.0)",
+    async (t) => {
+      const fw = cached("bitbox02", "firmware-bitbox02-btconly.v9.29.0.signed.bin");
+      if (!fw) skip("no cached firmware-bitbox02-btconly.v9.29.0.signed.bin (`wltemu fw fetch bitbox02 9.29.0`)");
+      await t.open("?model=bitbox02");
+      await t.firmware(fw);
+      await t.logged("running firmware-bitbox02-btconly.v9.29.0.signed.bin");
+      await t.until(`!!document.querySelector(".bitbox .head")`, "the panel");
+      const lastIn = (name) => `__t.all(".bitbox .history .msg.in").filter((m) => m.querySelector(".name").textContent === ${JSON.stringify(name)})`;
+      const answered = async (name, ms, what = name, n = 1) => {
+        trace(`waiting for ${what}`);
+        await t.until(`${lastIn(name)}.length >= ${n} || ${lastIn("failed")}.length > 0 || ${lastIn("error")}.length > 0`, what, ms);
+        const bad = await t.eval(`[...${lastIn("failed")}, ...${lastIn("error")}].map((m) => m.textContent).join(" | ")`);
+        assert(!bad, `the device refused: ${bad}`);
+        return t.eval(`${lastIn(name)}.at(-1).querySelector(".gist").textContent`);
+      };
+      // The device's time, not the page's: what the panel taps waits on the
+      // screens as a scenario's `run` does (the tab runs slower than the
+      // device); `wait 2 s` queues a pause before the taps after it.
+      const tapsDone = () => t.until(`!document.querySelector(".bitbox .head .taps")`, "the taps played", 600_000);
+      // One call at a time, as a person clicks: the panel's buttons are
+      // disabled while one is under way.
+      const click = async (sel, text) => {
+        trace(`${sel} ${text ?? ""}`);
+        const el = text === undefined ? `document.querySelector(${JSON.stringify(sel)})` : `__t.byText(${JSON.stringify(sel)}, ${JSON.stringify(text)})`;
+        await t.until(`${el} && !${el}.disabled`, `${sel} to be enabled`);
+        return t.click(sel, text);
+      };
+      await t.until(`parseFloat(document.querySelector(".stage-head .speed")?.textContent.slice(1)) > 0`, "it to run");
+      // First start: "Tap this side" (the lower side: upright).
+      await click(".bitbox button.wait");
+      await click(".bitbox .quick button", "tap ◀ below");
+      await tapsDone();
+      await click(".bitbox .quick button", "info");
+      const info = await answered("info", 120_000, "the device info");
+      assert(info.includes("v9.29.0") && info.includes("not initialized"), `info: ${info}`);
+      await click(".bitbox .quick button", "reset");
+      await answered("reset", 60_000);
+      await click(".bitbox button.pair");
+      // The code the device shows, here too; confirmed on the device.
+      await t.until(`/^[A-Z2-7]{5} [A-Z2-7]{5}/.test(document.querySelector(".bitbox .pcode")?.textContent ?? "")`, "the pairing code", 120_000);
+      await click(".bitbox button.wait");
+      await click(".bitbox .quick button", "tap ✓");
+      const paired = await answered("paired", 120_000);
+      assert(paired.includes("confirmed on the device"), `paired: ${paired}`);
+      await tapsDone();
+      // A new seed under the password "wltemu", typed twice on the device,
+      // each time held to confirm.
+      await click(".bitbox button.card-in");
+      await click(".bitbox button.create");
+      await click(".bitbox button.wait");
+      await t.fill(".bitbox input.pw", "wltemu");
+      await click(".bitbox button.type");
+      await click(".bitbox button.hold");
+      await click(".bitbox button.type");
+      await click(".bitbox button.hold");
+      await tapsDone();
+      await answered("success", 600_000, "the seed stored");
+      // The backup onto the card: "Is today?", then held to create it.
+      await click(".bitbox button.backup-sd");
+      await click(".bitbox button.wait");
+      await click(".bitbox .quick button", "tap ✓");
+      await click(".bitbox button.wait");
+      await click(".bitbox button.hold");
+      await tapsDone();
+      await answered("success", 600_000, "the backup made", 2);
+      await click(".bitbox .quick button", "device info");
+      const di = await answered("device_info", 60_000);
+      assert(di.includes("initialized") && !di.includes("not initialized"), `device_info: ${di}`);
+      // Then used: the account xpub, not shown on the device.
+      await t.eval(`document.querySelector(".bitbox input[type=checkbox]").click()`);
+      await click(".bitbox .qform button", "xpub");
+      const pub = await answered("pub", 60_000, "the xpub");
+      assert(/^zpub/.test(pub), `a zpub: ${pub}`);
+      await t.noErrors();
+    },
+  ],
+  [
+    "keepkey host: set up a published KeepKey and get an address (cached 7.14.2)",
+    async (t) => {
+      const fw = cached("keepkey", "keepkey-7.14.2.bin");
+      const boot = ["keepkey-bootstrap-bl2.1.4.bin", "keepkey-bootloader-2.1.4.bin", "keepkey-variant-keepkey.bin"].map((f) => cached("keepkey", f));
+      const list = join(process.env.WLTEMU_FW_CACHE ?? join(homedir(), ".cache/wltemu/fw"), "lists", "github-keepkey-keepkey-firmware.json");
+      if (!fw || boot.includes(null) || !existsSync(list)) skip("no cached KeepKey 7.14.2 and its boot code (`wltemu fw fetch keepkey-k1-14 7.14.2 --bootloader`)");
+      if (t.mode === "wasm") {
+        // The page lists and fetches for itself: answered from the cache.
+        await t.p.route(["https://api.github.com/repos/keepkey/keepkey-firmware/*", "https://gh-release.tibane.net/keepkey/*", "https://raw.githubusercontent.com/keepkey/keepkey-diy/*"], (url) => {
+          if (url.includes("api.github.com")) return { body: readFileSync(list), type: "application/json" };
+          if (url.includes("/v7.14.2/")) return { body: readFileSync(fw) };
+          const f = url.endsWith("/bootstrap.bin") ? boot[0] : url.endsWith("/bootloader.bin") ? boot[1] : url.endsWith("/variant.keepkey.bin") ? boot[2] : null;
+          return f ? { body: readFileSync(f) } : { status: 404, body: Buffer.alloc(0) };
+        });
+      }
+      await t.open("?model=keepkey-k1-14&version=7.14.2");
+      await t.logged("running KeepKey 7.14.2", 120_000);
+      await t.until(`!!document.querySelector(".keepkey .head")`, "the panel");
+      const kclick = async (sel, text) => {
+        trace(`${sel} ${text ?? ""}`);
+        const el = text === undefined ? `document.querySelector(${JSON.stringify(sel)})` : `__t.byText(${JSON.stringify(sel)}, ${JSON.stringify(text)})`;
+        await t.until(`${el} && !${el}.disabled`, `${sel} to be enabled`, 120_000);
+        return t.click(sel, text);
+      };
+      const names = `__t.all(".keepkey .history .msg.in:not(.auto) .name").map((n) => n.textContent)`;
+      const count = (n) => t.eval(`${names}.filter((x) => x === ${JSON.stringify(n)}).length`);
+      await t.until(`!!document.querySelector(".stage-head .stop")`, "it to run");
+      await kclick(".keepkey .quick button", "Initialize");
+      await t.until(`${names}.includes("Features")`, "Features", 180_000);
+      // A new wallet: the host's entropy goes by itself; the words are on the
+      // device, each page held to go on, until Success.
+      await kclick(".keepkey button.reset");
+      await t.until(`__t.all(".keepkey .history .msg.in .name").some((n) => n.textContent === "EntropyRequest")`, "EntropyRequest", 180_000);
+      await t.until(`__t.all(".keepkey .history .msg.out.auto .name").some((n) => n.textContent === "EntropyAck")`, "the entropy answered by the session");
+      for (let i = 0; i < 12 && !(await count("Success")); i++) {
+        await kclick(".keepkey button.hold");
+        // Enabled again once the hold has played out.
+        await t.until(`!document.querySelector(".keepkey button.hold").disabled`, "the hold played", 120_000);
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      await t.until(`${names}.includes("Success")`, "Success", 60_000);
+      // The address, not shown on the device.
+      await t.eval(`__t.byText(".keepkey label.opt", "show").querySelector("input").click()`);
+      await kclick(".keepkey button.get-address");
+      await t.until(`${names}.includes("Address")`, "the address", 120_000);
+      const addr = await t.eval(`document.querySelector(".keepkey .answer .mono")?.textContent ?? ""`);
+      assert(/^bc1q[02-9ac-hj-np-z]{38}$/.test(addr), `a BIP-84 address: ${addr}`);
+      await t.noErrors();
     },
   ],
   [

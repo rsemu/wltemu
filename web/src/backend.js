@@ -263,6 +263,24 @@ export class WasmBackend {
     if ("error" in r) throw new Error(r.error);
     return r.ok;
   }
+
+  // -- the BitBox02 host panel (src/drive/bitbox/live.rs) --------------------
+
+  /**
+   * `bitboxStart`, `bitboxPair`, `bitboxRequest {name, fields}`, `bitboxType
+   * {text, keyboard}`, `bitboxHold`, `bitboxCard {insert}`, ...: the server's
+   * call names, answered here by `wltemu_bitbox` (the call is what follows
+   * `bitbox`, its first letter lower-cased).
+   */
+  async bitbox(call, args = {}) {
+    if (!this.e.wltemu_bitbox) throw new Error("this wltemu.wasm predates the BitBox02 host panel; rebuild it");
+    const rest = call.replace(/^bitbox/, "");
+    const name = rest.charAt(0).toLowerCase() + rest.slice(1);
+    const req = enc.encode(JSON.stringify({ call: name, args }));
+    const r = JSON.parse(this.#withBytes(req, (p, n) => this.#result(this.e.wltemu_bitbox(p, n))));
+    if ("error" in r) throw new Error(r.error);
+    return r.ok;
+  }
 }
 
 // `wltemu serve` (src/serve/): the same calls as JSON requests {id, call, args},
@@ -495,6 +513,8 @@ export class WsBackend {
   stateInfo(bytes) { return this.#call("stateInfo", {}, bytes); }
   /** The Trezor host panel's calls; new history arrives as `trezor` pushes. */
   trezor(call, args = {}) { return this.#call(call, args); }
+  /** The BitBox02 host panel's calls; new history arrives as `bitbox` pushes. */
+  bitbox(call, args = {}) { return this.#call(call, args); }
 }
 
 // Pick the backend. `wltemu serve` injects `window.WLTEMU_SERVER` (its own
