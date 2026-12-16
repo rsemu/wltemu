@@ -162,7 +162,11 @@ impl Session {
         let command = words.next().unwrap_or("");
         let rest: Vec<&str> = words.collect();
         match (self.busy.take(), command) {
-            (Some(Busy::Pair), "/pair") => match rest.as_slice() {
+            // Any `/pair 0 <key>` the device sends is the secret it now
+            // holds with our (fixed) host key: one answering a `/pair`
+            // sent twice included, or the second would leave the session
+            // on a key the device has dropped.
+            (was, "/pair") => match rest.as_slice() {
                 ["0", theirs] => {
                     let (secret, _) = crypto::host_key();
                     let shared = crate::drive::proto::unhex(theirs)
@@ -181,7 +185,8 @@ impl Session {
                         None => self.note("pairing failed: not a public key in /pair"),
                     }
                 }
-                _ => self.note("pairing refused"),
+                _ if was == Some(Busy::Pair) => self.note("pairing refused"),
+                _ => self.busy = was,
             },
             (Some(Busy::Psbt { chunks, acked }), c @ ("/psbt-begin" | "/psbt-chunk")) => {
                 let want = acked.map_or(0, |n| n + 1);
@@ -397,6 +402,16 @@ mod tests {
         s.line(format!("/pair 0 {}", crate::drive::proto::hex(&xy)));
         assert!(s.key.is_some());
         assert_eq!(s.code.as_ref().map(String::len), Some(5));
+        // A second answer (a `/pair` sent twice) re-keys the session.
+        let first = s.key;
+        b[31] = 10;
+        let p2 = ProjectivePoint::mul_generator(&Scalar::from_bytes_be(&b).unwrap())
+            .to_affine()
+            .unwrap();
+        xy[..32].copy_from_slice(&p2.x_bytes());
+        xy[32..].copy_from_slice(&p2.y_bytes());
+        s.line(format!("/pair 0 {}", crate::drive::proto::hex(&xy)));
+        assert!(s.key.is_some() && s.key != first);
         // Session lines now go sealed, and come back opened.
         s.tx.clear();
         s.queue("/xpub Mainnet m/84'/0'/0'", false);
