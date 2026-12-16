@@ -88,6 +88,12 @@ Stop-gaps (each named in the board file and in the code):
   shared with LNbits' T-Display), which re-cuts a `BBh`/`EBh` read's
   address bytes from the 28-bit value, makes up the part's mode and dummy
   clocks the controller does not send, and passes everything else through.
+- **The S3's ADC conversions** (rsemu#320, Plus and Core): rsemu maps the
+  S3's SENS block as RAM, so a one-shot SAR ADC conversion on the RTC
+  controller never sets `DONE`; ESP-IDF v5.3's start-up calibrates the
+  ADC that way, and 1.0.33 spun there for ever. A region in place of
+  `sens` shows `DONE`, with a result of 0, while `START` is set
+  (`src/wallet/esp32fix/s3sens.rs`).
 
 ### Production images
 
@@ -228,9 +234,9 @@ about the firmware itself decide how a script presses:
 | model | first screen | driven | scenarios |
 |---|---|---|---|
 | `jade-v1-1` | 1.0.31 – 1.0.42, dev and production | jog switch, front button, serial RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
-| `jade-v1` | 1.0.42 dev | wheel, front button, serial RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
-| `jade-plus` | 1.0.42 dev | side and front buttons, USB RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
-| `jade-core` | 1.0.42 dev | as Plus | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
+| `jade-v1` | 1.0.31 – 1.0.42, dev and production | wheel, front button, serial RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
+| `jade-plus` | 1.0.32 – 1.0.42 dev, 1.0.33 – 1.0.42 production; the RPC 1.0.32, 1.0.33 and 1.0.42 only (rsemu#321) | side and front buttons, USB RPC | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
+| `jade-core` | 1.0.39 – 1.0.42, dev and production; the RPC 1.0.42 only (rsemu#321) | as Plus | `boot.wlt`, `new-wallet.wlt`, `restore-usb.wlt`, `sign-psbt.wlt` |
 
 `scenarios/jade-v1-1/` (`fw:1.0.42`, the development build; `jade-v1-1.glyphs`):
 
@@ -293,11 +299,33 @@ The v1.1's production builds (`--source jade`, the same scenarios,
 2026-12-15): **1.0.31 – 1.0.42 all four pass** (48 runs), as the
 development builds do (*Production images*).
 
-The other boards, 1.0.42 development builds (2026-12-15): `jade-v1`,
-`jade-plus` and `jade-core` pass `boot.wlt`, `new-wallet.wlt`,
-`restore-usb.wlt` and `sign-psbt.wlt`; `jade-v1`'s restore also passes on
-1.0.41 (the letter keyboard turned with the wheel). Their production
-builds and their other releases are not run yet.
+The other boards (`wltemu matrix --model jade-v1|jade-plus|jade-core
+--source jade|jadedev --jobs 2 --no-prefix-state --scenario
+scenarios/<board>/{boot,new-wallet,restore-usb,sign-psbt}.wlt
+--versions <every release the board has from 1.0.31>`, the `noradio`
+builds, 2026-12-17; `--versions all` would add each release's `ble`
+build, whose radio is not modelled, and on the v1.0 the 0.1.x and
+1.0.21 – 1.0.30 releases of *Older releases*):
+
+| board, builds | releases | result |
+|---|---|---|
+| `jade-v1`, production | 1.0.31 – 1.0.42 (12) | **48 of 48 pass**, in 451 s |
+| `jade-v1`, development | 1.0.31 – 1.0.42 (12) | **48 of 48 pass**, in 406 s |
+| `jade-plus`, production | 1.0.33 – 1.0.42 (10) | **8 of 40**: 1.0.33 and 1.0.42 pass all four; 1.0.34 – 1.0.41 stop at their first RPC |
+| `jade-plus`, development | 1.0.32 – 1.0.42 (11) | **12 of 44**: 1.0.32, 1.0.33 and 1.0.42 pass all four; 1.0.34 – 1.0.41 as production |
+| `jade-core`, production | 1.0.39 – 1.0.42 (4) | **4 of 16**: 1.0.42; 1.0.39 – 1.0.41 stop at their first RPC |
+| `jade-core`, development | 1.0.39 – 1.0.42 (4) | **4 of 16**: as production |
+
+On the Plus and Core, 1.0.34 – 1.0.41 draw every screen the scenarios
+drive (the restore enters its words on the letter keyboard,
+`jade-plus/letters-abandon.inc`), but their USB never enumerates: the
+TinyUSB those releases build in (`espressif/tinyusb` 0.17.0~2 and
+0.18.0~1, Jade's `main/idf_component.yml`) asserts on a control
+transfer's status stage (`usbd_control_xfer_cb 157: ASSERT FAILED` on
+UART0) and the host's `SET_CONFIGURATION` ends in babble (rsemu#321;
+1.0.33's 0.15 and 1.0.42's 0.21 enumerate). The Core's 1.0.40 and 1.0.41
+production `new-wallet.wlt` also read words off the screen that do not
+make a mnemonic; not looked into, as the RPC stops it anyway.
 
 ### Older releases
 
@@ -325,9 +353,11 @@ stop-gap: a ROM function cannot be supplied from a board. 1.0.31
   work. No board-side stop-gap (the receiver's `data-shift` stops at 8):
   restore and signing go over USB until rsemu takes the fix.
 - **Save states do not load** (rsemu#281: a SPI DMA walk), so the
-  scenarios use no `checkpoint`. Checked 2026-12-15: rsemu#279 – #283 are
-  all open and rsemu-dev-esp32 0.2.3 / rsemu-core 0.2.7 are the newest
-  releases, so every stop-gap stays.
+  scenarios use no `checkpoint`. Checked 2026-12-17: rsemu#279 – #293,
+  #299, #300 and #305 are all open and rsemu-dev-esp32 0.2.3 /
+  rsemu-core 0.2.7 are the newest releases, so every stop-gap stays.
+- **Plus and Core 1.0.34 – 1.0.41 do not enumerate on USB** (rsemu#321,
+  *Matrix*).
 - **1.0.21 – 1.0.30** panic early and do not come back (rsemu#291,
   rsemu#292; *Older releases*).
 - The Plus's camera (GC0308 on the S3's LCD_CAM) is untried.
