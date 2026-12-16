@@ -32,6 +32,7 @@ import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { Browser, findChrome } from "./cdp.mjs";
 import * as fx from "./fixtures.mjs";
+import { panelTests, smokeTests } from "./wallets.mjs";
 
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = resolve(WEB, "..");
@@ -1553,6 +1554,10 @@ const TESTS = [
 ];
 
 // -- runner ---------------------------------------------------------------------
+
+// Every wallet from the page: its panels and controls, and a real image to
+// its first screen (e2e/wallets.mjs).
+TESTS.push(...panelTests({ file, cached, skip, assert, fx, SLOW }), ...smokeTests({ file, cached, skip, assert, fx, SLOW }));
 
 async function main() {
   const chrome = findChrome();

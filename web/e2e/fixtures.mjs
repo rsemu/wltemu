@@ -384,3 +384,15 @@ export function lnbitsRelease() {
     ["wallet.ino.bin", espImage(entry, load, seg)],
   ]);
 }
+
+/**
+ * A Cardware flash image (src/wallet/cardware.rs `is_image`): the stack at
+ * the top of the STM32H7's AXI SRAM, every vector a `b .` at 0x08000040.
+ */
+export function cardware() {
+  const f = new Uint8Array(0x44);
+  le32(f, 0, 0x2408_0000);
+  for (let v = 1; v < 16; v++) le32(f, v * 4, 0x0800_0041);
+  f.set([0xfe, 0xe7], 0x40);
+  return f;
+}
