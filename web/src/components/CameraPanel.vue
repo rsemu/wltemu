@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from "vue";
+import { capabilities, lensOf } from "../capabilities.js";
 
 // What the device's lens sees. Two kinds of board:
 //
@@ -18,12 +19,9 @@ import { computed, ref } from "vue";
 const props = defineProps({ model: Object, backend: Object });
 const emit = defineEmits(["log"]);
 
-const chips = computed(() => [...(props.model.other ?? []), ...(props.model.secure ?? [])]);
-const kind = computed(() => {
-  if (chips.value.some((c) => /scanner|barcode/i.test(c.part) || /scanner|barcode/i.test(c.role))) return "scanner";
-  if (chips.value.some((c) => /camera/i.test(c.part) || /camera/i.test(c.role))) return "camera";
-  return null;
-});
+const kind = computed(() => lensOf(props.model));
+// A lens the catalog lists but the board does not model: said, not offered.
+const unmodelled = computed(() => capabilities(props.model).lensNote);
 
 const text = ref("");
 // How far from the lens the code of text is held: "normal" or "close".
@@ -112,7 +110,11 @@ const onFile = (file) =>
 </script>
 
 <template>
-  <section v-if="kind" class="lens">
+  <section v-if="kind && unmodelled" class="lens">
+    <span class="label">{{ kind === "scanner" ? "QR scanner" : "camera" }}</span>
+    <span class="dim unmodelled">{{ unmodelled }}</span>
+  </section>
+  <section v-else-if="kind" class="lens" :data-kind="kind">
     <span class="label">{{ kind === "scanner" ? "QR scanner" : "camera" }}</span>
     <input
       v-model="text"

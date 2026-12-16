@@ -579,11 +579,12 @@ export function trezorDataFile(path) {
  * it, as their scenarios' `bootloader auto` (docs/scenarios.md): the Model T
  * and the Safe models on the bootloader their manifest names (from 2.6 the
  * firmware checks the bootloader's header and stops on "Invalid bootloader
- * header" without one; docs/wallets/trezor.md), the OneKey Classic, Touch
- * and Pro on their pinned stock bootloader (docs/wallets/onekey.md). The
- * Model One and the Classic 1S run without (direct boot).
+ * header" without one; docs/wallets/trezor.md; the Safe 7, booted directly,
+ * draws nothing), the OneKey Classic, Touch and Pro on their pinned stock
+ * bootloader (docs/wallets/onekey.md). The Model One and the Classic 1S run
+ * without (direct boot).
  */
-export const STOCK_BOOTLOADER = new Set(["trezor-t2t1", "trezor-t2b1", "trezor-t3b1", "trezor-t3t1", "onekey-classic", "onekey-touch", "onekey-pro"]);
+export const STOCK_BOOTLOADER = new Set(["trezor-t2t1", "trezor-t2b1", "trezor-t3b1", "trezor-t3t1", "trezor-t3w1", "onekey-classic", "onekey-touch", "onekey-pro"]);
 
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 

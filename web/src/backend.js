@@ -209,6 +209,39 @@ export class WasmBackend {
     if (r !== null && r !== undefined) throw new Error(typeof r === "string" ? r : r.error ?? JSON.stringify(r));
   }
 
+  // -- the board: power, the battery, NFC (Wallet::power_cycle, ...) ---------
+
+  #plain(fn, what) {
+    if (!fn) throw new Error(`this wltemu.wasm has no ${what}; rebuild it`);
+    const r = JSON.parse(this.#result(fn()));
+    if (typeof r === "string") throw new Error(r);
+    return r;
+  }
+
+  /** Unplug and replug (`Wallet::power_cycle`). */
+  powerCycle() {
+    return this.#plain(this.e.wltemu_power_cycle?.bind(this.e), "power cycle");
+  }
+
+  /** Plug (`true`) or pull USB power on a board with a battery (`Wallet::external_power`). */
+  externalPower(on) {
+    return this.#plain(this.e.wltemu_external_power && (() => this.e.wltemu_external_power(on ? 1 : 0)), "external power");
+  }
+
+  /** A phone taps the NFC antenna (`Wallet::nfc_tap`): `{hex}`, what it read. */
+  nfcTap() {
+    return this.#plain(this.e.wltemu_nfc_tap?.bind(this.e), "NFC");
+  }
+
+  /**
+   * The smartcard slot (`Wallet::smartcard`): `true` pushes the card in,
+   * `false` pulls it out, nothing only looks. `{inserted}`.
+   */
+  smartcard(inserted) {
+    const op = inserted === true ? 1 : inserted === false ? 2 : 0;
+    return this.#plain(this.e.wltemu_smartcard && (() => this.e.wltemu_smartcard(op)), "smartcard slot");
+  }
+
   entropy() {
     return JSON.parse(this.#result(this.e.wltemu_entropy()));
   }
@@ -546,6 +579,14 @@ export class WsBackend {
   cameraImage(width, height, pixels) { return this.#call("camera", { image: { width, height } }, pixels); }
   /** As WasmBackend.showCode. */
   showCode(text) { return this.#call("showCode", { code: text }); }
+  /** As WasmBackend.powerCycle. */
+  powerCycle() { return this.#call("powerCycle"); }
+  /** As WasmBackend.externalPower. */
+  externalPower(on) { return this.#call("externalPower", { on }); }
+  /** As WasmBackend.nfcTap. */
+  nfcTap() { return this.#call("nfcTap"); }
+  /** As WasmBackend.smartcard. */
+  smartcard(inserted) { return this.#call("smartcard", typeof inserted === "boolean" ? { inserted } : {}); }
   entropy() { return this.#call("entropy"); }
   diag() { return this.#call("diag"); }
   /** As WasmBackend.saveState: the file arrives as a binary message before the answer. */

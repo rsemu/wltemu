@@ -285,6 +285,16 @@ export class TrezorHost {
     return r.index;
   }
 
+  /**
+   * A message the schema does not define, by wire id, its payload as hex
+   * (OneKey's factory messages); its history index.
+   */
+  async sendRaw(id, hex) {
+    const r = await this.#b.trezor("trezorSend", { name: `#${id}`, raw: hex });
+    if (this.#b.kind !== "server") await this.refresh();
+    return r.index;
+  }
+
   /** THP code-entry pairing: the six digits read off the device's screen. */
   async code(code) {
     const r = await this.#b.trezor("trezorCode", { code });

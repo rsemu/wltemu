@@ -11,7 +11,9 @@ import { PATHS, TrezorHost, emptyState, gist, scriptTypeFor, stateFrom, toFields
 // and touches as usual meanwhile.
 
 // `title`: the heading (a KeepKey's raw messages go through it too).
-const props = defineProps({ backend: Object, thp: Boolean, title: { type: String, default: "trezor host" } });
+// `model`: the catalog entry (a OneKey Touch or Pro gets its factory
+// provisioning, below).
+const props = defineProps({ backend: Object, thp: Boolean, model: { type: Object, default: null }, title: { type: String, default: "trezor host" } });
 const emit = defineEmits(["log"]);
 
 const schema = shallowRef(null);
@@ -51,6 +53,9 @@ const host = new TrezorHost(props.backend, {
 });
 
 const def = computed(() => schema.value?.msg(msgName.value) ?? null);
+// `#ID`: a message by wire id the schema lacks, its payload typed as hex.
+const rawId = computed(() => (/^#\d{1,5}$/.test(msgName.value.trim()) ? Number(msgName.value.trim().slice(1)) : null));
+const rawHex = ref("");
 const isWire = computed(() => def.value && def.value.wireId !== null);
 const last = computed(() => {
   for (let i = entries.value.length - 1; i >= 0; i--) {
@@ -116,6 +121,7 @@ async function send(name, fields) {
 }
 
 function sendForm() {
+  if (rawId.value !== null) return sendRaw(rawId.value, rawHex.value.replace(/\s+/g, ""));
   let fields;
   try {
     fields = toFields(schema.value, msgName.value, form.value);
@@ -124,6 +130,59 @@ function sendForm() {
     return;
   }
   send(msgName.value, fields);
+}
+
+async function sendRaw(id, hex) {
+  sending.value = true;
+  try {
+    await guard(async () => {
+      if (!/^(hex:)?([0-9a-fA-F]{2})*$/.test(hex)) throw new Error(`#${id}: the payload as hex bytes`);
+      if (!state.value.session) await host.start(opts());
+      await host.sendRaw(id, hex.replace(/^hex:/, ""));
+    });
+  } finally {
+    sending.value = false;
+  }
+}
+
+// A OneKey Touch or Pro leaves the factory once a host has given it a serial
+// number (#10001), a device certificate (#10006) and told it to reboot
+// (#30000): what the factory's station does over USB after the on-device
+// tests (scenarios/onekey-touch/factory.inc). The serial and certificate
+// are minted here, never a real device's (CLAUDE.md). Each waits for the
+// device's Success before the next goes.
+const factory = computed(() => ["onekey-touch", "onekey-pro"].includes(props.model?.id));
+const hexOf = (s) => [...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function untilAnswer(from, ms = 30_000) {
+  const t0 = Date.now();
+  for (;;) {
+    const e = entries.value.slice(from).find((x) => x.dir === "in" && !x.auto && (x.name === "Success" || x.name === "Failure"));
+    if (e) {
+      if (e.name === "Failure") throw new Error(`the device refused: ${gist(e)}`);
+      return;
+    }
+    if (Date.now() - t0 > ms) throw new Error("no answer from the device");
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+async function provision() {
+  sending.value = true;
+  try {
+    await guard(async () => {
+      if (!state.value.session) await host.start(opts());
+      const serial = `WLTEMU-${props.model.id === "onekey-pro" ? "20240601" : "20221201"}-0001`;
+      // A field 1 (bytes) of 300 bytes: 0a ac 02, then 0, 1, 2, ... (mod 256).
+      const cert = "0aac02" + Array.from({ length: 300 }, (_, i) => (i & 0xff).toString(16).padStart(2, "0")).join("");
+      for (const [id, hex] of [[10001, `0a${serial.length.toString(16).padStart(2, "0")}${hexOf(serial)}`], [10006, cert], [30000, "0800"]]) {
+        const n = entries.value.length;
+        await host.sendRaw(id, hex);
+        if (id !== 30000) await untilAnswer(n);
+      }
+      emit("log", `onekey factory: serial ${serial}, a certificate minted here, reboot`);
+    });
+  } finally {
+    sending.value = false;
+  }
 }
 
 function edit(e) {
@@ -142,7 +201,12 @@ function quick(kind) {
   switch (kind) {
     case "Initialize":
     case "GetFeatures":
+    case "WipeDevice":
       return send(kind, {});
+    case "ResetDevice":
+      // A new wallet: the entropy the device asks for goes by itself
+      // (the session answers EntropyRequest), the words are on the device.
+      return send(kind, has(kind, "strength") ? { strength: 128 } : {});
     case "GetAddress":
       return send("GetAddress", { ...base, coin_name: coin.value, script_type: scriptType.value, show_display: show.value });
     case "GetPublicKey": {
@@ -223,6 +287,9 @@ function clear() {
         <div class="quick">
           <button class="act" :disabled="sending" @click="quick('Initialize')">Initialize</button>
           <button class="act" :disabled="sending" @click="quick('GetFeatures')">GetFeatures</button>
+          <button class="act reset" :disabled="sending" title="ResetDevice: a new 12-word wallet; the host's entropy goes by itself, the rest is on the device" @click="quick('ResetDevice')">new wallet</button>
+          <button class="act" :disabled="sending" title="WipeDevice: confirmed on the device" @click="quick('WipeDevice')">wipe</button>
+          <button v-if="factory" class="act factory" :disabled="sending" title="after the on-device factory tests: a serial number (#10001), a device certificate (#10006), both minted here, then reboot (#30000)" @click="provision">onekey factory</button>
         </div>
         <div class="qform">
           <label>path</label>
@@ -260,9 +327,14 @@ function clear() {
             <option v-for="m in schema.wire" :key="m.name" :value="m.name">#{{ m.wireId }}</option>
           </datalist>
           <span v-if="def" class="dim mono">#{{ def.wireId ?? "—" }}</span>
-          <button class="go" :disabled="sending || !isWire" @click="sendForm">send</button>
+          <button class="go" :disabled="sending || (!isWire && rawId === null)" @click="sendForm">send</button>
         </div>
-        <p v-if="schema && !def" class="dim">{{ schema.wire.length }} wire messages; type to search.</p>
+        <div v-if="rawId !== null" class="qform">
+          <label>payload</label>
+          <input v-model="rawHex" class="mono raw" placeholder="hex bytes (protobuf as is)" spellcheck="false" />
+        </div>
+        <p v-if="rawId !== null" class="dim">#{{ rawId }}: a message by wire id, its payload sent as is.</p>
+        <p v-else-if="schema && !def" class="dim">{{ schema.wire.length }} wire messages (or #ID for one by wire id); type to search.</p>
         <p v-else-if="def && !isWire" class="dim">{{ msgName }} only travels inside another message.</p>
         <FieldForm v-if="def && form" :key="msgName" :schema="schema" :msg="msgName" :state="form" />
       </div>

@@ -201,6 +201,10 @@ function hex(n) {
         Specter DIY initial firmware
         <div class="dim">{{ report.size.toLocaleString() }} B</div>
       </template>
+      <template v-else-if="report.format === 'cardware-flash'">
+        Cardware flash image
+        <div class="dim">{{ report.size.toLocaleString() }} B</div>
+      </template>
       <template v-else>{{ report.format }}</template>
     </div>
 

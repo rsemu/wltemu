@@ -84,22 +84,72 @@ function key(index, down) {
   emit("input", { kind: "button", index, down });
 }
 
-// Two-button devices (Trezor Model One, Ledger Nano S) confirm with both
-// buttons pressed together, which one pointer cannot do on two keys.
+// Two-button devices (Trezor Model One, the Safe 3) confirm with both
+// buttons pressed together, which one pointer cannot do on two keys. A
+// board with more buttons (Jade's wheel and front button) has no chord.
 function bothOf(inp) {
-  return inp.labels.includes("left") && inp.labels.includes("right");
+  return inp.labels.length === 2 && inp.labels.includes("left") && inp.labels.includes("right");
 }
 function both(inp, down) {
   key(inp.labels.indexOf("left"), down);
   key(inp.labels.indexOf("right"), down);
 }
-function touch(ev, down) {
-  if (!props.model.input.some((i) => i.kind === "touch")) return;
+// A finger on the touch panel: down where the pointer goes down, dragged
+// with it while it stays down (a swipe, a slide along a BitBox02's slider:
+// the contact moving is the panel reporting it down at a new place, as a
+// scenario's `swipe` does), lifted where it comes up. The pointer is
+// captured, so a drag that leaves the screen still lifts the finger.
+let finger = null;
+function at(ev) {
   const r = canvas.value.getBoundingClientRect();
-  const x = Math.floor(((ev.clientX - r.left) / r.width) * d.value.width);
-  const y = Math.floor(((ev.clientY - r.top) / r.height) * d.value.height);
-  emit("input", { kind: "touch", x, y, down });
+  const clamp = (v, n) => Math.max(0, Math.min(n - 1, v));
+  return {
+    x: clamp(Math.floor(((ev.clientX - r.left) / r.width) * d.value.width), d.value.width),
+    y: clamp(Math.floor(((ev.clientY - r.top) / r.height) * d.value.height), d.value.height),
+  };
 }
+const hasTouch = computed(() => props.model.input.some((i) => i.kind === "touch"));
+function touch(ev, down) {
+  if (!hasTouch.value) return;
+  if (down) {
+    try {
+      canvas.value.setPointerCapture(ev.pointerId);
+    } catch {
+      // A pointer the browser does not track (a synthetic event): no capture.
+    }
+    finger = at(ev);
+    emit("input", { kind: "touch", ...finger, down: true });
+  } else if (finger) {
+    const p = ev.type === "pointercancel" ? finger : at(ev);
+    finger = null;
+    emit("input", { kind: "touch", ...p, down: false });
+  }
+}
+function drag(ev) {
+  if (!finger) return;
+  const p = at(ev);
+  if (p.x === finger.x && p.y === finger.y) return;
+  finger = p;
+  emit("input", { kind: "touch", ...p, down: true });
+}
+
+// A joystick (SeedSigner's HAT: up, down, left, right, press) is drawn as
+// one, the other keys beside it.
+const STICK = ["up", "left", "press", "right", "down"];
+function isStick(inp) {
+  return ["up", "down", "left", "right", "press"].every((k) => inp.labels.includes(k));
+}
+// What a key does, where its label alone does not say.
+const TITLES = {
+  "wheel-left": "turn the wheel left (back)",
+  "wheel-right": "turn the wheel right (forward)",
+  wheel: "press the wheel (select)",
+  front: "the front button (select)",
+  cw: "turn the encoder clockwise (next)",
+  ccw: "turn the encoder counter-clockwise (previous)",
+  press: "press the joystick",
+  power: "the power button",
+};
 </script>
 
 <template>
@@ -111,16 +161,26 @@ function touch(ev, down) {
         :class="{ touch: model.input.some((i) => i.kind === 'touch') }"
         :style="{ width: d.width * scale + 'px', height: d.height * scale + 'px' }"
         @pointerdown="touch($event, true)"
+        @pointermove="drag"
         @pointerup="touch($event, false)"
+        @pointercancel="touch($event, false)"
       ></canvas>
     </div>
 
     <template v-for="(inp, n) in model.input" :key="n">
       <div v-if="inp.kind === 'keypad'" class="keypad">
-        <button v-for="(k, i) in inp.labels" :key="i" class="key" :class="{ wide: k === 'ok' || k === 'x', cancel: k === 'x', confirm: k === 'ok' }" @pointerdown="key(i, true)" @pointerup="key(i, false)" @pointerleave="key(i, false)"><span v-if="arrows[k]" class="arrow" :class="arrows[k]"></span>{{ k === "x" ? "✕" : k === "ok" ? "✓" : k }}</button>
+        <button v-for="(k, i) in inp.labels" :key="i" class="key" :data-key="k" :class="{ wide: k === 'ok' || k === 'x', cancel: k === 'x', confirm: k === 'ok' }" @pointerdown="key(i, true)" @pointerup="key(i, false)" @pointerleave="key(i, false)"><span v-if="arrows[k]" class="arrow" :class="arrows[k]"></span>{{ k === "x" ? "✕" : k === "ok" ? "✓" : k }}</button>
+      </div>
+      <div v-else-if="inp.kind === 'buttons' && isStick(inp)" class="buttons stickrow">
+        <div class="stick">
+          <button v-for="k in STICK" :key="k" class="key sm" :class="k" :data-key="k" :title="TITLES[k] ?? k" @pointerdown="key(inp.labels.indexOf(k), true)" @pointerup="key(inp.labels.indexOf(k), false)" @pointerleave="key(inp.labels.indexOf(k), false)">{{ { up: "▲", down: "▼", left: "◀", right: "▶", press: "●" }[k] }}</button>
+        </div>
+        <div class="fn">
+          <button v-for="k in inp.labels.filter((l) => !STICK.includes(l))" :key="k" class="key" :data-key="k" :title="TITLES[k] ?? k" @pointerdown="key(inp.labels.indexOf(k), true)" @pointerup="key(inp.labels.indexOf(k), false)" @pointerleave="key(inp.labels.indexOf(k), false)">{{ k }}</button>
+        </div>
       </div>
       <div v-else-if="inp.kind === 'buttons'" class="buttons">
-        <button v-for="(k, i) in inp.labels" :key="i" class="key" @pointerdown="key(i, true)" @pointerup="key(i, false)" @pointerleave="key(i, false)">{{ k }}</button>
+        <button v-for="(k, i) in inp.labels" :key="i" class="key" :data-key="k" :title="TITLES[k] ?? k" @pointerdown="key(i, true)" @pointerup="key(i, false)" @pointerleave="key(i, false)">{{ k }}</button>
         <button v-if="bothOf(inp)" class="key" title="both buttons at once" @pointerdown="both(inp, true)" @pointerup="both(inp, false)" @pointerleave="both(inp, false)">both</button>
       </div>
       <div v-else-if="inp.kind === 'keyboard'" class="keyboard">
@@ -143,7 +203,7 @@ function touch(ev, down) {
           </button>
         </div>
       </div>
-      <div v-else-if="inp.kind === 'touch'" class="hint dim">touch panel: click the screen</div>
+      <div v-else-if="inp.kind === 'touch'" class="hint dim">touch panel: click the screen; drag to swipe</div>
     </template>
   </div>
 </template>
@@ -193,5 +253,13 @@ function touch(ev, down) {
 .dpad .left { grid-area: 2 / 1; }
 .dpad .right { grid-area: 2 / 3; }
 .dpad .down { grid-area: 3 / 2; }
+.stickrow { align-items: center; }
+.stick { display: grid; grid-template-columns: 38px 38px 38px; grid-template-rows: 32px 32px 32px; gap: 3px; }
+.stick .key { min-width: 0; height: auto; }
+.stick .up { grid-area: 1 / 2; }
+.stick .left { grid-area: 2 / 1; }
+.stick .press { grid-area: 2 / 2; }
+.stick .right { grid-area: 2 / 3; }
+.stick .down { grid-area: 3 / 2; }
 .alt { position: absolute; top: 1px; right: 3px; font-size: 8px; color: #b9a46a; }
 </style>

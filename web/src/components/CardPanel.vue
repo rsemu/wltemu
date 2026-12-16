@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { download } from "../hosts.js";
 
 // The microSD card in the wallet's slot (src/drive/card.rs): put a file on
@@ -8,7 +8,10 @@ import { download } from "../hosts.js";
 // the tab and over the local server; every change goes in as a person would
 // make it: the card out, written, pushed back in.
 
-const props = defineProps({ backend: Object });
+// `note`: the catalog lists a slot the board does not model (capabilities.js):
+// the panel says so and offers nothing. A board that answers it has no slot
+// gets the same treatment, with its own words.
+const props = defineProps({ backend: Object, note: { type: String, default: "" } });
 const emit = defineEmits(["log"]);
 
 const status = ref(null);
@@ -30,7 +33,8 @@ async function guard(fn) {
 
 const call = (name, args = {}, bytes) => props.backend.card(name, { slot: slot.value, ...args }, bytes);
 const refresh = () => guard(async () => (status.value = await call("cardStatus")));
-onMounted(refresh);
+onMounted(() => !props.note && refresh());
+const none = computed(() => props.note || (status.value && status.value.slots === 0 ? "this board models no card slot" : ""));
 
 const card = () => status.value?.cards?.[slot.value] ?? null;
 
@@ -70,7 +74,11 @@ const image = () => guard(async () => {
 </script>
 
 <template>
-  <section class="host card">
+  <section v-if="none" class="host card">
+    <header class="head"><h2>microsd card</h2></header>
+    <p class="note">{{ none }}</p>
+  </section>
+  <section v-else class="host card">
     <header class="head">
       <h2>microsd card</h2>
       <select v-if="status && status.slots > 1" v-model.number="slot" class="net">

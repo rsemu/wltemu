@@ -236,6 +236,7 @@ function clear() {
             <span class="mono dim">{{ state.card ? "a card is in" : "no card" }}</span>
             <button v-if="!state.card" class="act card-in" :disabled="sending" title="a blank FAT-formatted 32 MiB card" @click="act('card', { insert: true })">insert blank card</button>
             <button v-else class="act" :disabled="sending" @click="act('card', { insert: false })">eject</button>
+            <span class="dim hint-card" title="a card image holding a backup (one this panel made, downloaded from the card panel) goes in there; then list and restore">a card with backups: the microSD card panel's "insert image…"</span>
           </div>
         </div>
 

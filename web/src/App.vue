@@ -17,6 +17,8 @@ import JadePanel from "./components/JadePanel.vue";
 import LnbitsPanel from "./components/LnbitsPanel.vue";
 import ColdcardPanel from "./components/ColdcardPanel.vue";
 import CardPanel from "./components/CardPanel.vue";
+import BoardPanel from "./components/BoardPanel.vue";
+import { capabilities } from "./capabilities.js";
 
 const backend = shallowRef(null);
 const version = ref("");
@@ -116,21 +118,15 @@ async function restart() {
 }
 
 const model = computed(() => models.value.find((m) => m.id === selectedId.value) ?? null);
-// Wallets that speak the Trezor wire protocol (OneKey's derives from it).
-const speaksTrezor = computed(() => ["satoshilabs", "onekey"].includes(model.value?.vendor));
-// The BitBox02 family (all three boards) speaks its own USB protocol, played
-// by the BitBox panel; a KeepKey the Trezor framing with its own messages,
-// set up and used from the KeepKey panel (the raw messages in the Trezor
-// panel under it).
-const isBitbox = computed(() => model.value?.vendor === "bitbox");
-const isKeepKey = computed(() => model.value?.vendor === "keepkey");
-// The Safe 7 speaks only the Trezor Host Protocol (docs/wallets/trezor.md, *Safe 7: THP*).
-const speaksThp = computed(() => model.value?.id === "trezor-t3w1");
-// Wallets with a host panel of their own (src/drive/panel.rs): Jade's CBOR
-// RPC, LNbits' serial commands, Coldcard's ckcc protocol (stock and
-// CatCard), and the Coldcard's microSD card.
-const hostPanel = computed(() => ({ blockstream: "jade", lnbits: "lnbits", coinkite: "ckcc" })[model.value?.vendor] ?? null);
-const hasCard = computed(() => model.value?.vendor === "coinkite");
+// What the page offers for the model (capabilities.js): which host panel
+// speaks its USB protocol (Trezor's wire protocol, OneKey's derived from
+// it; THP on the Safe 7; the BitBox02's; KeepKey's, its raw messages in the
+// Trezor panel under it; Jade's CBOR RPC, LNbits' serial commands,
+// Coldcard's ckcc protocol, src/drive/panel.rs), its lens, its microSD slot.
+const caps = computed(() => capabilities(model.value));
+const host = computed(() => caps.value?.host ?? null);
+const speaksTrezor = computed(() => host.value === "trezor" || host.value === "thp");
+const speaksThp = computed(() => host.value === "thp");
 
 function say(text, kind = "info") {
   log.value.unshift({ at: new Date().toLocaleTimeString(), text, kind });
@@ -337,14 +333,15 @@ function onInput(ev) {
           <DeviceFace :model="model" :frame="frame" @input="onInput" />
           <EntropyLeds :key="model.id" :sources="model.entropy" :counts="entropy" />
           <CameraPanel v-if="live" :key="model.id" :model="model" :backend="backend" @log="say" />
-          <TrezorPanel v-if="live && speaksTrezor" :key="opened" :backend="backend" :thp="speaksThp" @log="say" />
-          <BitboxPanel v-if="live && isBitbox" :key="opened" :backend="backend" :model="model" @log="say" />
-          <KeepKeyPanel v-if="live && isKeepKey" :key="opened" :backend="backend" @log="say" />
-          <TrezorPanel v-if="live && isKeepKey" :key="`kk-${opened}`" :backend="backend" title="keepkey messages" @log="say" />
-          <JadePanel v-if="live && hostPanel === 'jade'" :key="opened" :backend="backend" @log="say" />
-          <LnbitsPanel v-if="live && hostPanel === 'lnbits'" :key="opened" :backend="backend" @log="say" />
-          <ColdcardPanel v-if="live && hostPanel === 'ckcc'" :key="opened" :backend="backend" :model="model" @log="say" />
-          <CardPanel v-if="live && hasCard" :key="opened" :backend="backend" @log="say" />
+          <BoardPanel :key="`board-${model.id}-${opened}`" :model="model" :backend="backend" :live="live" @log="say" />
+          <TrezorPanel v-if="live && speaksTrezor" :key="opened" :backend="backend" :model="model" :thp="speaksThp" @log="say" />
+          <BitboxPanel v-if="live && host === 'bitbox'" :key="opened" :backend="backend" :model="model" @log="say" />
+          <KeepKeyPanel v-if="live && host === 'keepkey'" :key="opened" :backend="backend" @log="say" />
+          <TrezorPanel v-if="live && host === 'keepkey'" :key="`kk-${opened}`" :backend="backend" title="keepkey messages" @log="say" />
+          <JadePanel v-if="live && host === 'jade'" :key="opened" :backend="backend" @log="say" />
+          <LnbitsPanel v-if="live && host === 'lnbits'" :key="opened" :backend="backend" @log="say" />
+          <ColdcardPanel v-if="live && host === 'ckcc'" :key="opened" :backend="backend" :model="model" @log="say" />
+          <CardPanel v-if="live && caps.card" :key="opened" :backend="backend" :note="caps.card === true ? '' : caps.card" @log="say" />
           <div class="console">
             <div v-for="(l, i) in log" :key="i" class="line" :class="l.kind">
               <span class="t">{{ l.at }}</span>{{ l.text }}
