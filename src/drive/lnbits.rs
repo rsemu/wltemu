@@ -362,6 +362,9 @@ impl Host {
     }
 }
 
+#[cfg(feature = "lnbits")]
+pub mod live;
+
 #[cfg(test)]
 mod tests {
     use super::*;

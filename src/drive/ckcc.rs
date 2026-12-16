@@ -1174,6 +1174,7 @@ impl Attachment for Session {
 }
 
 pub mod backup;
+pub mod live;
 
 #[cfg(test)]
 mod tests;

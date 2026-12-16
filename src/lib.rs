@@ -38,6 +38,7 @@ pub mod emu;
 pub mod error;
 #[cfg(feature = "fat")]
 pub mod fat;
+pub mod fatlite;
 pub mod firmware;
 #[cfg(feature = "cli")]
 pub mod http;

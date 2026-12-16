@@ -513,6 +513,107 @@ pub unsafe extern "C" fn wltemu_bitbox(ptr: *const u8, len: u32) -> u32 {
     reply(out)
 }
 
+/// The Jade host panel: `request` is `{"call": ..., "args": {...}}` with a
+/// call of [`crate::drive::jade::live::call`] (`start`, `stop`, `send`,
+/// `history`); the reply is `{"ok": ...}` or `{"error": "..."}`. The same
+/// calls the local server answers as `jadeStart`, `jadeSend`, ...
+///
+/// # Safety
+///
+/// `ptr` must point at `len` initialised bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wltemu_jade(ptr: *const u8, len: u32) -> u32 {
+    // SAFETY: the caller guarantees `len` readable bytes at `ptr`.
+    let req = unsafe { core::slice::from_raw_parts(ptr, len as usize) };
+    let out = SESSION.with(|s| crate::drive::jade::live::call_text(s.borrow_mut().as_mut(), req));
+    reply(out)
+}
+
+/// The LNbits host panel, as [`wltemu_jade`]:
+/// [`crate::drive::lnbits::live::call`] (`start`, `stop`, `pair`, `send`,
+/// `psbt`, `history`); the server's `lnbitsStart`, `lnbitsPair`, ...
+///
+/// # Safety
+///
+/// `ptr` must point at `len` initialised bytes.
+#[cfg(feature = "lnbits")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wltemu_lnbits(ptr: *const u8, len: u32) -> u32 {
+    // SAFETY: the caller guarantees `len` readable bytes at `ptr`.
+    let req = unsafe { core::slice::from_raw_parts(ptr, len as usize) };
+    let out = SESSION.with(|s| crate::drive::lnbits::live::call_text(s.borrow_mut().as_mut(), req));
+    reply(out)
+}
+
+/// The Coldcard (ckcc) host panel, as [`wltemu_jade`]:
+/// [`crate::drive::ckcc::live::call`] (`start`, `stop`, `send`,
+/// `history`); the server's `ckccStart`, `ckccSend`, ...
+///
+/// # Safety
+///
+/// `ptr` must point at `len` initialised bytes.
+#[cfg(feature = "btc")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wltemu_ckcc(ptr: *const u8, len: u32) -> u32 {
+    // SAFETY: the caller guarantees `len` readable bytes at `ptr`.
+    let req = unsafe { core::slice::from_raw_parts(ptr, len as usize) };
+    let out = SESSION.with(|s| crate::drive::ckcc::live::call_text(s.borrow_mut().as_mut(), req));
+    reply(out)
+}
+
+/// The card panel: `request` is `{"call": ..., "args": {...}}` with a call
+/// of [`crate::drive::card::call`], and `data` the bytes it takes (`insert`,
+/// `put`; empty otherwise). Returns 0 with `{"ok": ...}` or `{"error":
+/// "..."}` in the result buffer, or 1 for a call that answers bytes (`get`,
+/// `image`): the buffer is then a little-endian `u32` length, that much
+/// JSON (`{"name", "bytes"}`), and the bytes. The server's `cardStatus`,
+/// `cardPut`, ...
+///
+/// # Safety
+///
+/// Both pointer/length pairs must describe initialised bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wltemu_card(
+    ptr: *const u8,
+    len: u32,
+    data: *const u8,
+    data_len: u32,
+) -> u32 {
+    // SAFETY: the caller guarantees both ranges are readable.
+    let (req, data) = unsafe {
+        (
+            core::slice::from_raw_parts(ptr, len as usize),
+            core::slice::from_raw_parts(data, data_len as usize),
+        )
+    };
+    let r = crate::json::parse(req).and_then(|v| {
+        let c = v.get("call").str().unwrap_or("").to_owned();
+        SESSION.with(|s| {
+            crate::drive::card::call(s.borrow_mut().as_mut(), &c, v.get("args"), Some(data))
+        })
+    });
+    match r {
+        Ok(crate::drive::card::Reply::Json(j)) => {
+            reply(alloc::format!("{{\"ok\":{j}}}"));
+            0
+        }
+        Ok(crate::drive::card::Reply::Bytes(b, j)) => {
+            RESULT.with(|r| {
+                let mut r = r.borrow_mut();
+                r.clear();
+                r.extend_from_slice(&(j.len() as u32).to_le_bytes());
+                r.extend_from_slice(j.as_bytes());
+                r.extend_from_slice(&b);
+            });
+            1
+        }
+        Err(e) => {
+            reply(error_json(&e));
+            0
+        }
+    }
+}
+
 /// Save the session's state (`wallet::state`, with the driver's clock):
 /// returns 1 and the result buffer holds the `.wltstate` bytes; 0 and the
 /// reply is `{"error": ...}` when there is no session or the board cannot
@@ -537,7 +638,8 @@ pub extern "C" fn wltemu_save_state() -> u32 {
 
 /// Continue the session from a `.wltstate` file: `{"ok":true}`, or
 /// `{"error": ...}` (another model, image or version is refused and the
-/// session runs on as it was). A Trezor host session stops.
+/// session runs on as it was). A Trezor host session stops, and so do the
+/// Jade, LNbits and ckcc host panels' sessions.
 ///
 /// # Safety
 ///
@@ -547,7 +649,13 @@ pub unsafe extern "C" fn wltemu_load_state(ptr: *const u8, len: u32) -> u32 {
     // SAFETY: the caller guarantees `len` readable bytes at `ptr`.
     let bytes = unsafe { core::slice::from_raw_parts(ptr, len as usize) };
     let r = SESSION.with(|s| match s.borrow_mut().as_mut() {
-        Some(d) => d.load_state(bytes).map_err(|e| alloc::format!("{e}")),
+        Some(d) => d
+            .load_state(bytes)
+            .map_err(|e| alloc::format!("{e}"))
+            .map(|()| {
+                // The host panels' sessions end with the run they talked to.
+                crate::drive::panel::detach_all(d);
+            }),
         None => Err(String::from(
             "no session: open the image the state was taken on first",
         )),

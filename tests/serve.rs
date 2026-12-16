@@ -610,6 +610,111 @@ fn the_bitbox_panel_over_the_websocket() {
     assert_eq!(ws.reply(11), "{\"id\":11,\"ok\":{\"session\":false}}");
 }
 
+/// The Jade, LNbits and ckcc host panels' calls and the card panel's
+/// (src/drive/panel.rs) on the synthetic Mk3: a session started, a request
+/// sent and pushed, one host session at a time, and a file put on the
+/// card and taken off (a binary message of type 4 before the answer).
+#[test]
+fn the_host_panels_and_the_card_over_the_websocket() {
+    let addr = start(PathBuf::from("/nonexistent"));
+    let mut ws = Ws::connect(&addr, &format!("http://{addr}")).unwrap();
+    ws.call(1, "jadeHistory", "{}");
+    assert_eq!(ws.reply(1), "{\"id\":1,\"ok\":{\"session\":false}}");
+    ws.call(2, "cardStatus", "{}");
+    assert!(ws.reply(2).contains("\"error\":\"no wallet is running\""));
+
+    ws.send(2, &synthetic_mk3());
+    ws.call(3, "open", "{\"model\":\"coldcard-mk3\"}");
+    ws.reply(3);
+
+    // Jade: a request goes out, CBOR, and is pushed.
+    ws.call(4, "jadeStart", "{}");
+    assert_eq!(
+        ws.reply(4),
+        "{\"id\":4,\"ok\":{\"session\":true,\"pending\":0,\"next\":0,\"entries\":[]}}"
+    );
+    ws.call(
+        5,
+        "jadeSend",
+        "{\"method\":\"get_xpub\",\"params\":{\"network\":\"mainnet\",\"path\":\"path:m/84h/0h/0h\"}}",
+    );
+    assert_eq!(ws.reply(5), "{\"id\":5,\"ok\":{\"index\":0}}");
+    let push = push_with(&mut ws, "jade", "get_xpub");
+    assert!(
+        push.starts_with("{\"push\":\"jade\",\"session\":true,\"pending\":1,\"next\":1,")
+            && push.contains("{\"name\":\"network\",\"type\":\"string\",\"value\":\"mainnet\"}"),
+        "{push}"
+    );
+    // One host session at a time, and no bridge beside it.
+    ws.call(6, "ckccStart", "{\"version\":3}");
+    assert!(
+        ws.reply(6)
+            .contains("\"error\":\"a Jade host session holds")
+    );
+    ws.call(7, "bridge", "{\"spec\":\"udp:127.0.0.1:0\"}");
+    assert!(
+        ws.reply(7)
+            .contains("\"error\":\"a Jade host session holds")
+    );
+    ws.call(8, "jadeStop", "{}");
+    ws.reply(8);
+
+    // ckcc: the link's first request waits for the device's USB (the
+    // synthetic image never enumerates); a bad operation is refused.
+    ws.call(9, "ckccStart", "{\"version\":1}");
+    let r = ws.reply(9);
+    assert!(r.contains("\"encrypted\":false,\"idle\":false"), "{r}");
+    ws.call(
+        10,
+        "ckccSend",
+        "{\"op\":\"addr\",\"path\":\"m/84h/0h/0h/0/0\",\"format\":\"nope\"}",
+    );
+    assert!(ws.reply(10).contains("\"error\":\"format:"));
+    ws.call(11, "ckccStop", "{}");
+    ws.reply(11);
+
+    // LNbits: pairing sends the host key.
+    ws.call(12, "lnbitsStart", "{}");
+    ws.reply(12);
+    ws.call(13, "lnbitsPair", "{}");
+    assert_eq!(ws.reply(13), "{\"id\":13,\"ok\":{\"index\":0}}");
+    let push = push_with(&mut ws, "lnbits", "/pair");
+    assert!(push.contains("\"busy\":\"pairing\""), "{push}");
+    ws.call(14, "lnbitsStop", "{}");
+    ws.reply(14);
+
+    // The card: a file on, listed, off.
+    ws.call(15, "cardStatus", "{}");
+    assert_eq!(
+        ws.reply(15),
+        "{\"id\":15,\"ok\":{\"slots\":1,\"cards\":[{\"inserted\":false,\"bytes\":0,\"files\":null,\"error\":null}]}}"
+    );
+    ws.send(2, b"cHNidP8B");
+    ws.call(16, "cardPut", "{\"name\":\"unsigned.psbt\"}");
+    let r = ws.reply(16);
+    assert!(
+        r.contains("\"inserted\":true")
+            && r.contains("{\"name\":\"unsigned.psbt\",\"len\":8,\"dir\":false}"),
+        "{r}"
+    );
+    ws.call(17, "cardGet", "{\"name\":\"*.psbt\"}");
+    let file = loop {
+        let (op, p) = ws.recv();
+        if op == 2 && p[0] == 4 {
+            break p;
+        }
+    };
+    assert_eq!(&file[4..], b"cHNidP8B");
+    assert_eq!(
+        ws.reply(17),
+        "{\"id\":17,\"ok\":{\"name\":\"unsigned.psbt\",\"bytes\":8}}"
+    );
+    ws.call(18, "cardEject", "{}");
+    assert!(ws.reply(18).contains("\"inserted\":false"));
+    ws.call(19, "cardGet", "{\"name\":\"x\"}");
+    assert!(ws.reply(19).contains("\"error\":\"the slot is empty\""));
+}
+
 /// The same on a published Model One, when `WLTEMU_T1_FW` names one: the
 /// device answers `Initialize` while the server runs it flat out.
 #[cfg(feature = "trezor")]

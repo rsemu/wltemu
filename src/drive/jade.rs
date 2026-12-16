@@ -479,6 +479,8 @@ pub fn check(reply: &Cbor, ok: bool, args: &[String]) -> Result<String, DriveErr
     Ok(body.text())
 }
 
+pub mod live;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -74,6 +74,24 @@
 //! entries and state are pushed as `{"push":"bitbox", ...}` with the fields
 //! of `bitboxHistory`.
 //!
+//! The Jade, LNbits and Coldcard host panels ([`crate::drive::panel`]):
+//! `jadeStart`, `jadeStop`, `jadeSend {method, params?}`, `jadeHistory
+//! {from?}` ([`crate::drive::jade::live`]); `lnbitsStart`, `lnbitsStop`,
+//! `lnbitsPair`, `lnbitsSend {line}`, `lnbitsPsbt {network, psbt}`,
+//! `lnbitsHistory` ([`crate::drive::lnbits::live`]); `ckccStart {version?}`,
+//! `ckccStop`, `ckccSend {op, ...}`, `ckccHistory`
+//! ([`crate::drive::ckcc::live`]): the browser build's `wltemu_jade`,
+//! `wltemu_lnbits` and `wltemu_ckcc`. While a session is attached, its new
+//! history entries are pushed as its `history` answer with `"push":
+//! "jade"|"lnbits"|"ckcc"`. One host session at a time (Trezor's
+//! included), and none while a `bridge` is open: each reads all the
+//! wallet's USB. The card panel ([`crate::drive::card`]): `cardStatus`,
+//! `cardBlank`, `cardInsert`, `cardEject`, `cardPut {name}`, `cardRemove
+//! {name}`, `cardGet {name}`, `cardImage`, each with `slot` (default 0);
+//! `cardInsert` and `cardPut` take the binary message sent before them,
+//! `cardGet` and `cardImage` send the bytes as a binary message of type 4
+//! (below) and answer `{"name", "bytes"}`.
+//!
 //! Save states ([`crate::wallet::state`]): `saveState` answers
 //! `{"bytes": n}` right after sending the `.wltstate` file as a binary
 //! message of type 2 (below); `loadState` continues the wallet from the
@@ -82,7 +100,7 @@
 //! paused); `stateInfo` answers what
 //! the binary message sent before it is a state of, and whether it fits the
 //! open wallet (the browser build's `wltemu_state_info`). A loaded state
-//! stops a Trezor host session.
+//! stops a Trezor host session, and the host panels' sessions.
 //!
 //! Server → page, text: `{"id":N,"ok":<value>}` or `{"id":N,"error":"..."}`;
 //! and pushes `{"push":"status","running":b,"speed":x,"virtualMs":n,"entropy":[...]}`
@@ -114,6 +132,10 @@
 //!
 //! Server → page, binary type 3: a bootloader `deriveBootloader` made, laid
 //! out as type 2 (`3`, three zero bytes, then the file).
+//!
+//! Server → page, binary type 4: a file off a card (`cardGet`) or a card's
+//! image (`cardImage`), laid out as type 2 (`4`, three zero bytes, then the
+//! bytes).
 
 use std::io::{self, BufReader};
 use std::net::{Shutdown, TcpStream};
@@ -126,6 +148,7 @@ use super::run::{self, ImageChoice, RunMsg, RunRequest};
 use super::value::{self, Value};
 use super::ws::{self, Message};
 use crate::drive::Driver;
+use crate::drive::panel;
 use crate::drive::trezor::{self, live};
 use crate::json;
 use crate::wallet::{Engine, EngineUsed, Frame, InputEvent};
@@ -181,6 +204,9 @@ struct Session {
     wire_sent: usize,
     /// How many BitBox02 session history entries the page has been sent.
     bitbox_sent: usize,
+    /// How many history entries of the Jade, LNbits or ckcc host panel's
+    /// session the page has been sent (one at a time holds the USB).
+    panel_sent: usize,
     /// What the last BitBox02 push said of the session's state: entries,
     /// busy, taps queued, paired, the pairing code.
     bitbox_key: (usize, bool, bool, bool, String),
@@ -248,6 +274,7 @@ pub(super) fn run(
         wallet: None,
         wire_sent: 0,
         bitbox_sent: 0,
+        panel_sent: 0,
         bitbox_key: Default::default(),
         bridge: None,
         bytes: None,
@@ -336,6 +363,7 @@ impl Session {
             }
             self.push_wire()?;
             self.push_bitbox()?;
+            self.push_panel()?;
             self.push_frame(false)?;
             if self.last_status.elapsed() >= STATUS_EVERY {
                 self.push_status()?;
@@ -676,6 +704,9 @@ impl Session {
                 Some(_) if self.bitbox_session() => Err(String::from(
                     "the BitBox02 host session holds the wallet's USB; stop it first",
                 )),
+                Some(_) if let Some(h) = self.wallet.as_ref().and_then(panel::usb_holder) => {
+                    Err(format!("{h} holds the wallet's USB; stop it first"))
+                }
                 Some(spec) => {
                     self.bridge = None; // free the port first
                     crate::bridge::open(spec).map(|b| {
@@ -752,6 +783,10 @@ impl Session {
             }
             c if c.starts_with("trezor") => self.trezor(c, text),
             c if c.starts_with("bitbox") => self.bitbox(c, text),
+            c if c.starts_with("jade") || c.starts_with("lnbits") || c.starts_with("ckcc") => {
+                self.host_panel(c, text)
+            }
+            c if c.starts_with("card") => return self.card(c, &id, text),
             _ => Err(format!("unknown call {call:?}")),
         };
         let pushed_open = matches!(call, "open" | "loadState") && self.wallet.is_some();
@@ -803,6 +838,8 @@ impl Session {
             None => self.wallet.as_mut().ok_or("no session")?,
         };
         d.load_state(bytes).map_err(|e| format!("{e}"))?;
+        // The host panels' sessions end with the run they talked to.
+        panel::detach_all(d);
         self.virt = d.now_ns();
         if let Some(d) = fresh {
             self.wallet = Some(d);
@@ -812,6 +849,7 @@ impl Session {
         self.status_virt = self.virt;
         self.wire_sent = 0;
         self.bitbox_sent = 0;
+        self.panel_sent = 0;
         self.repace();
         let mut o = String::from("{\"loaded\":true");
         used.json_fields(&mut o);
@@ -840,6 +878,7 @@ impl Session {
                 self.opened = Some(img);
                 self.wire_sent = 0;
                 self.bitbox_sent = 0;
+                self.panel_sent = 0;
                 self.paused = false;
                 self.virt = 0;
                 self.status_virt = 0;
@@ -1085,6 +1124,113 @@ impl Session {
         {
             Ok(())
         }
+    }
+
+    /// `jade*`, `lnbits*`, `ckcc*` (`jadeStart`, `lnbitsPair`, `ckccSend`,
+    /// ...): the host panels' calls ([`crate::drive::jade::live::call`] and
+    /// its siblings) on the wallet, the arguments read again from the
+    /// request's text with the library's JSON reader, as the browser build's
+    /// `wltemu_jade`, `wltemu_lnbits` and `wltemu_ckcc` read them.
+    fn host_panel(&mut self, call: &str, text: &str) -> Result<String, String> {
+        let (which, rest) = ["jade", "lnbits", "ckcc"]
+            .iter()
+            .find_map(|p| call.strip_prefix(p).map(|r| (*p, r)))
+            .ok_or_else(|| format!("unknown call {call:?}"))?;
+        let mut name = rest.to_string();
+        if let Some(c) = name.get_mut(..1) {
+            c.make_ascii_lowercase();
+        }
+        if name == "start" && self.bridge.is_some() {
+            return Err("a USB bridge holds the wallet's USB; close it first".into());
+        }
+        let req = json::parse(text.as_bytes())?;
+        let args = req.get("args");
+        let d = self.wallet.as_mut();
+        let r = match which {
+            "jade" => crate::drive::jade::live::call(d, &name, args),
+            #[cfg(feature = "lnbits")]
+            "lnbits" => crate::drive::lnbits::live::call(d, &name, args),
+            #[cfg(feature = "btc")]
+            "ckcc" => crate::drive::ckcc::live::call(d, &name, args),
+            w => Err(format!("this server was built without the {w} host")),
+        };
+        if name == "start" && r.is_ok() {
+            // The answer holds the history so far; pushes go on from there.
+            self.panel_sent = self.panel_history(usize::MAX).map_or(0, |(n, _, _)| n);
+        }
+        r
+    }
+
+    /// The attached host panel session's history from entry `from`: its
+    /// length, the panel's name and its `history` JSON.
+    fn panel_history(&mut self, from: usize) -> Option<(usize, &'static str, String)> {
+        let d = self.wallet.as_mut()?;
+        if let Some(s) = d.attachment::<crate::drive::jade::live::Session>() {
+            let h = crate::drive::jade::live::history_json(s, from.min(s.history.len()));
+            return Some((s.history.len(), "jade", h));
+        }
+        #[cfg(feature = "lnbits")]
+        if let Some(s) = d.attachment::<crate::drive::lnbits::live::Session>() {
+            let h = crate::drive::lnbits::live::history_json(s, from.min(s.history.len()));
+            return Some((s.history.len(), "lnbits", h));
+        }
+        #[cfg(feature = "btc")]
+        if let Some(s) = d.attachment_mut::<crate::drive::ckcc::Session>() {
+            crate::drive::ckcc::live::settle(s);
+            let n = s.history.len();
+            let h = crate::drive::ckcc::live::history_json(s, from.min(n));
+            return Some((n, "ckcc", h));
+        }
+        None
+    }
+
+    /// Push the host panel session's new history entries, if any: its
+    /// `history` answer from the first entry not sent yet, as
+    /// `{"push":"jade"|"lnbits"|"ckcc","session":true,...,"entries":[...]}`.
+    fn push_panel(&mut self) -> io::Result<()> {
+        let sent = self.panel_sent;
+        let Some((n, which, h)) = self.panel_history(sent) else {
+            return Ok(());
+        };
+        if n <= sent {
+            return Ok(());
+        }
+        self.panel_sent = n;
+        let body = h.strip_prefix('{').unwrap_or(&h);
+        ws::write_text(&mut self.out, &format!("{{\"push\":\"{which}\",{body}"))
+    }
+
+    /// `cardStatus`, `cardBlank`, `cardInsert`, `cardEject`, `cardPut`,
+    /// `cardRemove`, `cardGet`, `cardImage`: [`crate::drive::card::call`]
+    /// on the wallet, with the binary message sent before the call as its
+    /// bytes. A call that answers bytes sends them first as a binary message
+    /// of type 4, then `{"name", "bytes"}`.
+    fn card(&mut self, call: &str, id: &Value, text: &str) -> io::Result<()> {
+        let mut name = call.strip_prefix("card").unwrap_or("").to_string();
+        if let Some(c) = name.get_mut(..1) {
+            c.make_ascii_lowercase();
+        }
+        let data = self.bytes.take();
+        let r = json::parse(text.as_bytes()).and_then(|req| {
+            crate::drive::card::call(
+                self.wallet.as_mut(),
+                &name,
+                req.get("args"),
+                data.as_deref(),
+            )
+        });
+        let r = match r {
+            Ok(crate::drive::card::Reply::Json(j)) => Ok(j),
+            Ok(crate::drive::card::Reply::Bytes(b, j)) => {
+                let mut m = Vec::with_capacity(4 + b.len());
+                m.extend_from_slice(&[4, 0, 0, 0]);
+                m.extend_from_slice(&b);
+                ws::write_binary(&mut self.out, &m)?;
+                Ok(j)
+            }
+            Err(e) => Err(e),
+        };
+        self.reply(id, r)
     }
 
     fn scenarios(&self) -> Result<std::sync::Arc<dyn run::Scenarios>, String> {
