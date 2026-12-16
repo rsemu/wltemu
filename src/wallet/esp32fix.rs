@@ -49,7 +49,6 @@ use rsemu_core::sync::{LockRank, Mutex};
 
 use crate::board::Edit;
 
-#[cfg(feature = "jade")]
 pub(crate) mod rom;
 #[cfg(feature = "jade")]
 pub(crate) mod s3dma;

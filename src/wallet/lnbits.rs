@@ -22,7 +22,8 @@
 //! made: the address of a dual- or quad-I/O flash read
 //! ([`super::esp32fix`], rsemu#287),
 //! whole FIFO loads on UART0 ([`fill`], rsemu#282), the panel's BGR colour
-//! filter ([`bgr`], rsemu#299), the pad pull-ups of the keyboard module's
+//! filter ([`bgr`], rsemu#299), a ROM function a QIO bootloader calls
+//! (`esp32fix::rom`, rsemu#305), the pad pull-ups of the keyboard module's
 //! rows (rsemu#300, the board file), and the padding segment at address 0
 //! (rsemu#279, the board file).
 
@@ -299,6 +300,8 @@ impl Bowser {
         let machine =
             rsemu_core::machine::build(model.id, &source, &registry, &options).map_err(rs)?;
         let cores = captured.all();
+        // The ESP32 ROM functions rsemu's model lacks (esp32fix::rom::ESP32).
+        super::esp32fix::rom::install(&cores, super::esp32fix::rom::ESP32).map_err(rs)?;
         let boot = boot_slot
             .all()
             .pop()

@@ -85,6 +85,13 @@ Stop-gaps, each named in the board file and the code:
   completes the flash's mode clocks (on a read that has none, the stop-gap
   makes them up). With it SPIFFS formats, mounts and reads back, and the
   hash the device shows is the release's.
+- **A ROM function of a QIO bootloader** (rsemu#305): 0.7.1's second-stage
+  bootloader, built for a QIO flash, calls the ROM's
+  `esp_rom_spiflash_select_qio_pins` before it switches to quad I/O;
+  rsemu's ROM model lacks it, and the board answers it in front of rsemu's
+  ROM handler with a return: rsemu's IO_MUX is storage and its flash bus
+  has no pads to route (`src/wallet/esp32fix/rom.rs`). The quad reads
+  that follow (`EBh`) go through the read-address stop-gap above.
 - **The pull-ups of the keyboard module's rows** (rsemu#300): the firmware
   scans the optional keyboard at every prompt and waits for all keys up;
   with no module its rows read high through the pad pull-ups it enables,
@@ -198,7 +205,8 @@ read the code and do not check it against the key.
 The five scenarios over every release with assets (`wltemu matrix
 --scenario scenarios/lnbits-tdisplay/{first-screen,restore,sign-psbt,new-wallet,passphrase}.wlt
 --source lnbits --versions all --jobs 2`, 2026-12-15): **19 of 25 pass**,
-in 2900 s.
+in 2900 s; with 0.7.1 run again on 2026-12-16 (it boots now), **20 of
+25**.
 
 | release | first-screen | restore | passphrase | new-wallet | sign-psbt |
 |---|---|---|---|---|---|
@@ -206,11 +214,20 @@ in 2900 s.
 | 0.8.2 | pass | pass | pass | pass | pass |
 | 0.8.1 | pass | pass | pass | pass | pass |
 | 0.8.0 | pass | pass | pass | pass | **fail**: no chunked PSBT transfer (`/psbt-begin` arrived in 0.8.1; 0.8.0 answers "Unknown command") |
-| 0.7.1 | **fail** | **fail** | **fail** | **fail** | **fail** |
+| 0.7.1 | **fail**: the hash is right, the text under it is not 0.8's | **fail** (the address screen) | pass | **fail** (the word pages) | **fail**: no chunked PSBT transfer, as 0.8.0 |
 
 0.7.1 was built for `esp32:esp32:lilygo_t_display`, whose second-stage
 bootloader enables QIO and calls a ROM function rsemu does not model
-(`esp_rom_spiflash_select_qio_pins`, rsemu#305): the screen stays blank.
+(`esp_rom_spiflash_select_qio_pins`, rsemu#305): the screen stayed blank
+until the board answered it (2026-12-16, *The board*). It now boots from
+its QIO flash and shows the hash it computes over its app partition,
+`ef4b55f287c2525e c5e0bb63125345a6 20ee506fb756a10f ada0b5d6ee89ef29`,
+the release's `ESP_IMAGE_SHA256.txt`: the quad reads come back where
+ESP-IDF asked. `passphrase.wlt` passes; the other four stop on screens
+that differ from 0.8's (the first screen's last line, the word pages'
+paging, the restore's address screen) and on 0.8.0's missing
+`/psbt-begin` (`wltemu matrix ... --versions 0.7.1`, 2026-12-16, 1 of 5).
+The scenarios do not yet carry 0.7.1's screens.
 0.8.0 takes "Bowser HWW N" for its pairing title, and derives its keys
 with fewer PBKDF2 rounds (a restore in about 15 s of virtual time).
 
@@ -229,5 +246,5 @@ about 6 minutes (passphrase: two key derivations) of host time.
   vendor listings, not from a schematic read here [?].
 - The keyboard module's dice-roll wallet creation (`/create`) waits for
   rsemu#300.
-- 0.7.1 (QIO flash) waits for rsemu#305, and then for the quad I/O half
-  of rsemu#287, which the board's stop-gap does not cover.
+- 0.7.1's own screens (first screen, word pages, address screen) are
+  not in the scenarios yet; it runs (*Matrix*).
