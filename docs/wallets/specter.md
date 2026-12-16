@@ -23,7 +23,7 @@ communication, security model), UM1932 and the part datasheets.
 | USB | OTG FS on bus `usb`, the host on the CDC data interface. The firmware leaves USB off (`pyb.usb_mode(None)` at boot) until *Device settings → Communication → USB communication* is switched on and the device rebooted; it then serves its text protocol only with VBUS high on PA9 and once the host has opened the port (DTR/RTS: `SET_CONTROL_LINE_STATE`, which the board's host sends after configuring the device, as a PC's serial driver does). `fingerprint`, `xpub`, `showaddr` answered (`usb line`, `capture NAME usb`) | `restore.wlt` |
 | save states | the machine (touch contacts and the scanner's queued codes are device state in it) and the USB host; saved, loaded and run on, bit for bit the straight run | `tests/save_state.rs` (synthetic, and the published image with `WLTEMU_SPECTER_BIN`) |
 | microSD | the SDIO socket with `sd.card`, 32 MiB, empty at power-on; `Wallet::insert_card`/`card`/`eject_card` (scenario `card` steps); its detect switch on PG2 (UM1932 Rev 5 §4.8), high while empty | `tests/specter.rs` (in, out, power cycle, save state) |
-| Specter Shield, Shield Lite | `specter-shield`, `specter-shield-lite`: the same board with the Shield's smartcard slot (*Specter Shield*, below). With a card in, the firmware keeps its PIN and key on it: the card's ATR, T=1, the MemoryCard applet's secure channel, the PIN set on the card, the key saved to it encrypted and loaded back after a power cycle | `scenarios/specter-diy/smartcard.wlt`; unit tests of `src/wallet/specter/smartcard.rs` (Specter's host side of the channel played against the card; T=1 framing); `tests/specter.rs` |
+| Specter Shield, Shield Lite | `specter-shield`, `specter-shield-lite`: the same board with the Shield's smartcard slot (*Specter Shield*, below). With a card in, the firmware keeps its PIN and key on it: the card's ATR, T=1, the MemoryCard applet's secure channel, the PIN set on the card, the key saved to it encrypted and loaded back after a power cycle; the card pulled out and pushed back in (`Wallet::smartcard`) | `scenarios/specter-diy/smartcard.wlt`; unit tests of `src/wallet/specter/smartcard.rs` (Specter's host side of the channel played against the card; T=1 framing; a card pulled and pushed back); `tests/specter.rs` |
 
 ## Firmware
 
@@ -255,8 +255,11 @@ OFFN. Two declared stand-ins in it:
   survives a power cycle of the board.
 
 The ATR is JCOP's published form with "JCOP3" as its historical bytes
-[?]: the J3H145's own was not captured. Not modelled: insertion and
-removal (a card is in from power-on), the ATR's delay and the card's
+[?]: the J3H145's own was not captured. A card is in from power-on and
+comes out and goes back in by hand (`Wallet::smartcard`; the web UI's
+board panel): OFFN follows, and a card pulled while running stops as at a
+deactivation. Not modelled: the ST8034's own emergency deactivation on a
+card pulled while active (the MCU sees OFFN fall, nothing more), the ATR's delay and the card's
 processing time (it answers at once: a JCOP takes tens of milliseconds for
 an ECDH), WTX, parity errors, the card's clock as a wire, GlobalPlatform
 card management, and the battery: the STC3100 gauge does not answer, so

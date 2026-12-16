@@ -622,9 +622,9 @@ png     after-pin.png
 | `png <file>` | save the screen |
 | `show` | log the screen's hash and text |
 | `diag` | log the wallet's diagnostics line (PC, faults, USB state) |
-| `power cycle` | cut and restore power (`Wallet::power_cycle`): what a person does when the device asks to be unplugged; flash, secure elements and the card keep their contents |
+| `power cycle` | cut and restore power (`Wallet::power_cycle`): what a person does when the device asks to be unplugged; flash, secure elements and the card keep their contents. The server's `powerCycle` call and wasm's `wltemu_power_cycle()` do the same (the web UI's board panel, *replug*) |
 | `power usb off\|on` | pull or plug external power on a board that can run from its battery (`Wallet::external_power`; the Coldcard Q's NOT_BATTERY): the USB data link stays. The server's `externalPower` call (`{on: false}`) and wasm's `wltemu_external_power(on)` do the same |
-| `nfc tap [TEXT]` | a phone taps the NFC antenna (`Wallet::nfc_tap`: field on, Inventory, a read of the tag's first 256 bytes, field off, at one virtual instant; Coldcard Mk4/Mk5/Q); with TEXT, what it read must contain it ("NFC is working"). The bytes read go to the log |
+| `nfc tap [TEXT]` | a phone taps the NFC antenna (`Wallet::nfc_tap`: field on, Inventory, a read of the tag's first 256 bytes, field off, at one virtual instant; Coldcard Mk4/Mk5/Q); with TEXT, what it read must contain it ("NFC is working"). The bytes read go to the log. The server's `nfcTap` call and wasm's `wltemu_nfc_tap()` do the same, answering `{hex}` (the web UI's board panel, *nfc tap*) |
 | `usb send <hex>`, `usb expect <hex> [within <time>]` | raw USB payloads via `Wallet::usb_send/usb_take` |
 | `usb interfaces CLASS N` | the configuration the host enumerated (`Wallet::usb_configuration`, the descriptor set as read) has N interfaces of class CLASS (hex: `03` HID); every interface is logged (`#0 03/00/00, #1 03/00/00`). Boards whose host keeps it: BitBox02 |
 | `usb select N` | move the packets `usb send`/`usb expect` and the protocol sessions use onto interface N's endpoints (`Wallet::usb_select_interface`), until the device enumerates again: the BitBox02 multi edition's U2F interface is 1. Boards whose host can: BitBox02 |
@@ -1224,7 +1224,9 @@ machine, the Model T's (27 s virtual) about 150 s.
 On the **device** view, a wallet that speaks the Trezor wire protocol
 (Trezor, OneKey) gets a *Trezor host* panel under its screen: wltemu is the
 host, as `trezorctl` would be over USB, on the wallet running interactively.
-Start a session, pick any wire message of the schema (`src/drive/trezor/
+Start a session, pick any wire message of the schema (or `#ID`, a message
+by wire id the schema lacks, its payload typed as hex: `send {name: "#ID",
+raw}`) (`src/drive/trezor/
 schema.rs`, learned from a published image), fill its fields in a form
 generated from the schema (enums as dropdowns, repeated fields as lists, a
 BIP-32 path box with presets for `address_n`, sub-messages as nested forms,
@@ -1232,7 +1234,13 @@ bytes as text or hex), send it, and watch the traffic both ways, every
 message's fields as a tree; what the session answered by itself (`ButtonAck`
 for a `ButtonRequest`, `PassphraseAck`) is marked `auto`. Quick actions send
 `Initialize`, `GetFeatures`, `GetAddress` / `GetPublicKey` (path, coin,
-script type from the path's purpose) and `SignMessage`. The screen keeps
+script type from the path's purpose), `SignMessage`, *new wallet*
+(`ResetDevice`, 12 words, the host's entropy answered by the session) and
+*wipe* (`WipeDevice`); on a OneKey Touch or Pro, *onekey factory* gives a
+board that has passed its on-device factory tests a serial number
+(`#10001`), a device certificate (`#10006`, both minted by the page, as
+`scenarios/onekey-touch/factory.inc` mints them) and reboots it (`#30000`),
+each waiting for the device's `Success`. The screen keeps
 updating and the device's buttons and touch screen keep working meanwhile:
 with auto `ButtonAck` on, the device waits for its own button, which you
 press on the page. A sent message's *edit & resend* puts it back in the form.
@@ -1436,6 +1444,27 @@ way round. A blank card is 32 MiB, an MBR and one FAT16 partition, as
 `fat::format` lays one out (the bytes are its own, the same in the tab and
 on the server). Every change goes in as a person would make it: the card
 out, written, pushed back in (`Wallet::insert_card`).
+
+## The board panel: replug, USB power, NFC, the smartcard
+
+Every running wallet gets a *board* panel on the **device** view: what a
+person does to the device itself, and what cannot be done here (the notes
+of `web/src/capabilities.js`, one per model, from its doc). A control a
+board does not model answers "not implemented" and is greyed out, saying so.
+
+| control | wallets | `Wallet` | browser export | server call |
+|---|---|---|---|---|
+| *replug* | every board that models it (Coldcard, Trezor but the Model One, BitBox02, Specter, Cardware) | `power_cycle` | `wltemu_power_cycle()` | `powerCycle` |
+| *pull / plug usb power* | Coldcard Q | `external_power` | `wltemu_external_power(on)` | `externalPower {on}` |
+| *nfc tap* | Coldcard Mk4, Mk5, Q | `nfc_tap` | `wltemu_nfc_tap()` (`{hex}`) | `nfcTap` (`{hex}`) |
+| *insert / pull smartcard* | Specter Shield, Shield Lite | `smartcard(Some(b))`; `smartcard(None)` looks | `wltemu_smartcard(op)`: 0 looks, 1 in, 2 out (`{inserted}`) | `smartcard {inserted?}` (`{inserted}`) |
+
+The smartcard slot is the Shield's `specter.smartcard` device: it publishes
+its slot (`smartcard::SLOT_EXPORT`, an opaque handle), and the board reaches
+it by the instance's path. A card pulled out while the reader runs it stops
+as at a deactivation (its RAM and session gone, its EEPROM kept); pushed
+back in while the reader holds it powered, it answers to reset again. OFFN
+follows; the save state keeps whether it is in.
 
 ## The matrix: `wltemu matrix`
 

@@ -2129,3 +2129,44 @@ fn show_code_reaches_the_qr_scanner() {
         "showCode on a Coldcard"
     );
 }
+
+/// The board panel's calls: `powerCycle`, `nfcTap`, `smartcard` on a
+/// Specter Shield (its card pulled and pushed back), and a board's refusal
+/// of what it does not model.
+#[cfg(all(feature = "specter", feature = "coldcard"))]
+#[test]
+fn the_board_calls_over_the_websocket() {
+    let addr = start(PathBuf::from("/nonexistent"));
+    let mut ws = Ws::connect(&addr, &format!("http://{addr}")).unwrap();
+    ws.call(1, "powerCycle", "{}");
+    assert!(ws.reply(1).contains("\"error\":\"no session"));
+
+    let mut img = vec![0u8; 0x44];
+    img[0..4].copy_from_slice(&0x2005_0000u32.to_le_bytes());
+    for v in 1..16 {
+        img[v * 4..v * 4 + 4].copy_from_slice(&0x0800_0041u32.to_le_bytes());
+    }
+    img[0x40..0x42].copy_from_slice(&[0xfe, 0xe7]);
+    ws.send(2, &img);
+    ws.call(2, "open", "{\"model\":\"specter-shield\"}");
+    assert!(ws.reply(2).contains("\"ok\":{\"ok\":true"));
+    ws.call(3, "pause", "{\"paused\":true}");
+    ws.reply(3);
+    ws.call(4, "smartcard", "{}");
+    assert_eq!(ws.reply(4), "{\"id\":4,\"ok\":{\"inserted\":true}}");
+    ws.call(5, "smartcard", "{\"inserted\":false}");
+    assert_eq!(ws.reply(5), "{\"id\":5,\"ok\":{\"inserted\":false}}");
+    ws.call(6, "powerCycle", "{}");
+    assert_eq!(ws.reply(6), "{\"id\":6,\"ok\":null}");
+    ws.call(7, "smartcard", "{\"inserted\":true}");
+    assert_eq!(ws.reply(7), "{\"id\":7,\"ok\":{\"inserted\":true}}");
+    ws.call(8, "nfcTap", "{}");
+    assert!(ws.reply(8).contains("NFC on this board"));
+
+    // A Coldcard Mk3: no smartcard slot.
+    ws.send(2, &synthetic_mk3());
+    ws.call(9, "open", "{\"model\":\"coldcard-mk3\"}");
+    ws.reply(9);
+    ws.call(10, "smartcard", "{}");
+    assert!(ws.reply(10).contains("smartcard slot"));
+}

@@ -42,6 +42,14 @@ fn the_board_runs_an_image_from_the_start_of_flash() {
     w.run_for(1_000_000).expect("runs with a button down");
 }
 
+/// The front ends' image report knows it (the web UI inspects an image
+/// before it opens it).
+#[test]
+fn the_image_report_names_it() {
+    let r = wltemu::json::image_report(&image());
+    assert_eq!(r, "{\"format\":\"cardware-flash\",\"size\":68}");
+}
+
 #[test]
 fn another_image_is_refused() {
     // A Specter image's stack, and nothing at all.

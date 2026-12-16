@@ -427,6 +427,73 @@ pub extern "C" fn wltemu_external_power(on: u32) -> u32 {
     reply(out)
 }
 
+/// Unplug the session's wallet and plug it in again: a power-on reset that
+/// keeps what is non-volatile ([`crate::wallet::Wallet::power_cycle`]; what
+/// a Coldcard's "Replug" asks for). The reply is `null`, or the error as a
+/// JSON string (a board that does not model it). The same as the server's
+/// `powerCycle` call and a scenario's `power cycle`.
+#[unsafe(no_mangle)]
+pub extern "C" fn wltemu_power_cycle() -> u32 {
+    let out = SESSION.with(|s| match s.borrow_mut().as_mut() {
+        Some(w) => w.wallet_mut().power_cycle().map_or_else(
+            |e| {
+                let mut o = String::new();
+                crate::json::string(&mut o, &alloc::format!("{e}"));
+                o
+            },
+            |()| String::from("null"),
+        ),
+        None => String::from("\"no session\""),
+    });
+    reply(out)
+}
+
+/// The session's smartcard slot ([`crate::wallet::Wallet::smartcard`]; the
+/// Specter Shield's): `op` 0 looks, 1 pushes the card in, 2 pulls it out.
+/// The reply is `{"inserted":b}`, or the error as a JSON string. The same as
+/// the server's `smartcard` call.
+#[unsafe(no_mangle)]
+pub extern "C" fn wltemu_smartcard(op: u32) -> u32 {
+    let want = match op {
+        1 => Some(true),
+        2 => Some(false),
+        _ => None,
+    };
+    let out = SESSION.with(|s| match s.borrow_mut().as_mut() {
+        Some(w) => w.wallet_mut().smartcard(want).map_or_else(
+            |e| {
+                let mut o = String::new();
+                crate::json::string(&mut o, &alloc::format!("{e}"));
+                o
+            },
+            |i| alloc::format!("{{\"inserted\":{i}}}"),
+        ),
+        None => String::from("\"no session\""),
+    });
+    reply(out)
+}
+
+/// A phone taps the session's NFC antenna
+/// ([`crate::wallet::Wallet::nfc_tap`]; the Coldcard Mk4, Mk5 and Q). The
+/// reply is `{"hex":"..."}`, the bytes the phone read (empty: the tag did
+/// not answer), or the error as a JSON string. The same as the server's
+/// `nfcTap` call and a scenario's `nfc tap`.
+#[unsafe(no_mangle)]
+pub extern "C" fn wltemu_nfc_tap() -> u32 {
+    let out = SESSION.with(|s| match s.borrow_mut().as_mut() {
+        Some(w) => w.wallet_mut().nfc_tap().map_or_else(
+            |e| {
+                let mut o = String::new();
+                crate::json::string(&mut o, &alloc::format!("{e}"));
+                o
+            },
+            |bytes| crate::json::nfc_read(&bytes),
+        ),
+        None => String::from("\"no session\""),
+    });
+    reply(out)
+}
+
 /// Hold a code up to the session's QR scanner: the `len` bytes at `ptr`
 /// are what the scanner decodes from it, verbatim
 /// ([`crate::wallet::Wallet::show_code`]; Specter DIY's GM65). Codes shown

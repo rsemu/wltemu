@@ -43,6 +43,9 @@ const SCANNER: &str = "scanner";
 /// data interface's bulk endpoints.
 const CDC_DATA: u8 = 0x0a;
 
+/// The smartcard slot's instance in [`SHIELD_FRAGMENT`].
+const SMARTCARD: &str = "scard";
+
 /// The Shield's smartcard slot, appended to [`FRAGMENT`] on the Shield
 /// models.
 const SHIELD_FRAGMENT: &str = include_str!("../../machines/specter-shield.board");
@@ -197,6 +200,25 @@ impl Wallet for Specter {
     fn power_cycle(&mut self) -> Result<()> {
         self.board.power_cycle();
         Ok(())
+    }
+
+    /// The Shield's smartcard slot ([`smartcard::Slot`]), found by the
+    /// handle the slot publishes.
+    fn smartcard(&mut self, inserted: Option<bool>) -> Result<bool> {
+        let slot = self
+            .board
+            .machine
+            .device(SMARTCARD)
+            .and_then(|e| e.device().export(smartcard::SLOT_EXPORT))
+            .and_then(|x| match x {
+                rsemu_core::device::Export::Opaque(any) => any.downcast::<smartcard::Slot>().ok(),
+                _ => None,
+            })
+            .ok_or(Error::Unimplemented("a smartcard slot on this board"))?;
+        if let Some(i) = inserted {
+            slot.set(i);
+        }
+        Ok(slot.inserted())
     }
 
     fn show_code(&mut self, code: &[u8]) -> Result<()> {

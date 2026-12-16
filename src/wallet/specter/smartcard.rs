@@ -33,8 +33,14 @@
 //! PIN, the counter, the secret) is device state: in the save state, and
 //! across a power cycle of the board.
 //!
-//! **Not modelled**: card insertion and removal (a card is in the slot from
-//! power-on, `inserted = false` for an empty slot), the ATR's delay after
+//! **The slot**: a card is in it from power-on (`inserted = false` for an
+//! empty slot) and comes out and goes back in at a person's hand
+//! ([`Slot::set`], published as [`SLOT_EXPORT`]; `Wallet::smartcard`): OFFN
+//! follows it, and a card pulled while powered stops as at a deactivation
+//! (its RAM, the open channel and the PIN's validation, gone; its EEPROM
+//! kept). **Not modelled**: the ST8034's own reaction to a card pulled
+//! while active (its emergency deactivation, which the MCU sees only as
+//! OFFN falling here), the ATR's delay after
 //! reset (400 to 40 000 card clocks, ISO/IEC 7816-3 §8.2: answered at once),
 //! the card's processing time (answered at once: the JCOP takes tens of
 //! milliseconds for an ECDH), waiting-time extensions, the PPS's speed
@@ -57,7 +63,9 @@ use purecrypto::ec::secp256k1::{AffinePoint, Scalar};
 use purecrypto::ec::secp256k1_ecdsa::Secp256k1EcdsaPrivateKey;
 use purecrypto::hash::{Digest, HmacSha256, Sha256, sha256};
 use rsemu_bus::uart::{LinkEnd, Side, links};
-use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind, SinkPin};
+use rsemu_core::device::{
+    Device, DeviceClass, Export, ExportId, PropertySpec, RealizeCtx, ResetKind, SinkPin,
+};
 use rsemu_core::host::chardev::CharDevice;
 use rsemu_core::machine::validate::{ClassSchema, PortDir, PropSchema};
 use rsemu_core::machine::{Bindings, Instance};
@@ -835,12 +843,29 @@ impl State {
         self.inserted && self.cmdvcc_low
     }
 
+    fn running(&self) -> bool {
+        self.powered() && self.rstin_high
+    }
+
     /// A pin moved: power, reset, the answer to reset.
     fn pins(&mut self, cmdvcc_low: bool, rstin_high: bool) {
-        let was_running = self.powered() && self.rstin_high;
+        let was_running = self.running();
         self.cmdvcc_low = cmdvcc_low;
         self.rstin_high = rstin_high;
-        let running = self.powered() && self.rstin_high;
+        self.edge(was_running);
+    }
+
+    /// The card pushed in or pulled out.
+    fn plug(&mut self, inserted: bool) {
+        let was_running = self.running();
+        self.inserted = inserted;
+        self.edge(was_running);
+    }
+
+    /// The card starts or stops if it is running now and was not, or the
+    /// other way round.
+    fn edge(&mut self, was_running: bool) {
+        let running = self.running();
         if running && !was_running {
             // RST rose on a powered card (or power came with RST high):
             // a cold or warm reset, then the ATR.
@@ -886,13 +911,55 @@ struct Card {
     state: Mutex<State>,
 }
 
+/// Where the device publishes its [`Slot`], for the board to reach the
+/// card slot by (an [`Export::Opaque`]: the contract is this module's).
+pub const SLOT_EXPORT: ExportId = ExportId(0x5343);
+
+/// The card slot as a person handles it: a card pushed in or pulled out.
+pub struct Slot {
+    card: Arc<Card>,
+    off: Arc<Mutex<Option<WireSource>>>,
+}
+
+impl fmt::Debug for Slot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("smartcard slot")
+    }
+}
+
+impl Slot {
+    /// Whether a card is in the slot.
+    pub fn inserted(&self) -> bool {
+        self.card.state.lock().inserted
+    }
+
+    /// Push the card in (`true`) or pull it out, at the current instant:
+    /// OFFN follows. A card pulled while running stops as at a
+    /// deactivation; one pushed in while CMDVCCN is low and RSTIN high
+    /// powers up and answers to reset at once.
+    pub fn set(&self, inserted: bool) {
+        self.card.state.lock().plug(inserted);
+        drive_off(&self.card, &self.off);
+    }
+}
+
+/// OFFN: high with a card in (and no fault: none is modelled).
+fn drive_off(card: &Card, off: &Mutex<Option<WireSource>>) {
+    let inserted = card.state.lock().inserted;
+    let out = off.lock().clone();
+    if let Some(out) = out {
+        out.set(Level::from_bool(inserted));
+    }
+}
+
 /// The device.
 pub struct SmartCard {
     card: Arc<Card>,
     line: Arc<LinkEnd>,
     cmdvcc: Arc<Pin>,
     rstin: Arc<Pin>,
-    off: Mutex<Option<WireSource>>,
+    off: Arc<Mutex<Option<WireSource>>>,
+    slot: Arc<Slot>,
 }
 
 impl fmt::Debug for SmartCard {
@@ -920,7 +987,12 @@ impl SmartCard {
                 },
             ),
         });
+        let off = Arc::new(Mutex::with_rank(LockRank::LEAF, None));
         Ok(SmartCard {
+            slot: Arc::new(Slot {
+                card: Arc::clone(&card),
+                off: Arc::clone(&off),
+            }),
             cmdvcc: Arc::new(Pin {
                 card: Arc::clone(&card),
                 which: 0,
@@ -931,17 +1003,13 @@ impl SmartCard {
             }),
             card,
             line: links::attach(props, &link)?.end(side),
-            off: Mutex::with_rank(LockRank::LEAF, None),
+            off,
         })
     }
 
     /// OFFN: high with a card in (and no fault: none is modelled).
     fn drive_off(&self) {
-        let inserted = self.card.state.lock().inserted;
-        let out = self.off.lock().clone();
-        if let Some(out) = out {
-            out.set(Level::from_bool(inserted));
-        }
+        drive_off(&self.card, &self.off);
     }
 
     fn pump(&self) {
@@ -1023,6 +1091,10 @@ impl Device for SmartCard {
             s.t1 = T1::default();
             s.tx.clear();
         }
+    }
+
+    fn export(&self, which: ExportId) -> Option<Export> {
+        (which == SLOT_EXPORT).then(|| Export::Opaque(Arc::clone(&self.slot) as _))
     }
 
     fn sink(&self, port: &str, _sources: &[WireId]) -> Option<SinkPin> {
@@ -1183,6 +1255,9 @@ impl Device for SmartCard {
             inserted,
             tx,
         };
+        drop(s);
+        // OFFN as the loaded slot has it (a card taken out before the save).
+        self.drive_off();
         Ok(())
     }
 }

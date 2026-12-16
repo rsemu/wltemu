@@ -665,6 +665,45 @@ impl Session {
                     .map(|()| String::from("null"))
                     .map_err(|e| format!("{e}")),
             },
+            // `{"call":"powerCycle"}` unplugs the wallet and plugs it in
+            // again (`Wallet::power_cycle`; wasm's `wltemu_power_cycle`, a
+            // scenario's `power cycle`).
+            "powerCycle" => match self.wallet.as_mut() {
+                None => Err(String::from("no session")),
+                Some(w) => w
+                    .wallet_mut()
+                    .power_cycle()
+                    .map(|()| String::from("null"))
+                    .map_err(|e| format!("{e}")),
+            },
+            // `{"call":"smartcard","args":{"inserted":b}}` pushes the card
+            // into the smartcard slot or pulls it out; no `inserted` only
+            // looks (`Wallet::smartcard`; wasm's `wltemu_smartcard`).
+            // Answers `{"inserted":b}`.
+            "smartcard" => match self.wallet.as_mut() {
+                None => Err(String::from("no session")),
+                Some(w) => {
+                    let want = match args.get("inserted") {
+                        Value::Bool(b) => Some(*b),
+                        _ => None,
+                    };
+                    w.wallet_mut()
+                        .smartcard(want)
+                        .map(|i| format!("{{\"inserted\":{i}}}"))
+                        .map_err(|e| format!("{e}"))
+                }
+            },
+            // `{"call":"nfcTap"}`: a phone taps the NFC antenna
+            // (`Wallet::nfc_tap`; wasm's `wltemu_nfc_tap`, a scenario's
+            // `nfc tap`); answers `{"hex":"..."}`, the bytes it read.
+            "nfcTap" => match self.wallet.as_mut() {
+                None => Err(String::from("no session")),
+                Some(w) => w
+                    .wallet_mut()
+                    .nfc_tap()
+                    .map(|b| json::nfc_read(&b))
+                    .map_err(|e| format!("{e}")),
+            },
             // `{"call":"showCode","args":{"code":"text"}}` holds a code up to
             // the QR scanner, `code` being what it decodes, verbatim
             // (`Wallet::show_code`; wasm's `wltemu_show_code`, a scenario's

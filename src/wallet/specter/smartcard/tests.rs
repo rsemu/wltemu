@@ -249,3 +249,31 @@ fn t1_from_the_atr_to_a_chained_answer() {
     assert_eq!(io(&mut s, &block(0x00, &select)), Vec::<u8>::new());
     assert!(!s.applet.selected);
 }
+
+/// A card pulled out while running stops (its RAM gone, nothing more to
+/// send); pushed back in while the reader holds it powered and out of reset,
+/// it answers to reset again. What it stored stays.
+#[test]
+fn a_card_pulled_out_and_pushed_back_in() {
+    let mut s = State {
+        applet: Applet::new(5),
+        inserted: true,
+        ..State::default()
+    };
+    s.pins(true, true);
+    assert_eq!(s.tx.drain(..).collect::<Vec<u8>>(), atr());
+    s.applet.eeprom.data = vec![1, 2, 3];
+    s.tx.push_back(0x42);
+    s.plug(false);
+    assert!(!s.running() && s.tx.is_empty(), "stopped, nothing pending");
+    s.plug(false);
+    assert!(s.tx.is_empty(), "no edge: nothing happens");
+    s.plug(true);
+    assert_eq!(s.tx.drain(..).collect::<Vec<u8>>(), atr(), "an ATR at once");
+    assert_eq!(s.applet.eeprom.data, [1, 2, 3], "its EEPROM kept");
+    // Pulled out while unpowered: no ATR when it goes back in.
+    s.pins(false, true);
+    s.plug(false);
+    s.plug(true);
+    assert!(s.tx.is_empty());
+}

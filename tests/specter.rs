@@ -67,6 +67,28 @@ fn the_shield_boards_build_and_run() {
     }
 }
 
+/// The Shield's smartcard comes out and goes back in (`Wallet::smartcard`),
+/// across a save state; the DIY has no slot.
+#[test]
+fn the_shield_smartcard_comes_out_and_goes_back_in() {
+    let mut w = open("specter-shield", &image()).expect("board builds");
+    w.run_for(1_000_000).expect("runs");
+    assert!(w.smartcard(None).expect("a slot"), "in from power-on");
+    assert!(!w.smartcard(Some(false)).expect("pulled"));
+    w.run_for(1_000_000).expect("runs");
+    let state = w.save_board().expect("saves");
+    assert!(w.smartcard(Some(true)).expect("pushed"));
+    w.load_board(&state).expect("loads");
+    assert!(!w.smartcard(None).expect("a slot"), "out, as saved");
+    w.power_cycle().expect("power cycle");
+    assert!(
+        !w.smartcard(None).expect("a slot"),
+        "still out after a power cycle"
+    );
+    let mut diy = open("specter-diy", &image()).expect("board builds");
+    assert!(diy.smartcard(None).is_err(), "no slot on the DIY");
+}
+
 #[test]
 fn not_an_initial_firmware_is_refused() {
     // An upgrade file starts with its own header, not a vector table.

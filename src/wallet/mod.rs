@@ -485,6 +485,14 @@ pub trait Wallet: Send + core::fmt::Debug {
         let _ = code;
         Err(Error::Unimplemented("a QR scanner on this board"))
     }
+    /// The board's smartcard slot (the Specter Shield's): with `Some`, push
+    /// the card in (`true`) or pull it out, at the current virtual instant,
+    /// as a person does; with `None`, only look. Answers whether a card is
+    /// in. The card keeps what it stored (its EEPROM) while out.
+    fn smartcard(&mut self, inserted: Option<bool>) -> Result<bool> {
+        let _ = inserted;
+        Err(Error::Unimplemented("a smartcard slot on this board"))
+    }
     /// A phone tapping the device's NFC antenna, as an NFC-reading app does
     /// it: the field comes up, the reader finds the tag (ISO/IEC 15693
     /// Inventory), reads the start of its user memory (the NDEF message a
@@ -619,6 +627,9 @@ impl Wallet for Opened {
     }
     fn show_code(&mut self, code: &[u8]) -> Result<()> {
         self.board.show_code(code)
+    }
+    fn smartcard(&mut self, inserted: Option<bool>) -> Result<bool> {
+        self.board.smartcard(inserted)
     }
     fn nfc_tap(&mut self) -> Result<alloc::vec::Vec<u8>> {
         self.board.nfc_tap()

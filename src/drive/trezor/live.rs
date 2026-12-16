@@ -367,7 +367,9 @@ fn signing(s: &Session) -> bool {
 /// - `code {code}`: THP code-entry pairing, the code read off the screen.
 /// - `stop`: detach it; `null`.
 /// - `send {name, fields?}`: queue a message; `{"index": n}`, its place in
-///   the history.
+///   the history. `name` `#ID` with `raw` (hex) instead: a message the
+///   schema does not define, by wire id, its payload as is (OneKey's
+///   factory messages, `#10001`...).
 /// - `signTx {inputs, outputs, change?}` (the `btc` feature): `SignTx`, the
 ///   `TxRequest`s answered from the plan ([`sign_words`]); `{"index": n}`.
 /// - `press {index?, ms?}`: hold a button `ms` of virtual time
@@ -484,6 +486,21 @@ pub fn call(d: Option<&mut Driver>, call: &str, args: &Json) -> Result<String, S
                 .attachment_mut::<Session>()
                 .ok_or("no trezor session (start one first)")?;
             let name = args.get("name").str().ok_or("send: no message name")?;
+            // A message the schema does not define, by wire id (`#10001`),
+            // its payload as hex: a scenario's `trezor send "#id" hex:...`.
+            if let Some(id) = name.strip_prefix('#') {
+                let id: u16 = id
+                    .parse()
+                    .map_err(|_| format!("{name}: a wire id (0-65535) after #"))?;
+                let payload = match args.get("raw").str() {
+                    None => Vec::new(),
+                    Some(h) => proto::unhex(h.trim().trim_start_matches("hex:"))
+                        .ok_or_else(|| format!("{name}: the payload as hex"))?,
+                };
+                let index = s.history.len();
+                s.send_raw(id, payload);
+                return Ok(format!("{{\"index\":{index}}}"));
+            }
             let m = s
                 .message(name)
                 .ok_or_else(|| format!("unknown message {name}"))?;

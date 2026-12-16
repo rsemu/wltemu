@@ -161,6 +161,17 @@ pub fn catalog() -> String {
     out
 }
 
+/// What a phone read from a wallet's NFC tag ([`crate::wallet::Wallet::nfc_tap`]),
+/// as `{"hex":"..."}`.
+pub fn nfc_read(bytes: &[u8]) -> String {
+    let mut out = String::from("{\"hex\":\"");
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out.push_str("\"}");
+    out
+}
+
 /// A wallet's entropy counters ([`crate::wallet::Wallet::entropy`]) as
 /// `[{"draws":..,"delivered":..,"internal":..}, ...]`.
 pub fn entropy(counts: &[crate::wallet::EntropyCount]) -> String {
@@ -244,6 +255,17 @@ pub fn image_report(bytes: &[u8]) -> String {
         let _ = write!(
             out,
             "{{\"format\":\"specter-initial\",\"size\":{}}}",
+            bytes.len()
+        );
+        return out;
+    }
+    // A Cardware flash image (`wallet::cardware::is_image`): no container,
+    // a vector table at the flash's base.
+    #[cfg(feature = "cardware")]
+    if crate::firmware::identify(bytes).is_err() && crate::wallet::cardware::is_image(bytes) {
+        let _ = write!(
+            out,
+            "{{\"format\":\"cardware-flash\",\"size\":{}}}",
             bytes.len()
         );
         return out;
