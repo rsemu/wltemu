@@ -19,7 +19,8 @@
 //! are UART0's bytes. `drive::lnbits` speaks the protocol.
 //!
 //! **Stop-gaps** for what rsemu does not do yet, each named where it is
-//! made: the address of a dual-I/O flash read ([`dioaddr`], rsemu#287),
+//! made: the address of a dual- or quad-I/O flash read
+//! ([`super::esp32fix`], rsemu#287),
 //! whole FIFO loads on UART0 ([`fill`], rsemu#282), the panel's BGR colour
 //! filter ([`bgr`], rsemu#299), the pad pull-ups of the keyboard module's
 //! rows (rsemu#300, the board file), and the padding segment at address 0
@@ -47,8 +48,6 @@ use crate::catalog::{Input, Model};
 use crate::firmware::Image;
 use crate::firmware::lnbits::LnbitsImage;
 use crate::{Error, Result};
-
-mod dioaddr;
 
 /// One board target.
 struct BoardSpec {
@@ -82,11 +81,7 @@ const TDISPLAY: BoardSpec = BoardSpec {
             replace: "",
             why: "the T-Display has no PSRAM",
         },
-        Edit {
-            find: "  object flash \"flash.spinor\" { size = flash-size, bus = \"flash\", cs = 0, image = \"flash\" }\n",
-            replace: "  object flash \"flash.spinor\" { size = flash-size, bus = \"flash-part\", cs = 0, image = \"flash\" }\n",
-            why: "the flash behind the rsemu#287 stop-gap (dioaddr.rs)",
-        },
+        super::esp32fix::FLASH_EDIT,
         Edit {
             find: "    bus = \"spi2\", cs = 0\n",
             replace: "    bus = \"spi3\", cs = 0\n",
@@ -271,7 +266,7 @@ impl Bowser {
         let mut registry = cat.registry().clone();
         let mut classes = cat.classes().clone();
         let mut bindings = cat.bindings().clone();
-        dioaddr::install(&mut registry, &mut classes, &mut bindings).map_err(rs)?;
+        super::esp32fix::install(&mut registry, &mut classes, &mut bindings).map_err(rs)?;
         bindings.replace("cpu.xtensa", move |props| {
             let cpu = Arc::new(Cpu::from_props(props)?);
             kept.push(&cpu);

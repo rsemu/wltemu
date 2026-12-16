@@ -34,14 +34,14 @@
   #   * The optional microSD module, the backlight (GPIO 4), the battery
   #     ADC (GPIO 34, 14): the firmware runs without them.
 
-  # -- Stop-gap: the address of a dual-I/O flash read (rsemu#287) -----------
+  # -- Stop-gap: the address of a dual- or quad-I/O flash read (rsemu#287) --
   #
   # rsemu's `esp32.spi` sends ESP-IDF's 28-bit address phase shifted by four
-  # bits, so every `esp_flash_read` of a DIO flash reads 1/16th of the way
-  # in, and nothing stored in SPIFFS reads back. The flash moves to a bus of
-  # its own and this part, on the controllers' bus where the flash was,
-  # puts the address back (src/wallet/lnbits/dioaddr.rs).
-  object flashaddr "wltemu.esp32-dio-address" { bus = "flash", flash = "flash-part", cs = 0 }
+  # bits, so every `esp_flash_read` reads 1/16th of the way in, and nothing
+  # stored in SPIFFS reads back. The flash moves to a bus of its own and a
+  # part on the controllers' bus puts the address back: an edit to the
+  # machine's flash line, shared with the Jade boards (src/wallet/esp32fix.rs,
+  # `FLASH_EDIT`).
 
   # -- Stop-gap: the internal pull-ups of the keyboard module's rows --------
   #

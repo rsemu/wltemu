@@ -386,7 +386,7 @@ jade = [
     # The Plus's and Core's USB: the host end of the OTG port
     # (src/wallet/usb.rs), on which Jade's TinyUSB CDC carries its RPC.
     "rsemu-bus/bus-usb",
-    # The ESP32 flash's read-address stop-gap (rsemu#287, src/wallet/jade.rs).
+    # The ESP32 flash's read-address stop-gap (rsemu#287, src/wallet/esp32fix.rs).
     "rsemu-bus/bus-spi",
 ]
 
@@ -425,7 +425,7 @@ lnbits = [
     "purecrypto/cipher",
     "purecrypto/hazmat-secp256k1",
     # The crates the board code names directly (the SPI fabric: the
-    # rsemu#287 stop-gap, src/wallet/lnbits/dioaddr.rs).
+    # rsemu#287 stop-gap, src/wallet/esp32fix.rs).
     "rsemu-bus/bus-spi",
     "rsemu-dev-display/dev-st77xx",
     "rsemu-dev-periph/dev-keypad-matrix",

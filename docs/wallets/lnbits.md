@@ -73,17 +73,18 @@ registers; rsemu's transaction-level SPI takes that as it is.
 
 Stop-gaps, each named in the board file and the code:
 
-- **The address of a dual-I/O flash read** (rsemu#287): rsemu's
+- **The address of a dual- or quad-I/O flash read** (rsemu#287): rsemu's
   `esp32.spi` sends ESP-IDF's 28-bit address phase shifted by four bits,
-  so every `esp_flash_read` of a DIO flash reads 1/16th of the way in.
-  Without a fix SPIFFS never mounts and the app's own image check fails
-  ("Hash unavailable"). The flash moves to a bus of its own and a wltemu
-  part on the controllers' bus (`src/wallet/lnbits/dioaddr.rs`,
-  `wltemu.esp32-dio-address`) takes a `BBh` frame's four address bytes back
-  to the address and sends the three the flash expects; the controller's
-  dummy byte on two lines then completes the flash's mode clocks. With it
-  SPIFFS formats, mounts and reads back, and the hash the device shows is
-  the release's.
+  so every `esp_flash_read` reads 1/16th of the way in. Without a fix
+  SPIFFS never mounts and the app's own image check fails ("Hash
+  unavailable"). The flash moves to a bus of its own and a wltemu part on
+  the controllers' bus (`wltemu.esp32-flash-read-fix`,
+  `src/wallet/esp32fix.rs`, shared with the Jade v1 boards) takes a
+  `BBh`/`EBh` frame's four address bytes back to the address and sends the
+  three the flash expects; the controller's dummy byte on two lines then
+  completes the flash's mode clocks (on a read that has none, the stop-gap
+  makes them up). With it SPIFFS formats, mounts and reads back, and the
+  hash the device shows is the release's.
 - **The pull-ups of the keyboard module's rows** (rsemu#300): the firmware
   scans the optional keyboard at every prompt and waits for all keys up;
   with no module its rows read high through the pad pull-ups it enables,

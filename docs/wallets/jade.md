@@ -83,9 +83,11 @@ Stop-gaps (each named in the board file and in the code):
   erased flash, and erases them: nothing Jade stores survives, and with an
   idle timeout of 0 its idle task dims the screen at every one-minute
   check, so the next press only wakes it (*Input*). The board moves the
-  `flash.spinor` to a bus of its own and puts `FlashReadFix` in its place,
-  which re-cuts a `BBh`/`EBh` read's address bytes from the 28-bit value
-  and passes everything else through.
+  `flash.spinor` to a bus of its own and puts
+  `wltemu.esp32-flash-read-fix` in its place (`src/wallet/esp32fix.rs`,
+  shared with LNbits' T-Display), which re-cuts a `BBh`/`EBh` read's
+  address bytes from the 28-bit value, makes up the part's mode and dummy
+  clocks the controller does not send, and passes everything else through.
 
 ### Production images
 

@@ -23,6 +23,8 @@ pub mod bitbox;
 pub mod cardware;
 #[cfg(feature = "coldcard")]
 pub mod coldcard;
+#[cfg(any(feature = "jade", feature = "lnbits"))]
+pub(crate) mod esp32fix;
 #[cfg(feature = "jade")]
 pub mod jade;
 #[cfg(feature = "keepkey")]
