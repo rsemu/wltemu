@@ -832,25 +832,32 @@ const TESTS = [
       // The image hash screen is up once the device has read its files
       // (its /log lines); accept it, then pair inside the window it opens.
       await t.until(`__t.all(".lnbits .history .msg.in .gist").some((g) => g.textContent.includes("hash.txt"))`, "the device's boot lines", 120_000);
+      // Accepted, it marks the image verified (a /log line) and opens the
+      // pairing window: pair once then (a second /pair re-keys the device).
+      const gists = `__t.all(".lnbits .history .msg.in .gist").map((g) => g.textContent)`;
       for (let i = 0; ; i++) {
-        await new Promise((r) => setTimeout(r, 2_000));
+        await new Promise((r) => setTimeout(r, 1_000));
         await press("accept");
-        await new Promise((r) => setTimeout(r, 1_500));
-        await t.click(".lnbits button.pair");
         try {
-          await t.until(`!!document.querySelector(".lnbits .state.paired")`, "paired", 8_000);
+          await t.until(`${gists}.some((g) => g.includes("File written: /firmware.verified"))`, "the hash accepted", 8_000);
           break;
         } catch (e) {
-          if (i >= 10) throw e;
+          if (i >= 20) throw e;
         }
       }
-      const code = await t.eval(`document.querySelector(".lnbits .state.paired").textContent`);
-      assert(/code [0-9A-F]{5}$/.test(code.trim()), `the code: ${code}`);
+      await t.click(".lnbits button.pair");
+      await t.until(`!!document.querySelector(".lnbits .state.paired")`, "paired", 120_000);
+      await t.until(`${gists}.some((g) => g.includes("received command: /pair"))`, "the device's log of it", 60_000);
+      const code = (await t.eval(`document.querySelector(".lnbits .state.paired").textContent`)).trim().slice(-5);
+      assert(/^[0-9A-F]{5}$/.test(code), `the code: ${code}`);
       await t.click(".lnbits button.restore");
       const answer = `(document.querySelector(".lnbits .answer")?.textContent ?? "")`;
       await t.until(`${answer}.startsWith("/restore") && ${answer}.includes("1")`, "restored", 900_000);
+      // The code the device showed (and logged) is the host's.
+      assert(await t.eval(`${gists}.some((g) => g.includes("Code: ${code}"))`), `the device's code is ${code}`);
       await t.click(".lnbits button.xpub");
-      await t.until(`${answer}.includes("xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V")`, "the account xpub", 300_000);
+      // BIP-84's test vector account key (Bowser gives it as a zpub), and the master fingerprint.
+      await t.until(`${answer}.includes("zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs 73c5da0a")`, "the account key", 300_000);
     },
   ],
   [
