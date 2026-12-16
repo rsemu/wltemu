@@ -9,7 +9,7 @@ model   jade-core
 image   fw:1.0.42
 font    jade-plus.glyphs
 
-wait    region 0 90 190 40 ~ "Set Up Jade"     within 15s
+wait    region 0 90 190 40 ~ "Jade"            within 15s
 expect  region 0 140 320 30 ~ "Uninitialized"
 settle  500ms                                  within 5s
 png     jade-core-first-screen.png
@@ -17,7 +17,7 @@ png     jade-core-first-screen.png
 press   right
 wait    region 0 90 190 40 ~ "Options"         within 5s
 press   left
-wait    region 0 90 190 40 ~ "Set Up Jade"     within 5s
+wait    region 0 90 190 40 ~ "Jade"            within 5s
 
 jade    send get_version_info
 jade    expect ok BOARD_TYPE=JADE_V2C JADE_STATE=UNINIT   within 10s

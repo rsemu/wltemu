@@ -281,6 +281,9 @@ fn the_scenarios_parse() {
             ("plus", "words-abandon.inc") => {
                 include_str!("../scenarios/jade-plus/words-abandon.inc")
             }
+            ("plus", "letters-abandon.inc") => {
+                include_str!("../scenarios/jade-plus/letters-abandon.inc")
+            }
             (_, n) => return Err(format!("no {n}")),
         }
         .into())

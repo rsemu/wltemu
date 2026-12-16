@@ -1,7 +1,8 @@
 # Jade Plus and Core: log in with "abandon x11 about" as a temporary
 # signer, as `scenarios/jade-v1-1/restore-abandon.inc` does on the v1.1
 # (whose notes apply), by word number on the number pad
-# (`words-abandon.inc`, the Plus's geometry). `$OPTIONS`: how many steps
+# (`words-abandon.inc`, the Plus's geometry), or before 1.0.42 on the
+# letter keyboard (`letters-abandon.inc`). `$OPTIONS`: how many steps
 # right the carousel's Options tile is; `$TO12`: how many steps back from
 # where the restore menu starts "12 Words" is (Scan QR, selected, two
 # after it on the Plus; on the Core, with no Scan QR, 12 Words itself).
@@ -44,6 +45,10 @@ settle  300ms                                  within 5s
 press   front
 settle  500ms                                  within 5s
 include ../jade-plus/words-abandon.inc
+end
+repeat  1
+break if not screen ~ "nsert word"
+include ../jade-plus/letters-abandon.inc
 end
 
 # No CompactSeedQR export ("Yes" is selected; "No" is one step back). The
