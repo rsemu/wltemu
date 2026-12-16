@@ -150,6 +150,56 @@ fn der(sig: &[u8]) -> Vec<u8> {
 }
 
 impl Signer {
+    /// A transaction from a scenario's words (`bitbox sign-tx`), the web
+    /// panel's too: `ACCOUNT XPUB` (the P2WPKH account's path and its xpub,
+    /// whose keys the inputs' and change's are), then `in PATH AMOUNT` (a
+    /// made-up transaction paying the key at PATH), `out ADDRESS AMOUNT`,
+    /// `change PATH AMOUNT`, in any number and order.
+    pub fn from_words(a: &[String]) -> Result<Signer, String> {
+        if a.len() < 2 {
+            return Err("ACCOUNT XPUB first".into());
+        }
+        use crate::drive::btc::{Network, address_to_script, tx::funding_tx};
+        let account = crate::drive::proto::path(&a[0])?;
+        let xpub = &a[1];
+        let amount = |x: &String| x.parse::<u64>().map_err(|_| format!("{x}: not satoshis"));
+        let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
+        let mut i = 2;
+        while i < a.len() {
+            match (a[i].as_str(), a.get(i + 1), a.get(i + 2)) {
+                ("in", Some(p), Some(v)) => {
+                    let path = crate::drive::proto::path(p)?;
+                    let pubkey = pubkey_at(xpub, &account, &path)?;
+                    let prev = funding_tx(
+                        alloc::vec![crate::drive::btc::tx::txout(amount(v)?, p2wpkh(&pubkey))],
+                        inputs.len() as u32,
+                    );
+                    inputs.push(Input { path, pubkey, prev });
+                }
+                ("out", Some(addr), Some(v)) => outputs.push(Output {
+                    path: None,
+                    value: amount(v)?,
+                    script: address_to_script(addr, Network::Main).map_err(|e| format!("{e}"))?,
+                }),
+                ("change", Some(p), Some(v)) => {
+                    let path = crate::drive::proto::path(p)?;
+                    let pubkey = pubkey_at(xpub, &account, &path)?;
+                    outputs.push(Output {
+                        path: Some(path),
+                        value: amount(v)?,
+                        script: p2wpkh(&pubkey),
+                    });
+                }
+                _ => return Err(format!("at {:?}", a[i..].join(" "))),
+            }
+            i += 3;
+        }
+        if inputs.is_empty() || outputs.is_empty() {
+            return Err("no inputs or no outputs".into());
+        }
+        Ok(Self::new(account, inputs, outputs))
+    }
+
     pub fn new(account: Vec<u32>, inputs: Vec<Input>, outputs: Vec<Output>) -> Signer {
         let n = inputs.len();
         Signer {

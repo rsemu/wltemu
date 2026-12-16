@@ -156,6 +156,11 @@ pub struct Session {
     pub auto_button_ack: bool,
     /// Answer `PassphraseRequest` with this passphrase, when set.
     pub passphrase: Option<String>,
+    /// Answer `EntropyRequest` (a KeepKey's or a Model One's `ResetDevice`)
+    /// with `EntropyAck` of these bytes, when set: the host's share of the
+    /// new seed, fixed by the front end so a run stays a function of its
+    /// inputs.
+    pub entropy: Option<Vec<u8>>,
     /// Answer `TxRequest` from this transaction, when set (`SignTx`).
     #[cfg(feature = "btc")]
     pub sign: Option<sign::SignPlan>,
@@ -217,6 +222,7 @@ impl Session {
             log: Vec::new(),
             auto_button_ack: true,
             passphrase: None,
+            entropy: None,
             #[cfg(feature = "btc")]
             sign: None,
             upload: None,
@@ -427,7 +433,15 @@ impl Session {
                     "signed_tx".to_string(),
                     Value::Bytes(plan.serialized.clone()),
                 ));
+                // The history shows it too (a front end's log reads it there).
+                if let Some(h) = self.history.last_mut()
+                    && h.name == done.name
+                {
+                    h.fields = done.fields.clone();
+                }
                 self.inbox.push_back(done);
+                // Signed: the next `TxRequest` belongs to another `SignTx`.
+                self.sign = None;
             }
             Err(e) => {
                 self.log.push(format!("trezor: TxRequest: {e}"));
@@ -519,6 +533,12 @@ impl Session {
                 (
                     "ThpCodeEntryChallenge",
                     alloc::vec![("challenge".to_string(), Value::Bytes(c))],
+                )
+            }),
+            "EntropyRequest" => self.entropy.clone().map(|e| {
+                (
+                    "EntropyAck",
+                    alloc::vec![("entropy".to_string(), Value::Bytes(e))],
                 )
             }),
             "PassphraseRequest" => self.passphrase.clone().map(|p| {

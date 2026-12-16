@@ -514,7 +514,7 @@ fn the_trezor_panel_over_the_websocket() {
     ws.call(5, "trezorStart", "{\"autoAck\":false}");
     assert_eq!(
         ws.reply(5),
-        "{\"id\":5,\"ok\":{\"session\":true,\"autoAck\":false,\"passphrase\":null,\"thp\":false,\"credential\":false,\"next\":0,\"entries\":[]}}"
+        "{\"id\":5,\"ok\":{\"session\":true,\"autoAck\":false,\"passphrase\":null,\"thp\":false,\"credential\":false,\"entropy\":false,\"signing\":false,\"next\":0,\"entries\":[],\"taps\":0}}"
     );
     ws.call(
         6,
@@ -555,6 +555,59 @@ fn the_trezor_panel_over_the_websocket() {
     );
     ws.call(10, "trezorStop", "{}");
     assert_eq!(ws.reply(10), "{\"id\":10,\"ok\":{\"session\":false}}");
+}
+
+/// The BitBox02 host panel's calls (src/drive/bitbox/live.rs) over the
+/// WebSocket: the schema, a session on the open wallet (any board takes
+/// one; nothing answers on this synthetic one), an op queued, taps queued
+/// and dropped, the USB held, the session pushed and stopped.
+#[test]
+fn the_bitbox_panel_over_the_websocket() {
+    let addr = start(PathBuf::from("/nonexistent"));
+    let mut ws = Ws::connect(&addr, &format!("http://{addr}")).unwrap();
+
+    ws.call(1, "bitboxSchema", "{}");
+    let schema = ws.reply(1);
+    assert!(schema.contains("{\"name\":\"Request\",\"wireId\":null,\"fields\":["));
+    ws.call(2, "bitboxHistory", "{}");
+    assert_eq!(ws.reply(2), "{\"id\":2,\"ok\":{\"session\":false}}");
+    ws.call(3, "bitboxPair", "{}");
+    assert!(ws.reply(3).contains("\"error\":\"no wallet is running\""));
+
+    ws.send(2, &synthetic_mk3());
+    ws.call(4, "open", "{\"model\":\"coldcard-mk3\"}");
+    ws.reply(4);
+    ws.call(5, "bitboxStart", "{}");
+    let r = ws.reply(5);
+    assert!(
+        r.starts_with("{\"id\":5,\"ok\":{\"session\":true,\"paired\":false,\"code\":\"\""),
+        "{r}"
+    );
+    ws.call(6, "bitboxInfo", "{}");
+    assert_eq!(ws.reply(6), "{\"id\":6,\"ok\":{\"index\":0}}");
+    ws.call(7, "bitboxRequest", "{\"name\":\"nope\"}");
+    assert!(ws.reply(7).contains("\"error\":\"Request has no nope\""));
+    ws.call(8, "bitboxType", "{\"text\":\"ab\"}");
+    assert!(ws.reply(8).contains("\"taps\":12"));
+    ws.call(9, "bitboxClearTaps", "{}");
+    assert!(ws.reply(9).contains("\"taps\":0"));
+    // The session holds the USB: no bridge beside it.
+    ws.call(10, "bridge", "{\"spec\":\"udp:127.0.0.1:0\"}");
+    assert!(
+        ws.reply(10)
+            .contains("\"error\":\"the BitBox02 host session holds")
+    );
+    // The op went out: pushed with the session's state.
+    loop {
+        let (op, p) = ws.recv();
+        let s = String::from_utf8_lossy(&p);
+        if op == 1 && s.starts_with("{\"push\":\"bitbox\"") && s.contains("\"name\":\"info\"") {
+            assert!(s.contains("\"busy\":true"), "{s}");
+            break;
+        }
+    }
+    ws.call(11, "bitboxStop", "{}");
+    assert_eq!(ws.reply(11), "{\"id\":11,\"ok\":{\"session\":false}}");
 }
 
 /// The same on a published Model One, when `WLTEMU_T1_FW` names one: the

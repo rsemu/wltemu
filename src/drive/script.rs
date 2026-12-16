@@ -3657,7 +3657,8 @@ fn bitbox_step(d: &mut Driver, c: &BitboxStep, st: &mut State) -> Result<(), Dri
         BitboxStep::SignTx(args) => {
             let a: Vec<String> = args.iter().map(|x| st.expand(x)).collect();
             Op::SignTx(alloc::boxed::Box::new(
-                bitbox_signer(&a).map_err(|e| bad("bitbox sign-tx", e))?,
+                super::bitbox::sign::Signer::from_words(&a)
+                    .map_err(|e| bad("bitbox sign-tx", e))?,
             ))
         }
         BitboxStep::Start
@@ -3673,51 +3674,6 @@ fn bitbox_step(d: &mut Driver, c: &BitboxStep, st: &mut State) -> Result<(), Dri
         .ok_or_else(|| bad("a bitbox session (`bitbox start` first)", "none".into()))?
         .queue(op);
     Ok(())
-}
-
-/// The transaction `bitbox sign-tx` signs.
-#[cfg(feature = "btc")]
-fn bitbox_signer(a: &[String]) -> Result<super::bitbox::sign::Signer, String> {
-    use super::bitbox::sign::{Input, Output, Signer, p2wpkh, pubkey_at};
-    use super::btc::{Network, address_to_script, tx::funding_tx};
-    let account = super::proto::path(&a[0])?;
-    let xpub = &a[1];
-    let amount = |x: &String| x.parse::<u64>().map_err(|_| format!("{x}: not satoshis"));
-    let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
-    let mut i = 2;
-    while i < a.len() {
-        match (a[i].as_str(), a.get(i + 1), a.get(i + 2)) {
-            ("in", Some(p), Some(v)) => {
-                let path = super::proto::path(p)?;
-                let pubkey = pubkey_at(xpub, &account, &path)?;
-                let prev = funding_tx(
-                    alloc::vec![super::btc::tx::txout(amount(v)?, p2wpkh(&pubkey))],
-                    inputs.len() as u32,
-                );
-                inputs.push(Input { path, pubkey, prev });
-            }
-            ("out", Some(addr), Some(v)) => outputs.push(Output {
-                path: None,
-                value: amount(v)?,
-                script: address_to_script(addr, Network::Main).map_err(|e| format!("{e}"))?,
-            }),
-            ("change", Some(p), Some(v)) => {
-                let path = super::proto::path(p)?;
-                let pubkey = pubkey_at(xpub, &account, &path)?;
-                outputs.push(Output {
-                    path: Some(path),
-                    value: amount(v)?,
-                    script: p2wpkh(&pubkey),
-                });
-            }
-            _ => return Err(format!("at {:?}", a[i..].join(" "))),
-        }
-        i += 3;
-    }
-    if inputs.is_empty() || outputs.is_empty() {
-        return Err("no inputs or no outputs".into());
-    }
-    Ok(Signer::new(account, inputs, outputs))
 }
 
 #[cfg(not(feature = "btc"))]
@@ -4383,8 +4339,8 @@ fn trezor_step(
         }
         #[cfg(feature = "btc")]
         Command::TrezorSignTx(args) => {
-            use super::btc::{self, Network, tx::funding_tx_to};
-            use super::trezor::sign::{PlanInput, PlanOutput, SignPlan, script_types};
+            use super::btc;
+            use super::trezor::sign::SignPlan;
             let a: Vec<String> = args.iter().map(|x| st.expand(x)).collect();
             let bad = |m: String| {
                 DriveError::Failed {
@@ -4392,54 +4348,7 @@ fn trezor_step(
                 seen: m,
             }
             };
-            let amount = |x: &String| {
-                x.parse::<u64>()
-                    .map_err(|_| bad(format!("{x}: not satoshis")))
-            };
-            let mut plan = SignPlan::default();
-            let mut i = 0;
-            while i < a.len() {
-                match (a[i].as_str(), a.get(i + 1), a.get(i + 2), a.get(i + 3)) {
-                    ("in", Some(p), Some(addr), Some(v)) => {
-                        let path = super::proto::path(p).map_err(bad)?;
-                        let (spend, _) = script_types(&path).map_err(bad)?;
-                        let nonce = plan.inputs.len() as u32;
-                        let prev = funding_tx_to(addr, amount(v)?, Network::Main, nonce)
-                            .map_err(|e| bad(format!("{e}")))?;
-                        plan.inputs.push(PlanInput {
-                            path,
-                            script_type: spend,
-                            prev,
-                            prev_index: 0,
-                        });
-                        i += 4;
-                    }
-                    ("out", Some(addr), Some(v), _) => {
-                        plan.outputs.push(PlanOutput {
-                            address: Some(addr.clone()),
-                            path: None,
-                            amount: amount(v)?,
-                            script_type: "PAYTOADDRESS",
-                        });
-                        i += 3;
-                    }
-                    ("change", Some(p), Some(v), _) => {
-                        let path = super::proto::path(p).map_err(bad)?;
-                        let (_, pay) = script_types(&path).map_err(bad)?;
-                        plan.outputs.push(PlanOutput {
-                            address: None,
-                            path: Some(path),
-                            amount: amount(v)?,
-                            script_type: pay,
-                        });
-                        i += 3;
-                    }
-                    _ => return Err(bad(format!("at {:?}", a[i..].join(" ")))),
-                }
-            }
-            if plan.inputs.is_empty() || plan.outputs.is_empty() {
-                return Err(bad("no inputs or no outputs".into()));
-            }
+            let plan = SignPlan::from_words(&a).map_err(bad)?;
             for (n, inp) in plan.inputs.iter().enumerate() {
                 host.log(&format!(
                     "sign-tx: input {n} spends made-up {}:0",

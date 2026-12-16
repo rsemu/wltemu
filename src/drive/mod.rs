@@ -37,6 +37,7 @@ pub mod btc;
 pub mod catcard;
 #[cfg(feature = "btc")]
 pub mod ckcc;
+pub mod fingers;
 pub mod glyph;
 pub mod jade;
 pub mod keepkey;
@@ -415,7 +416,7 @@ impl Driver {
     /// and nothing changes.
     ///
     /// What the driver holds beside the wallet is not in a state. A
-    /// [`trezor::Session`] attached to the driver is stopped, because its
+    /// [`trezor::Session`] (or a `bitbox::Session`) attached to the driver is stopped, because its
     /// half of the conversation belongs to the run being replaced (start a
     /// new one); other attachments (a USB bridge) stay, and host software on
     /// the far side sees the device as it was at the save. The screen mark
@@ -436,6 +437,14 @@ impl Driver {
             self.now_ns = r.u64()?;
         }
         self.detach::<trezor::Session>();
+        // A BitBox02 host session's channel belongs to the run replaced
+        // too (the device it paired with is gone): pair again.
+        #[cfg(feature = "btc")]
+        {
+            self.detach::<bitbox::Session>();
+        }
+        // So are taps a panel queued.
+        self.detach::<fingers::Fingers>();
         self.mark();
         Ok(f)
     }

@@ -64,7 +64,15 @@
 //! wallet's driver exactly as the browser build's `wltemu_trezor` does; while
 //! a session is attached, its new history entries are pushed as
 //! `{"push":"trezor","next":n,"entries":[...]}`. A session and a `bridge`
-//! both want the wallet's USB: one at a time.
+//! both want the wallet's USB: one at a time. `trezorSignTx` and
+//! `trezorPress` are `signTx` and `press` (the KeepKey panel's).
+//!
+//! The BitBox02 host panel ([`crate::drive::bitbox::live`]): `bitbox<Call>`
+//! for each of its calls (`bitboxStart`, `bitboxPair`, `bitboxRequest`,
+//! `bitboxType`, `bitboxHold`, `bitboxCard`, ...), as the browser build's
+//! `wltemu_bitbox` answers them; while a session is attached, its new
+//! entries and state are pushed as `{"push":"bitbox", ...}` with the fields
+//! of `bitboxHistory`.
 //!
 //! Save states ([`crate::wallet::state`]): `saveState` answers
 //! `{"bytes": n}` right after sending the `.wltstate` file as a binary
@@ -171,6 +179,11 @@ struct Session {
     wallet: Option<Driver>,
     /// How many Trezor session history entries the page has been sent.
     wire_sent: usize,
+    /// How many BitBox02 session history entries the page has been sent.
+    bitbox_sent: usize,
+    /// What the last BitBox02 push said of the session's state: entries,
+    /// busy, taps queued, paired, the pairing code.
+    bitbox_key: (usize, bool, bool, bool, String),
     /// The USB bridge, pumped after every slice while the wallet runs.
     bridge: Option<Box<dyn crate::bridge::Bridge>>,
     /// The binary message waiting for the call that uses it.
@@ -234,6 +247,8 @@ pub(super) fn run(
         out: conn,
         wallet: None,
         wire_sent: 0,
+        bitbox_sent: 0,
+        bitbox_key: Default::default(),
         bridge: None,
         bytes: None,
         staged: None,
@@ -320,6 +335,7 @@ impl Session {
                 None => {}
             }
             self.push_wire()?;
+            self.push_bitbox()?;
             self.push_frame(false)?;
             if self.last_status.elapsed() >= STATUS_EVERY {
                 self.push_status()?;
@@ -657,6 +673,9 @@ impl Session {
                 Some(_) if self.trezor_session() => Err(String::from(
                     "the Trezor host session holds the wallet's USB; stop it first",
                 )),
+                Some(_) if self.bitbox_session() => Err(String::from(
+                    "the BitBox02 host session holds the wallet's USB; stop it first",
+                )),
                 Some(spec) => {
                     self.bridge = None; // free the port first
                     crate::bridge::open(spec).map(|b| {
@@ -732,6 +751,7 @@ impl Session {
                     .map_err(|e| format!("{e}"))
             }
             c if c.starts_with("trezor") => self.trezor(c, text),
+            c if c.starts_with("bitbox") => self.bitbox(c, text),
             _ => Err(format!("unknown call {call:?}")),
         };
         let pushed_open = matches!(call, "open" | "loadState") && self.wallet.is_some();
@@ -791,6 +811,7 @@ impl Session {
         }
         self.status_virt = self.virt;
         self.wire_sent = 0;
+        self.bitbox_sent = 0;
         self.repace();
         let mut o = String::from("{\"loaded\":true");
         used.json_fields(&mut o);
@@ -818,6 +839,7 @@ impl Session {
                 self.engine = Some(eng);
                 self.opened = Some(img);
                 self.wire_sent = 0;
+                self.bitbox_sent = 0;
                 self.paused = false;
                 self.virt = 0;
                 self.status_virt = 0;
@@ -931,6 +953,8 @@ impl Session {
             "trezorSend" => "send",
             "trezorCode" => "code",
             "trezorHistory" => "history",
+            "trezorSignTx" => "signTx",
+            "trezorPress" => "press",
             _ => return Err(format!("unknown call {call:?}")),
         };
         if name == "start" && self.bridge.is_some() {
@@ -975,6 +999,92 @@ impl Session {
         o.push_str("]}");
         self.wire_sent = s.history.len();
         ws::write_text(&mut self.out, &o)
+    }
+
+    /// Whether a BitBox02 host session is attached to the wallet.
+    fn bitbox_session(&self) -> bool {
+        #[cfg(feature = "btc")]
+        return self
+            .wallet
+            .as_ref()
+            .is_some_and(|d| d.attachment::<crate::drive::bitbox::Session>().is_some());
+        #[cfg(not(feature = "btc"))]
+        false
+    }
+
+    /// `bitboxSchema`, `bitboxStart`, `bitboxStop`, `bitboxHistory`,
+    /// `bitboxPair`, `bitboxRequest`, ...: [`crate::drive::bitbox::live::call`]
+    /// on the wallet, the call named by what follows `bitbox` (its first
+    /// letter lower-cased), as the browser build's `wltemu_bitbox` takes it.
+    fn bitbox(&mut self, call: &str, text: &str) -> Result<String, String> {
+        #[cfg(feature = "btc")]
+        {
+            use crate::drive::bitbox::{self, live as bb};
+            let rest = call.strip_prefix("bitbox").unwrap_or("");
+            let mut name = rest[..rest.len().min(1)].to_lowercase();
+            name.push_str(rest.get(1..).unwrap_or(""));
+            if name == "start" && self.bridge.is_some() {
+                return Err("a USB bridge holds the wallet's USB; close it first".into());
+            }
+            let req = json::parse(text.as_bytes())?;
+            let r = bb::call(self.wallet.as_mut(), &name, req.get("args"));
+            if name == "start" && r.is_ok() {
+                // The answer holds the history so far; pushes go on from there.
+                self.bitbox_sent = self
+                    .wallet
+                    .as_ref()
+                    .and_then(|d| d.attachment::<bitbox::Session>())
+                    .map_or(0, |s| s.history.len());
+            }
+            r
+        }
+        #[cfg(not(feature = "btc"))]
+        {
+            let _ = (call, text);
+            Err(String::from("bitbox: built without the `btc` feature"))
+        }
+    }
+
+    /// Push the BitBox02 session's new history entries and its state, when
+    /// anything changed: `{"push":"bitbox", ...}` with the fields of
+    /// [`crate::drive::bitbox::live::history_json`] from the first entry
+    /// not yet sent.
+    fn push_bitbox(&mut self) -> io::Result<()> {
+        #[cfg(feature = "btc")]
+        {
+            use crate::drive::bitbox::{self, live as bb};
+            let Some(d) = self.wallet.as_ref() else {
+                return Ok(());
+            };
+            let Some(s) = d.attachment::<bitbox::Session>() else {
+                return Ok(());
+            };
+            let (n, busy) = (s.history.len(), s.is_busy());
+            let taps = d
+                .attachment::<bb::Fingers>()
+                .map_or(0, bb::Fingers::pending);
+            // Also when only the state moved: an op finishing, taps played,
+            // a pairing code to show (before the device confirms it).
+            let key = (
+                n,
+                busy,
+                taps > 0,
+                s.is_paired(),
+                String::from(s.pairing_code()),
+            );
+            if n <= self.bitbox_sent && key == self.bitbox_key {
+                return Ok(());
+            }
+            let h = bb::history_json(d, self.bitbox_sent);
+            self.bitbox_sent = n;
+            self.bitbox_key = key;
+            let o = format!("{{\"push\":\"bitbox\",{}", &h[1..]);
+            ws::write_text(&mut self.out, &o)
+        }
+        #[cfg(not(feature = "btc"))]
+        {
+            Ok(())
+        }
     }
 
     fn scenarios(&self) -> Result<std::sync::Arc<dyn run::Scenarios>, String> {

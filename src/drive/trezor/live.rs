@@ -29,6 +29,7 @@ use alloc::vec::Vec;
 use super::schema::SCHEMA;
 use super::{Dir, Logged, Session};
 use crate::drive::Driver;
+use crate::drive::fingers::Fingers;
 use crate::drive::proto::{self, Fields, Message, Schema, Ty, Value};
 use crate::json::{self, Value as Json};
 
@@ -317,7 +318,9 @@ pub fn history_json(s: &Session, from: usize) -> String {
     }
     let (thp, credential) = s.thp_status();
     o.push_str(&format!(
-        ",\"thp\":{thp},\"credential\":{credential},\"next\":{},\"entries\":[",
+        ",\"thp\":{thp},\"credential\":{credential},\"entropy\":{},\"signing\":{},\"next\":{},\"entries\":[",
+        s.entropy.is_some(),
+        signing(s),
         s.history.len()
     ));
     for (i, l) in s.history.iter().enumerate().skip(from) {
@@ -330,13 +333,34 @@ pub fn history_json(s: &Session, from: usize) -> String {
     o
 }
 
+/// `h` (a [`history_json`]) with `"taps"`: the input `press` queued that is
+/// still to play.
+fn with_taps(d: &Driver, mut h: String) -> String {
+    let n = d.attachment::<Fingers>().map_or(0, Fingers::pending);
+    h.pop();
+    h.push_str(&format!(",\"taps\":{n}}}"));
+    h
+}
+
+/// Whether a `signTx` is under way (the session answering `TxRequest`).
+fn signing(s: &Session) -> bool {
+    #[cfg(feature = "btc")]
+    return s.sign.is_some();
+    #[cfg(not(feature = "btc"))]
+    {
+        let _ = s;
+        false
+    }
+}
+
 /// Answer one front-end call on the interactive wallet's driver (`None`
 /// while no wallet runs). `call` is one of:
 ///
 /// - `schema`: [`schema_json`] of the Trezor schema (needs no wallet).
-/// - `start {autoAck?, passphrase?, thp?, unlock?, reconnect?}`: attach a
+/// - `start {autoAck?, passphrase?, entropy?, thp?, unlock?, reconnect?}`: attach a
 ///   [`Session`] (or change the running one's settings); `passphrase: null`
-///   stops answering `PassphraseRequest`. `thp`: speak THP (a channel and
+///   stops answering `PassphraseRequest`; `entropy` (hex, or `null`) the
+///   bytes `EntropyRequest` is answered with. `thp`: speak THP (a channel and
 ///   the handshake by itself), `unlock` setting the handshake's "try to
 ///   unlock"; `reconnect` with `thp`: a new connection presenting the
 ///   pairing credential. Answers as `history` from its end.
@@ -344,8 +368,12 @@ pub fn history_json(s: &Session, from: usize) -> String {
 /// - `stop`: detach it; `null`.
 /// - `send {name, fields?}`: queue a message; `{"index": n}`, its place in
 ///   the history.
-/// - `history {from?}`: [`history_json`]; `{"session":false}` without a
-///   session.
+/// - `signTx {inputs, outputs, change?}` (the `btc` feature): `SignTx`, the
+///   `TxRequest`s answered from the plan ([`sign_words`]); `{"index": n}`.
+/// - `press {index?, ms?}`: hold a button `ms` of virtual time
+///   ([`Fingers`]); `{"taps": n}`.
+/// - `history {from?}`: [`history_json`] with `taps`; `{"session":false}`
+///   without a session.
 ///
 /// Messages the device sends are kept only in the history: nothing here
 /// consumes them, so the inbox is emptied (and the log lines a scenario
@@ -381,6 +409,21 @@ pub fn call(d: Option<&mut Driver>, call: &str, args: &Json) -> Result<String, S
                 _ => return Err(String::from("autoAck: true or false")),
             }
             if let Json::Obj(m) = args
+                && let Some(e) = m.get("entropy")
+            {
+                // `EntropyAck`'s bytes, in hex (`null`: leave the
+                // `EntropyRequest` to the page).
+                s.entropy = match e {
+                    Json::Null => None,
+                    Json::Str(h) => Some(
+                        proto::unhex(h.trim_start_matches("hex:"))
+                            .filter(|b| !b.is_empty())
+                            .ok_or("entropy: hex bytes or null")?,
+                    ),
+                    _ => return Err(String::from("entropy: hex bytes or null")),
+                };
+            }
+            if let Json::Obj(m) = args
                 && let Some(p) = m.get("passphrase")
             {
                 s.passphrase = match p {
@@ -403,7 +446,8 @@ pub fn call(d: Option<&mut Driver>, call: &str, args: &Json) -> Result<String, S
                 return Err(String::from("thp: built without the `trezor` feature"));
             }
             let n = s.history.len();
-            Ok(history_json(s, n))
+            let h = history_json(s, n);
+            Ok(with_taps(d, h))
         }
         #[cfg(feature = "trezor")]
         "code" => {
@@ -417,7 +461,23 @@ pub fn call(d: Option<&mut Driver>, call: &str, args: &Json) -> Result<String, S
         }
         "stop" => {
             d.detach::<Session>();
+            d.detach::<Fingers>();
             Ok(String::from("{\"session\":false}"))
+        }
+        // Hold a button for `ms` of virtual time ([`Fingers`]): a KeepKey's
+        // confirmation, timed as on the device whatever the page's pace.
+        "press" => {
+            let index = args.get("index").num().unwrap_or(0.0);
+            let ms = args.get("ms").num().unwrap_or(1500.0);
+            if !(0.0..16.0).contains(&index) || !(1.0..=60_000.0).contains(&ms) {
+                return Err(String::from("press: index 0-15, ms 1-60000"));
+            }
+            if d.attachment::<Fingers>().is_none() {
+                d.attach(alloc::boxed::Box::new(Fingers::default()));
+            }
+            let f = d.attachment_mut::<Fingers>().expect("just attached");
+            f.press(index as u8, ms as u64 * 1_000_000, 500_000_000);
+            Ok(format!("{{\"taps\":{}}}", f.pending()))
         }
         "send" => {
             let s = d
@@ -432,15 +492,63 @@ pub fn call(d: Option<&mut Driver>, call: &str, args: &Json) -> Result<String, S
             s.send(name, f)?;
             Ok(format!("{{\"index\":{index}}}"))
         }
+        // `signtx`: the browser build's lower-cased call name.
+        #[cfg(feature = "btc")]
+        "signTx" | "signtx" => {
+            let s = d
+                .attachment_mut::<Session>()
+                .ok_or("no trezor session (start one first)")?;
+            let plan = super::sign::SignPlan::from_words(&sign_words(args)?)?;
+            let index = s.history.len();
+            let start = plan.sign_tx();
+            s.sign = Some(plan);
+            s.send("SignTx", start)?;
+            Ok(format!("{{\"index\":{index}}}"))
+        }
         "history" => {
             let from = args.get("from").num().unwrap_or(0.0).max(0.0) as usize;
             Ok(match d.attachment::<Session>() {
-                Some(s) => history_json(s, from),
-                None => String::from("{\"session\":false}"),
+                Some(s) => {
+                    let h = history_json(s, from);
+                    with_taps(d, h)
+                }
+                None => with_taps(d, String::from("{\"session\":false}")),
             })
         }
         _ => Err(format!("unknown trezor call {call:?}")),
     }
+}
+
+/// The words of a `trezor sign-tx` step ([`super::sign::SignPlan::from_words`])
+/// from `signTx`'s arguments: `inputs` `[{path, address, amount}]`,
+/// `outputs` `[{address, amount}]`, `change` `[{path, amount}]` (amounts in
+/// satoshis, as numbers or decimal strings).
+#[cfg(feature = "btc")]
+pub fn sign_words(args: &Json) -> Result<Vec<String>, String> {
+    let text = |v: &Json, what: &str| -> Result<String, String> {
+        match v {
+            Json::Str(s) if !s.trim().is_empty() => Ok(s.trim().to_string()),
+            Json::Num(_) => integer(v)
+                .filter(|n| *n >= 0)
+                .map(|n| n.to_string())
+                .ok_or_else(|| format!("{what}: a whole number")),
+            _ => Err(format!("{what}: missing")),
+        }
+    };
+    let mut w = Vec::new();
+    for (key, word, fields) in [
+        ("inputs", "in", &["path", "address", "amount"][..]),
+        ("outputs", "out", &["address", "amount"][..]),
+        ("change", "change", &["path", "amount"][..]),
+    ] {
+        for (i, e) in args.get(key).arr().iter().enumerate() {
+            w.push(word.to_string());
+            for f in fields {
+                w.push(text(e.get(f), &format!("{key}[{i}].{f}"))?);
+            }
+        }
+    }
+    Ok(w)
 }
 
 /// [`call`] with the request as JSON text, `{"call": ..., "args": {...}}`,

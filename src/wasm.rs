@@ -494,6 +494,25 @@ pub unsafe extern "C" fn wltemu_trezor(ptr: *const u8, len: u32) -> u32 {
     reply(out)
 }
 
+/// The BitBox02 host panel: `request` is `{"call": ..., "args": {...}}` with
+/// a call of [`crate::drive::bitbox::live::call`] (`schema`, `start`,
+/// `stop`, `history`, `pair`, `request`, `type`, `hold`, `card`, ...), run
+/// on the session's wallet; the reply is `{"ok": ...}` or
+/// `{"error": "..."}`. The same calls the local server answers as
+/// `bitboxSchema`, `bitboxStart`, ...
+///
+/// # Safety
+///
+/// `ptr` must point at `len` initialised bytes.
+#[cfg(feature = "btc")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wltemu_bitbox(ptr: *const u8, len: u32) -> u32 {
+    // SAFETY: the caller guarantees `len` readable bytes at `ptr`.
+    let req = unsafe { core::slice::from_raw_parts(ptr, len as usize) };
+    let out = SESSION.with(|s| crate::drive::bitbox::live::call_text(s.borrow_mut().as_mut(), req));
+    reply(out)
+}
+
 /// Save the session's state (`wallet::state`, with the driver's clock):
 /// returns 1 and the result buffer holds the `.wltstate` bytes; 0 and the
 /// reply is `{"error": ...}` when there is no session or the board cannot

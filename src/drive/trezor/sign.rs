@@ -57,6 +57,62 @@ pub struct SignPlan {
     pub signatures: Vec<(u32, Vec<u8>)>,
 }
 
+impl SignPlan {
+    /// A plan from a scenario's words (`trezor sign-tx`), the web panel's
+    /// too: `in PATH ADDRESS AMOUNT` (the device's key at PATH, which the
+    /// made-up previous transaction pays AMOUNT at ADDRESS), `out ADDRESS
+    /// AMOUNT`, `change PATH AMOUNT`, in any number and order.
+    pub fn from_words(a: &[String]) -> Result<SignPlan, String> {
+        use crate::drive::btc::{Network, tx::funding_tx_to};
+        let amount = |x: &String| x.parse::<u64>().map_err(|_| format!("{x}: not satoshis"));
+        let mut plan = SignPlan::default();
+        let mut i = 0;
+        while i < a.len() {
+            match (a[i].as_str(), a.get(i + 1), a.get(i + 2), a.get(i + 3)) {
+                ("in", Some(p), Some(addr), Some(v)) => {
+                    let path = proto::path(p)?;
+                    let (spend, _) = script_types(&path)?;
+                    let nonce = plan.inputs.len() as u32;
+                    let prev = funding_tx_to(addr, amount(v)?, Network::Main, nonce)
+                        .map_err(|e| format!("{e}"))?;
+                    plan.inputs.push(PlanInput {
+                        path,
+                        script_type: spend,
+                        prev,
+                        prev_index: 0,
+                    });
+                    i += 4;
+                }
+                ("out", Some(addr), Some(v), _) => {
+                    plan.outputs.push(PlanOutput {
+                        address: Some(addr.clone()),
+                        path: None,
+                        amount: amount(v)?,
+                        script_type: "PAYTOADDRESS",
+                    });
+                    i += 3;
+                }
+                ("change", Some(p), Some(v), _) => {
+                    let path = proto::path(p)?;
+                    let (_, pay) = script_types(&path)?;
+                    plan.outputs.push(PlanOutput {
+                        address: None,
+                        path: Some(path),
+                        amount: amount(v)?,
+                        script_type: pay,
+                    });
+                    i += 3;
+                }
+                _ => return Err(format!("at {:?}", a[i..].join(" "))),
+            }
+        }
+        if plan.inputs.is_empty() || plan.outputs.is_empty() {
+            return Err("no inputs or no outputs".into());
+        }
+        Ok(plan)
+    }
+}
+
 /// `InputScriptType` and change `OutputScriptType` for a path's purpose
 /// (BIP-44 P2PKH, BIP-49 P2SH-P2WPKH, BIP-84 P2WPKH, BIP-86 P2TR).
 pub fn script_types(path: &[u32]) -> Result<(&'static str, &'static str), String> {

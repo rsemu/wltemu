@@ -34,6 +34,8 @@
 //! and channel ids come from a counter, not a random source: a run is a
 //! pure function of its inputs (CLAUDE.md).
 
+pub mod card;
+pub mod live;
 pub mod noise;
 pub mod sign;
 pub mod u2f;
@@ -579,6 +581,14 @@ pub struct Session {
     /// Credentials registered in this session: application parameter, key
     /// handle, public key.
     credentials: Vec<([u8; 32], Vec<u8>, [u8; 65])>,
+    /// Select the USB interface each op needs by itself: the HWW one (0)
+    /// for the BitBoxApp's requests, the U2F one (1) for U2F, as a browser
+    /// reaches the U2F interface while the app holds the other. Off for a
+    /// scenario, which selects with `usb select`; on for the web panel.
+    pub auto_interface: bool,
+    /// The interface the op in progress needs, and the one selected.
+    iface: u8,
+    selected: Option<u8>,
 }
 
 impl core::fmt::Debug for Session {
@@ -621,7 +631,20 @@ impl Session {
             u2f_cid: None,
             u2f: None,
             credentials: Vec::new(),
+            auto_interface: false,
+            iface: 0,
+            selected: None,
         }
+    }
+
+    /// Whether the session holds a channel (a pairing that went through).
+    pub fn is_paired(&self) -> bool {
+        self.channel.is_some()
+    }
+
+    /// Whether an op is in progress or waiting.
+    pub fn is_busy(&self) -> bool {
+        self.stage != Stage::Idle || !self.ops.is_empty()
     }
 
     /// Queue an op.
@@ -712,6 +735,10 @@ impl Session {
     }
 
     fn start(&mut self, op: Op) {
+        self.iface = match op {
+            Op::U2fInit | Op::U2fRegister(..) | Op::U2fAuthenticate(..) => 1,
+            _ => 0,
+        };
         match op {
             Op::Info => {
                 self.record(Dir::Out, "info", Vec::new());
@@ -1128,6 +1155,19 @@ impl Attachment for Session {
             && let Some(op) = self.ops.pop_front()
         {
             self.start(op);
+        }
+        if self.auto_interface && self.selected != Some(self.iface) && !self.out.is_empty() {
+            match wallet.usb_select_interface(self.iface) {
+                Ok(()) => self.selected = Some(self.iface),
+                Err(e) if self.iface != 0 => {
+                    self.out.clear();
+                    self.u2f = None;
+                    self.iface = 0;
+                    self.fail(format!("no USB interface {}: {e}", 1));
+                }
+                // A board with the one interface: nothing to select.
+                Err(_) => self.selected = Some(0),
+            }
         }
         if wallet.usb_ready()
             && let Some(r) = self.out.pop_front()
