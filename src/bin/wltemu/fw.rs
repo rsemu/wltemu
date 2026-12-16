@@ -24,7 +24,8 @@
 //! ```text
 //! lists/<name>             raw lists, refreshed after an hour; a stale copy
 //!                          is used (with a warning) when the network fails
-//! files/<source>/<file>    images; SHA-256-checked on every read
+//! files/<source>/<file>    images; SHA-256-checked on every read (a Jade
+//!                          image under its board: files/jade/jade2.0c/<file>)
 //! files/<source>/<file>.sha256   only for unverified sources (first seen)
 //! ```
 
@@ -155,7 +156,19 @@ impl Cache {
     }
 
     fn file_path(&self, e: &Entry) -> PathBuf {
-        self.root.join("files").join(&e.source).join(&e.file)
+        let dir = self.root.join("files").join(&e.source);
+        // Blockstream gives a release's images the same name on different
+        // boards (`1.0.42_noradio_1052672_fw.bin` is the v1.1's and the
+        // Core's): a Jade image goes under its board's directory, the one
+        // its URL names (`.../bin/jade2.0c/<file>`).
+        let board = matches!(e.source.as_str(), "jade" | "jadedev")
+            .then(|| e.url.rsplit('/').nth(1))
+            .flatten()
+            .filter(|b| !b.is_empty() && *b != "." && *b != "..");
+        match board {
+            Some(b) => dir.join(b).join(&e.file),
+            None => dir.join(&e.file),
+        }
     }
 }
 

@@ -305,7 +305,10 @@ versions; not images, not offered) and a `min_version`. A full entry names
 `ble`), `version`, `fwsize` (the image inflated), `cmphash` (the SHA-256 of
 the file as published) and `fwhash` (that of the image inflated). The
 files are the ESP-IDF app images, zlib-compressed (RFC 1950); Jade's OTA
-takes them so and inflates them itself.
+takes them so and inflates them itself. The same file name is used on
+different boards (`1.0.42_noradio_1052672_fw.bin` is the v1.1's and the
+Core's), so the cache keeps each board's images apart:
+`files/jade/<board>/<file>`, `files/jadedev/<board>/<file>`.
 
 `wltemu fw list jade-v1-1` lists the development builds first (`jadedev`;
 `fw:VERSION` names them), then the production builds (`jade`; on the v1.0
