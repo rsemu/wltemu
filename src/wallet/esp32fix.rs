@@ -52,6 +52,8 @@ use crate::board::Edit;
 pub(crate) mod rom;
 #[cfg(feature = "jade")]
 pub(crate) mod s3dma;
+#[cfg(feature = "jade")]
+pub(crate) mod s3sens;
 
 /// The class name a machine description writes.
 pub(crate) const CLASS_NAME: &str = "wltemu.esp32-flash-read-fix";

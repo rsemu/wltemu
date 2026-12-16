@@ -118,7 +118,12 @@ const PLUS: BoardSpec = BoardSpec {
     flash: 8 << 20,
     keys: &[("left", "left"), ("right", "right"), ("front", "press")],
     fragment: include_str!("../../machines/jade-plus.board"),
-    edits: &esp32fix::s3dma::EDITS,
+    edits: &[
+        esp32fix::s3dma::EDITS[0],
+        esp32fix::s3dma::EDITS[1],
+        esp32fix::s3dma::EDITS[2],
+        esp32fix::s3sens::EDIT,
+    ],
     camera: true,
     link: "usb",
     fifo_stopgap: false,
@@ -204,6 +209,7 @@ const CORE: BoardSpec = BoardSpec {
         esp32fix::s3dma::EDITS[0],
         esp32fix::s3dma::EDITS[1],
         esp32fix::s3dma::EDITS[2],
+        esp32fix::s3sens::EDIT,
     ],
     camera: false,
     link: "usb",
@@ -678,6 +684,8 @@ impl Jade {
         let dma_shims: Arc<Captured<esp32fix::s3dma::Shim>> = Arc::new(Captured::new());
         esp32fix::s3dma::install(&mut registry, &mut classes, &mut bindings, &dma_shims)
             .map_err(rs)?;
+        // The S3's SENS, its ADC conversions completing (rsemu#320).
+        esp32fix::s3sens::install(&mut registry, &mut classes, &mut bindings).map_err(rs)?;
         bindings.replace("cpu.xtensa", move |props| {
             let cpu = Arc::new(Cpu::from_props(props)?);
             kept.push(&cpu);
