@@ -156,6 +156,15 @@ Scenario steps (`src/drive/lnbits.rs`, docs/automation.md, *LNbits steps*):
 minted from fixed labels, so a run replays bit for bit; the device's come
 from its RNG, which the machine seed drives.
 
+The web UI's **LNbits host** panel (web/README.md, *Host panels*;
+`src/drive/lnbits/live.rs`) is the same link from the page, in the tab and
+over `wltemu serve`: pairing (the code beside the one the device shows),
+`/restore`, `/wipe`, `/password`, `/xpub`, `/address`, the PSBT transfer
+with each acknowledgement awaited by the session itself, `/sign`, and any
+command line. The device's buttons stay the page's: the hash screen at
+first boot, the pairing window and the PSBT review are answered on the
+device face.
+
 ## Status
 
 | model | first screen | driven | scenarios |

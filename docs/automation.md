@@ -1393,6 +1393,50 @@ The e2e tests pair a published 9.29.0 and create a wallet to a backup on
 the card, then read its xpub, on both backends (`web/e2e/run.mjs`, "bitbox
 host").
 
+## The host panels: Jade, LNbits, Coldcard, the microSD card
+
+Wallets that need a host to be set up or used over USB get a panel of their
+own on the **device** view, beside the Trezor one: the page is the host
+software, on the wallet running interactively (web/README.md, *Host
+panels*, lists what each does). Each is one library function on the
+interactive `drive::Driver`, JSON in, JSON out, as the Trezor panel's is
+(`drive::panel`):
+
+| panel | library | browser export | server calls | pushes |
+|---|---|---|---|---|
+| Jade | `drive::jade::live::call` | `wltemu_jade` | `jadeStart`, `jadeStop`, `jadeSend {method, params?}`, `jadeHistory {from?}` | `jade` |
+| LNbits | `drive::lnbits::live::call` | `wltemu_lnbits` | `lnbitsStart`, `lnbitsStop`, `lnbitsPair`, `lnbitsSend {line}`, `lnbitsPsbt {network, psbt}`, `lnbitsHistory` | `lnbits` |
+| Coldcard (ckcc) | `drive::ckcc::live::call` | `wltemu_ckcc` | `ckccStart {version?}`, `ckccStop`, `ckccSend {op, ...}`, `ckccHistory` | `ckcc` |
+| microSD card | `drive::card::call` | `wltemu_card` | `cardStatus`, `cardBlank`, `cardInsert`, `cardEject`, `cardPut {name}`, `cardRemove {name}`, `cardGet {name}`, `cardImage` (`slot`, default 0) | — |
+
+A USB host session is a driver attachment pumped every millisecond of
+virtual time, as the scenario steps' are: a request goes out when the page
+asks, the device's answers are read as they arrive, and anything that
+waits on the device (LNbits' pairing and its PSBT transfer, ckcc's polls
+while the person approves) runs in the attachment, so the page keeps
+pressing the device's keys meanwhile. The Jade session is the `jade` steps'
+CBOR (`params` JSON becomes CBOR as itself; strings `hex:`, `b64:` and
+`path:` as in the steps); the LNbits session is the `lnbits` steps' link
+(the same deterministic host key and IVs); the ckcc session *is* the
+`ckcc` steps' `ckcc::Session`, its outcomes (a signed PSBT, a backup, a
+signature) moved into the history for the page. History entries are the
+Trezor panel's (`index, dir, atNs, name, auto, text, fields`); a session's
+`history` answer adds its state (`pending` for Jade; `paired`, `code`,
+`busy` for LNbits; `encrypted`, `idle`, `xfp` for ckcc), and a server pushes
+that answer, from the first entry not sent yet, as `{"push": "jade", ...}`.
+One host session at a time, the Trezor and BitBox02 panels' included, and none beside a `bridge`:
+each reads everything the wallet sends. A loaded save state ends them, as
+it ends a Trezor session.
+
+The card panel works on the card's root directory through `fatlite`, a
+small FAT12/16/32 reader and writer (long names included) that both
+backends use, since fstool (behind the CLI's `wltemu::fat`) does not link
+on wasm32; its tests check that fstool reads what it writes and the other
+way round. A blank card is 32 MiB, an MBR and one FAT16 partition, as
+`fat::format` lays one out (the bytes are its own, the same in the tab and
+on the server). Every change goes in as a person would make it: the card
+out, written, pushed back in (`Wallet::insert_card`).
+
 ## The matrix: `wltemu matrix`
 
 ```sh

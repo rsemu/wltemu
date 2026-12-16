@@ -204,6 +204,20 @@ signer (Options -> Temporary Signer) needs no PIN: `auth_user` answers
 Blockstream's PIN server through the companion app, which no scenario
 models yet.
 
+The web UI's **Jade host** panel (web/README.md, *Host panels*;
+`src/drive/jade/live.rs`) speaks the same RPC from the page, in the tab and
+over `wltemu serve`: the version info, a mnemonic restored as a temporary
+wallet over the RPC (`debug_set_mnemonic {mnemonic, passphrase?,
+temporary_wallet}`, which Jade's dispatcher offers only in builds with
+`CONFIG_DEBUG_MODE`, `main/process/dashboard.c`; none of the published
+images, the development channel's included, is such a build: 1.0.42 dev
+refuses it, as any method it does not offer before a wallet is unlocked,
+with -32002 "hardware locked or uninitialized", so the wallet is restored
+on the device, Options -> Temporary Signer), the account xpub, an address shown,
+a message and a PSBT signed (confirmed on the device face). PIN setup is
+not offered: the panel says that it needs the PIN server, which wltemu does
+not model.
+
 ## Input
 
 The v1.1's jog switch and front button, and the v1.0's wheel push and
@@ -342,6 +356,13 @@ stop-gap: a ROM function cannot be supplied from a board. 1.0.31
 (ESP-IDF v5.2.2) and later do not call it.
 
 ## Open questions
+
+- A save state of a Jade does not load: `snapshot error: a DMA descriptor
+  walk 2560 bytes into a 0-byte buffer` (rsemu-dev-esp32 0.2.3,
+  `dmadesc.rs` `Walker::load`, which refuses a walk whose descriptor is
+  done but whose byte count was kept). Seen loading a state saved after
+  `restore-abandon.inc` (2026-12-17), in the CLI's `--load-state` and the
+  web UI alike; an rsemu issue to file.
 
 - **The v1 boards' camera sees black** (rsemu#290). Frames arrive (the
   scanner's preview is redrawn every 50 ms), but every pixel is 0: with

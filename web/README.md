@@ -26,7 +26,8 @@ rectangles), speed and entropy counters, and the page only renders them
 | `src/scenario-worker.js` | the Web Worker an in-tab scenario run happens in (its own instance of the module) |
 | `src/fonts.js` | glyph fonts the user picked for in-tab runs, kept in local storage |
 | `virtual:wltemu-scenarios` | the repository's `scenarios/` texts (`.wlt`, `.inc`, `.psbt`, `.txt`), bundled at build time (`vite.config.js`) |
-| `src/components/` | `ModelList`, `DeviceFace`, `FirmwarePanel`, `StatePanel` (save states, storage), `CameraPanel` (camera / QR scanner), `TrezorPanel`, `BitboxPanel` (the BitBox02 host), `KeepKeyPanel` (the KeepKey host), `HardwareSheet`, `ScenarioPanel` (the scenarios tab) |
+| `src/components/` | `ModelList`, `DeviceFace`, `FirmwarePanel`, `StatePanel` (save states, storage), `CameraPanel` (camera / QR scanner), `TrezorPanel`, `BitboxPanel` (the BitBox02 host), `KeepKeyPanel` (the KeepKey host), `JadePanel`, `LnbitsPanel`, `ColdcardPanel`, `CardPanel` (the host panels, below), `HardwareSheet`, `ScenarioPanel` (the scenarios tab) |
+| `src/hosts.js` | what the Jade, LNbits and Coldcard panels share: the session on the running wallet, its history pushed (server) or polled (tab) |
 | `src/states.js` | save states and the images they need, the prefix states of in-tab scenario runs, and the files chosen for them (images, resource packages, includes, the files steps read), in IndexedDB |
 | `e2e/` | the browser tests (below) |
 | `public/wltemu.wasm` | *not committed*: copy the cargo build product in |
@@ -129,6 +130,32 @@ cargo run --release -- serve --allow-origin http://localhost:5173
 npm run dev -- --port 5173   # open http://localhost:5173/?server=ws://127.0.0.1:8080/ws
 ```
 
+## Host panels
+
+Under a running wallet's screen, the page is the host software, over the
+wallet's USB (or serial) link, as the vendor's desktop tool would be. Each
+panel is one library call per action (`src/drive/panel.rs`), answered by
+the module's `wltemu_*` export in the tab and by `wltemu serve`'s calls of
+the same names, so both backends do the same thing; a session's history
+(both directions, every message's fields) shows as the Trezor panel's.
+The device keeps running meanwhile: whatever it asks a person to confirm is
+confirmed on the device face. One host session at a time.
+
+| panel | wallets | what it does |
+|---|---|---|
+| Trezor host (`TrezorPanel`), BitBox02 host (`BitboxPanel`), KeepKey host (`KeepKeyPanel`) | Trezor, OneKey; BitBox02; KeepKey | docs/automation.md, their sections |
+| Jade host (`JadePanel`) | Jade v1.0, v1.1, Plus, Core | `get_version_info`, `auth_user`; a mnemonic restored as a temporary wallet (`debug_set_mnemonic`, development builds); `get_xpub`, `get_receive_address` (the variant from the path), `sign_message`, `sign_psbt` (pasted or a file; the signed PSBT downloaded or reused); any method with JSON params. **PIN setup is not modelled**: it needs Blockstream's PIN server, so a wallet saved under a PIN cannot `auth_user`; the panel says so |
+| LNbits host (`LnbitsPanel`) | Bowser on the T-Display | pairing (the code the device shows, beside the host's), then every command sealed: `/restore`, `/wipe` (a new wallet), `/password`, `/seed`, `/xpub`, `/address`; a PSBT sent in chunks, each acknowledgement awaited, reviewed on the device, `/sign`, the signed PSBT downloaded; any command line |
+| Coldcard host (`ColdcardPanel`) | Coldcard Mk3, Mk4, Mk5, Q (stock firmware, and CatCard in its ckcc USB mode) | the ckcc protocol: the encrypted link (v1, v2, v3), version, chain, `mitm` check, account xpub, an address shown, a message signed, a PSBT signed (or finalized), a backup downloaded, a passphrase, any request |
+| microSD card (`CardPanel`) | Coldcard | the card in the slot: a file put on (a blank card made if the slot is empty), the files listed, downloaded, removed; a blank card, an image inserted, ejected, downloaded. The FAT work is `src/fatlite.rs`, in the tab and on the server alike |
+
+Open points: Jade's published builds (the development channel included)
+take no mnemonic over the RPC, so a Jade wallet is set up on the device
+first (Options -> Temporary Signer); and a save state of a Jade does not
+load (`snapshot error: a DMA descriptor walk 2560 bytes into a 0-byte
+buffer`, rsemu-dev-esp32 0.2.3's DMA walker refusing a finished walk's byte
+count), so a restored Jade cannot be saved and resumed in the page yet.
+
 ## Browser tests
 
 `e2e/run.mjs` drives the page in a headless Chrome over the DevTools
@@ -185,6 +212,11 @@ screenshot.
 | keepkey host: set up and get an address | (cached KeepKey 7.14.2 and its boot code; in the tab the page's own fetches answered from the cache) `Initialize`, *new wallet* with the session answering `EntropyRequest`, each backup page confirmed with *hold button* until `Success`, then a BIP-84 address |
 | firmware panel over the server (offline) | a `wltemu serve` of its own on a cache holding a CatCard list and image, the network a dead proxy: Coinkite's list fails in its place, 9.9.9 is listed, fetched by the server (verified) and boots; *restart* has the server fetch it again; a state saved on it, loaded after another image ran, re-opens it through the server; the storage view lists it as the server's |
 | firmware list steers to the factory image | a synthetic Coinkite list of a Mk4 release (plain build listed first) and an older plain build: the list puts *9.9.9 (factory)* first and marks the plain builds *needs factory image first*; `?version=9.9.9` opens the factory build (in the tab: verified, boots, and the plain build then boots on the bootloader it left; `?version=9.9.8`, with no factory build, opens as asked with a warning). Over the server, whose Coinkite list is checked against Coinkite's own key, the server's `firmwareList` answer is replaced by the same release in its shape (its order and `needsFactory` are tests/serve.rs's) and the test checks that the page asks the server for the factory file |
+| jade host (synthetic) | on a Jade v1.1 image that spins: the PIN note; `get_version_info` and `debug_set_mnemonic` go out (the words and `temporary_wallet` in its fields); a params box that is not JSON is refused; the session ends |
+| lnbits host (synthetic) | on a Bowser release that spins: *pair* sends `/pair` and waits for the device's key (no PSBT meanwhile); a command line goes out; in a new session a PSBT's `/psbt-begin` goes out and its acknowledgement is awaited |
+| coldcard host and microSD card (synthetic Mk3) | the Mk3 starts on link v1; a session and an xpub request queued; a file put on an empty slot (a blank card made), listed, downloaded byte for byte, removed; eject; a blank card |
+| jade host on a development Jade v1.1 1.0.42 | (cached image; the tab with `--slow`) the version info (board, `UNINIT`), asked again until the serial link is up; `debug_set_mnemonic` and `get_xpub` refused (-32002) and shown as failures. A restored wallet's signing is the scenarios' (`scenarios/jade-v1-1/`): published builds take no mnemonic over the RPC, and a Jade save state does not load yet (below) |
+| lnbits host on Bowser 0.8.3 | (cached release; the tab with `--slow`) the image hash accepted on the device face, paired (the code the device logs), *abandon x11 about* restored, the BIP-84 account xpub is the mnemonic's |
 | image reports | the panel's report of a Trezor, Passport, Specter DIY and BitBox02 image (no page error on any) |
 | firmware from the server's cache | (cached images) a listed Model One 1.12.1 fetched by the server boots and restarts; a OneKey Classic 3.12.0 boots on its pinned stock bootloader 2.0.0 and draws |
 | camera | on a Passport: a QR code of text, a PNG, nothing |

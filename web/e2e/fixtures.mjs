@@ -329,3 +329,58 @@ export function pgpKey() {
 export function coinkiteSums(files) {
   return files.map(([name, bytes]) => `${createHash("sha256").update(bytes).digest("hex")}  ${name}`).join("\n");
 }
+
+/**
+ * tests/jade.rs's `app`: an ESP-IDF app image whose one IRAM segment
+ * carries Jade's app description and board string, then `code` (default
+ * `j .`, a loop in place). `chip` 0 is the ESP32 (v1.0, v1.1), 9 the S3.
+ */
+export function jadeApp(chip = 0, board = "JADE_V1.1", code = [0x06, 0xff, 0xff]) {
+  const load = chip === 0 ? 0x4008_0000 : 0x4037_8000;
+  const seg = [];
+  const push32 = (v) => seg.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff);
+  push32(0xabcd_5432);
+  seg.push(...new Array(12).fill(0));
+  const ver = new Array(32).fill(0);
+  [..."0.0.99"].forEach((c, i) => (ver[i] = c.charCodeAt(0)));
+  seg.push(...ver, ...new Array(256 - 48).fill(0), 0, ...[...board].map((c) => c.charCodeAt(0)), 0);
+  while (seg.length % 4) seg.push(0);
+  const entry = load + seg.length;
+  seg.push(...code);
+  while (seg.length % 4) seg.push(0);
+  return espImage(entry, load, seg, chip);
+}
+
+/** An ESP-IDF image header, one segment, the checksum padded to 16. */
+function espImage(entry, load, seg, chip = 0) {
+  const a = new Array(24).fill(0);
+  a[0] = 0xe9;
+  a[1] = 1;
+  a[4] = entry & 0xff;
+  a[5] = (entry >>> 8) & 0xff;
+  a[6] = (entry >>> 16) & 0xff;
+  a[7] = (entry >>> 24) & 0xff;
+  a[12] = chip & 0xff;
+  a[13] = chip >> 8;
+  for (const v of [load, seg.length]) a.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff);
+  a.push(...seg);
+  let ck = 0xef;
+  for (const b of seg) ck ^= b;
+  while (a.length % 16 !== 15) a.push(0);
+  a.push(ck);
+  return new Uint8Array(a);
+}
+
+/** tests/lnbits.rs's `release`: a Bowser release zip for the T-Display around `j .`. */
+export function lnbitsRelease() {
+  const load = 0x4008_0000;
+  const seg = [0x32, 0x54, 0xcd, 0xab, ...new Array(252).fill(0)];
+  const entry = load + seg.length;
+  seg.push(0x06, 0xff, 0xff);
+  while (seg.length % 4) seg.push(0);
+  const manifest = JSON.stringify({ name: "Bowser Wallet — lilygo_tdisplay", version: "0.0.99", builds: [{ chipFamily: "ESP32", parts: [{ path: "wallet.ino.bin", offset: 65536 }] }] });
+  return zip([
+    ["manifest.json", new TextEncoder().encode(manifest)],
+    ["wallet.ino.bin", espImage(entry, load, seg)],
+  ]);
+}

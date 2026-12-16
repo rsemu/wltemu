@@ -1,0 +1,36 @@
+/* What the Jade, LNbits, Coldcard and card panels share: TrezorPanel's look. */
+.host { align-self: stretch; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 14px 16px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 12px; }
+.head h2 { margin: 0; font: 600 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.state { font: 600 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 4px 7px; border-radius: 4px; background: var(--raise); color: var(--dim); }
+.state.on { color: var(--ok); }
+.state.warn { color: var(--accent); }
+.opt { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); }
+.grow { flex: 1; }
+.go { font: 600 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; padding: 6px 10px; border-radius: 4px; background: var(--accent); color: #000; }
+.err { color: var(--bad); font-size: 12px; margin: 8px 0 0; white-space: pre-wrap; }
+.note { margin: 10px 0 0; padding: 8px 10px; border-radius: 6px; border: 1px solid #ffb20033; background: #ffb2000a; font-size: 12px; line-height: 1.5; color: var(--dim); }
+.note b { color: var(--fg); font-weight: 600; }
+.note code { font: 11px var(--mono); color: var(--fg); }
+.cols { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(300px, 1.2fr); gap: 18px; margin-top: 12px; }
+@media (max-width: 1300px) { .cols { grid-template-columns: 1fr; } }
+.sub { margin: 12px 0 6px; font: 600 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.compose .sub:first-child, .history .sub:first-child { margin-top: 0; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; align-items: center; }
+.act { padding: 5px 10px; border-radius: 5px; border: 1px solid var(--line); background: var(--raise); font: 12px var(--mono); cursor: pointer; }
+.act:hover { border-color: var(--accent); }
+.act:disabled { opacity: .5; cursor: default; }
+.act.file { position: relative; overflow: hidden; }
+.act.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.qform { display: grid; grid-template-columns: 80px 1fr; gap: 6px 10px; align-items: center; font-size: 12px; color: var(--dim); }
+.pathrow { display: flex; gap: 6px; align-items: center; }
+input:not([type]), input.mono, select, textarea { width: 100%; background: var(--raise); border: 1px solid var(--line); border-radius: 4px; color: var(--fg); padding: 4px 6px; font: 12px var(--mono); box-sizing: border-box; }
+textarea { resize: vertical; }
+select.net { width: auto; }
+.presets { width: 92px !important; flex: none; }
+.hrow { display: flex; justify-content: space-between; align-items: center; }
+.mini { padding: 2px 7px; border-radius: 4px; color: var(--dim); border: 1px solid var(--line); font: 11px var(--mono); cursor: pointer; }
+.answer { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; margin-bottom: 8px; border-radius: 6px; border: 1px solid #3ccf8e44; background: #3ccf8e0d; font-size: 12px; word-break: break-all; }
+.answer.fail { border-color: #ff5c5c55; background: #ff5c5c0d; color: var(--bad); }
+.answer .row { display: flex; gap: 6px; }
+.log { max-height: 520px; }

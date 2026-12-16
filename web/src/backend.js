@@ -281,6 +281,54 @@ export class WasmBackend {
     if ("error" in r) throw new Error(r.error);
     return r.ok;
   }
+
+  // -- the Jade, LNbits and Coldcard host panels (src/drive/panel.rs) -------
+
+  // `<panel>Start`, `<panel>Send`, ...: the server's call names, answered
+  // here by the module's export (`wltemu_jade`, `wltemu_lnbits`,
+  // `wltemu_ckcc`) with `{call, args}`.
+  #panel(exp, prefix, call, args) {
+    const f = this.e[exp];
+    if (!f) throw new Error(`this wltemu.wasm has no ${prefix} host panel; rebuild it`);
+    const name = call.slice(prefix.length, prefix.length + 1).toLowerCase() + call.slice(prefix.length + 1);
+    const req = enc.encode(JSON.stringify({ call: name, args }));
+    const r = JSON.parse(this.#withBytes(req, (p, n) => this.#result(f(p, n))));
+    if ("error" in r) throw new Error(r.error);
+    return r.ok;
+  }
+
+  /** `jadeStart`, `jadeStop`, `jadeSend {method, params}`, `jadeHistory {from}` (src/drive/jade/live.rs). */
+  async jade(call, args = {}) { return this.#panel("wltemu_jade", "jade", call, args); }
+  /** `lnbitsStart`, `lnbitsStop`, `lnbitsPair`, `lnbitsSend {line}`, `lnbitsPsbt {network, psbt}`, `lnbitsHistory {from}` (src/drive/lnbits/live.rs). */
+  async lnbits(call, args = {}) { return this.#panel("wltemu_lnbits", "lnbits", call, args); }
+  /** `ckccStart {version}`, `ckccStop`, `ckccSend {op, ...}`, `ckccHistory {from}` (src/drive/ckcc/live.rs). */
+  async ckcc(call, args = {}) { return this.#panel("wltemu_ckcc", "ckcc", call, args); }
+
+  /**
+   * The card panel (src/drive/card.rs): `cardStatus`, `cardBlank`,
+   * `cardInsert` (`bytes`: the image), `cardEject`, `cardPut {name}`
+   * (`bytes`: the file), `cardRemove {name}`, `cardGet {name}` and
+   * `cardImage`, each with `slot`. `cardGet` and `cardImage` answer
+   * `{name, bytes}` with `bytes` the file's (a Uint8Array); the others the
+   * card status.
+   */
+  async card(call, args = {}, bytes = new Uint8Array(0)) {
+    if (!this.e.wltemu_card) throw new Error("this wltemu.wasm has no card panel; rebuild it");
+    const name = call.slice(4, 5).toLowerCase() + call.slice(5);
+    const req = enc.encode(JSON.stringify({ call: name, args }));
+    const kind = this.#withBytes(req, (rp, rn) => this.#withBytes(bytes, (dp, dn) => this.e.wltemu_card(rp, rn, dp, dn)));
+    const ptr = this.e.wltemu_result_ptr();
+    const len = this.e.wltemu_result_len();
+    const buf = new Uint8Array(this.e.memory.buffer, ptr, len);
+    if (kind === 1) {
+      const n = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0, true);
+      const meta = JSON.parse(utf8.decode(buf.subarray(4, 4 + n)));
+      return { name: meta.name, bytes: buf.slice(4 + n) };
+    }
+    const r = JSON.parse(utf8.decode(buf));
+    if ("error" in r) throw new Error(r.error);
+    return r.ok;
+  }
 }
 
 // `wltemu serve` (src/serve/): the same calls as JSON requests {id, call, args},
@@ -300,6 +348,8 @@ export class WsBackend {
   #state = null;
   // The last bootloader `deriveBootloader` made (binary type 3).
   #derived = null;
+  // The last file or card image a card call sent (binary type 4).
+  #cardBytes = null;
 
   constructor(ws) {
     this.ws = ws;
@@ -349,6 +399,10 @@ export class WsBackend {
     }
     if (v.getUint8(0) === 3) {
       this.#derived = new Uint8Array(buf.slice(4));
+      return;
+    }
+    if (v.getUint8(0) === 4) {
+      this.#cardBytes = new Uint8Array(buf.slice(4));
       return;
     }
     if (v.getUint8(0) !== 1) return;
@@ -515,6 +569,22 @@ export class WsBackend {
   trezor(call, args = {}) { return this.#call(call, args); }
   /** The BitBox02 host panel's calls; new history arrives as `bitbox` pushes. */
   bitbox(call, args = {}) { return this.#call(call, args); }
+  /** The Jade host panel's calls; new history arrives as `jade` pushes. */
+  jade(call, args = {}) { return this.#call(call, args); }
+  /** The LNbits host panel's calls; new history arrives as `lnbits` pushes. */
+  lnbits(call, args = {}) { return this.#call(call, args); }
+  /** The Coldcard host panel's calls; new history arrives as `ckcc` pushes. */
+  ckcc(call, args = {}) { return this.#call(call, args); }
+  /** As WasmBackend.card: the bytes travel as binary messages both ways. */
+  async card(call, args = {}, bytes) {
+    this.#cardBytes = null;
+    const r = await this.#call(call, args, bytes);
+    if (call !== "cardGet" && call !== "cardImage") return r;
+    const b = this.#cardBytes;
+    this.#cardBytes = null;
+    if (!b) throw new Error("the server sent no bytes");
+    return { name: r.name, bytes: b };
+  }
 }
 
 // Pick the backend. `wltemu serve` injects `window.WLTEMU_SERVER` (its own

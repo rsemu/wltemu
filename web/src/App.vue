@@ -13,6 +13,10 @@ import BitboxPanel from "./components/BitboxPanel.vue";
 import KeepKeyPanel from "./components/KeepKeyPanel.vue";
 import StatePanel from "./components/StatePanel.vue";
 import CameraPanel from "./components/CameraPanel.vue";
+import JadePanel from "./components/JadePanel.vue";
+import LnbitsPanel from "./components/LnbitsPanel.vue";
+import ColdcardPanel from "./components/ColdcardPanel.vue";
+import CardPanel from "./components/CardPanel.vue";
 
 const backend = shallowRef(null);
 const version = ref("");
@@ -122,6 +126,11 @@ const isBitbox = computed(() => model.value?.vendor === "bitbox");
 const isKeepKey = computed(() => model.value?.vendor === "keepkey");
 // The Safe 7 speaks only the Trezor Host Protocol (docs/wallets/trezor.md, *Safe 7: THP*).
 const speaksThp = computed(() => model.value?.id === "trezor-t3w1");
+// Wallets with a host panel of their own (src/drive/panel.rs): Jade's CBOR
+// RPC, LNbits' serial commands, Coldcard's ckcc protocol (stock and
+// CatCard), and the Coldcard's microSD card.
+const hostPanel = computed(() => ({ blockstream: "jade", lnbits: "lnbits", coinkite: "ckcc" })[model.value?.vendor] ?? null);
+const hasCard = computed(() => model.value?.vendor === "coinkite");
 
 function say(text, kind = "info") {
   log.value.unshift({ at: new Date().toLocaleTimeString(), text, kind });
@@ -332,6 +341,10 @@ function onInput(ev) {
           <BitboxPanel v-if="live && isBitbox" :key="opened" :backend="backend" :model="model" @log="say" />
           <KeepKeyPanel v-if="live && isKeepKey" :key="opened" :backend="backend" @log="say" />
           <TrezorPanel v-if="live && isKeepKey" :key="`kk-${opened}`" :backend="backend" title="keepkey messages" @log="say" />
+          <JadePanel v-if="live && hostPanel === 'jade'" :key="opened" :backend="backend" @log="say" />
+          <LnbitsPanel v-if="live && hostPanel === 'lnbits'" :key="opened" :backend="backend" @log="say" />
+          <ColdcardPanel v-if="live && hostPanel === 'ckcc'" :key="opened" :backend="backend" :model="model" @log="say" />
+          <CardPanel v-if="live && hasCard" :key="opened" :backend="backend" @log="say" />
           <div class="console">
             <div v-for="(l, i) in log" :key="i" class="line" :class="l.kind">
               <span class="t">{{ l.at }}</span>{{ l.text }}

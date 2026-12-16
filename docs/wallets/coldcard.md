@@ -1064,6 +1064,14 @@ on every Coldcard board (`src/wallet/coldcard.rs`):
   `xpub`, `show`, `smsg`/`smok`, `upld`/`stxn`/`stok`/`dwld`. Version 3
   of the link (HMAC-tagged, per-direction keys; firmware after the Mk3's)
   is not spoken yet.
+- **From the web UI.** The **Coldcard host** panel is the same
+  `ckcc::Session`, driven from the page (`src/drive/ckcc/live.rs`): the
+  link (v1, v2, v3), version and chain, `mitm`, xpub, an address, a
+  message, a PSBT (signed or finalized), a backup, a passphrase; CatCard
+  answers it in its ckcc USB mode. The **microSD card** panel puts a file
+  on the card in the slot and takes the device's files off, in the tab and
+  over `wltemu serve` alike, through `src/fatlite.rs` (fstool does not link
+  on wasm32); web/README.md, *Host panels*.
 
 ### ckcc on stock Mk3 v4.2.0
 

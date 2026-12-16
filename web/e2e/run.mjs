@@ -686,6 +686,174 @@ const TESTS = [
     },
   ],
   [
+    "jade host: requests go out as CBOR, the PIN note, one session at a time (synthetic)",
+    async (t) => {
+      await t.open("?model=jade-v1-1");
+      await t.firmware(file("synthetic-jade.bin", fx.jadeApp()));
+      await t.logged("running synthetic-jade.bin");
+      await t.until(`!!document.querySelector(".jade .note")`, "the Jade panel");
+      const note = await t.eval(`document.querySelector(".jade .note").textContent`);
+      assert(note.includes("PIN setup is not modelled") && note.includes("PIN server"), `the PIN note: ${note}`);
+      await t.click(".jade button", "get_version_info");
+      const outs = `__t.all(".jade .history .msg.out .name").map((n) => n.textContent)`;
+      await t.until(`${outs}.includes("get_version_info")`, "the request in the history");
+      await t.click(".jade button.set-mnemonic");
+      await t.until(`${outs}.includes("debug_set_mnemonic")`, "debug_set_mnemonic in the history");
+      // Its params, as a tree: the words, the temporary flag.
+      await t.eval(`__t.all(".jade .history .msg.out").at(-1).querySelector("button.row").click()`);
+      const body = await t.until(`__t.all(".jade .history .msg.out").at(-1).querySelector(".body")?.textContent`, "its fields");
+      assert(body.includes("abandon abandon") && body.includes("temporary_wallet"), `the params: ${body}`);
+      await t.until(`document.querySelector(".jade .state.on")?.textContent === "session open"`, "the session state");
+      // A bad params box is refused in the page.
+      await t.fill(".jade input.method", "get_xpub");
+      await t.fill(".jade textarea.params", "{nope");
+      await t.click(".jade .compose .pathrow button.go");
+      await t.until(`document.querySelector(".jade .err")?.textContent.includes("params:")`, "the JSON refused");
+      await t.click(".jade .head button.stop");
+      await t.until(`document.querySelector(".jade .head .state")?.textContent === "no session"`, "the session ended");
+    },
+  ],
+  [
+    "lnbits host: pairing, a command line, a PSBT's first chunk awaited (synthetic)",
+    async (t) => {
+      await t.open("?model=lnbits-tdisplay");
+      await t.firmware(file("synthetic-lnbits.zip", fx.lnbitsRelease()));
+      await t.logged("running synthetic-lnbits.zip");
+      await t.until(`!!document.querySelector(".lnbits .note")`, "the LNbits panel");
+      await t.click(".lnbits button.pair");
+      const outs = `__t.all(".lnbits .history .msg.out .name").map((n) => n.textContent)`;
+      await t.until(`${outs}.includes("/pair")`, "/pair in the history");
+      await t.until(`document.querySelector(".lnbits .head .state.warn")?.textContent === "pairing"`, "the session waiting for the device's key");
+      await t.fill(".lnbits input.line", "/ping wltemu");
+      await t.click(".lnbits .compose .pathrow button.go");
+      await t.until(`${outs}.includes("/ping")`, "/ping in the history");
+      // A transfer cannot start while the pairing waits.
+      await t.fill(".lnbits textarea.psbt", "cHNidP8BAA==");
+      assert(await t.eval(`document.querySelector(".lnbits button.send-psbt").disabled`), "no transfer while the pairing waits");
+      await t.click(".lnbits .head button.stop");
+      await t.until(`document.querySelector(".lnbits .head .state")?.textContent === "no session"`, "the session ended");
+      // A new session, not paired: the PSBT's /psbt-begin goes out, its acknowledgement awaited.
+      await t.click(".lnbits .head button.go");
+      await t.until(`document.querySelector(".lnbits .head .state")?.textContent === "session open"`, "a new session");
+      await t.click(".lnbits button.send-psbt");
+      await t.until(`${outs}.includes("/psbt-begin")`, "/psbt-begin in the history");
+      await t.until(`document.querySelector(".lnbits .head .state.warn")?.textContent === "PSBT chunk 0 of 1"`, "the transfer waiting for the device");
+    },
+  ],
+  [
+    "coldcard host and microSD card: ckcc session, a file on and off the card (synthetic Mk3)",
+    async (t) => {
+      await t.open("?model=coldcard-mk3");
+      await t.firmware(file("mk3-release.dfu", fx.mk3Release()));
+      await t.logged("running mk3-release.dfu");
+      await t.until(`!!document.querySelector(".ckcc .note") && !!document.querySelector(".card .files, .card .head")`, "the Coldcard and card panels");
+      // The Mk3 starts on link v1.
+      assert((await t.eval(`document.querySelector(".ckcc select.net").value`)) === "1", "the Mk3's link version");
+      await t.click(".ckcc .head button.go");
+      await t.until(`document.querySelector(".ckcc .head .state.on")?.textContent === "session open"`, "the session");
+      await t.click(".ckcc button.xpub");
+      await t.until(`document.querySelector(".ckcc .head .state.warn")?.textContent === "working"`, "the requests queued (the synthetic device never enumerates)");
+      const err = await t.eval(`document.querySelector(".ckcc .err")?.textContent ?? ""`);
+      assert(!err, `no error: ${err}`);
+      await t.click(".ckcc .head button.stop");
+
+      // The card: a file on (a blank card made for it), listed, off, removed.
+      await t.until(`document.querySelector(".card .head .state")?.textContent === "slot empty"`, "the empty slot");
+      const psbt = file("unsigned.psbt", Buffer.from("cHNidP8BAHECAAAAAT7l", "utf8"));
+      await t.p.setFiles(".card label.put input[type=file]", [psbt]);
+      await t.until(`!!document.querySelector('.card .files li[data-name="unsigned.psbt"]')`, "the file on the card");
+      await t.logged("unsigned.psbt (20 bytes) is on the card");
+      const dl = join(downloads, "unsigned.psbt");
+      rmSync(dl, { force: true });
+      await t.eval(`document.querySelector('.card .files li[data-name="unsigned.psbt"] button.get').click()`);
+      for (let i = 0; i < 50 && !existsSync(dl); i++) await new Promise((r) => setTimeout(r, 100));
+      assert(existsSync(dl) && readFileSync(dl, "utf8") === "cHNidP8BAHECAAAAAT7l", "the file downloaded as it went on");
+      await t.eval(`document.querySelector('.card .files li[data-name="unsigned.psbt"] button.del').click()`);
+      await t.until(`__t.byText(".card .files li", "no files")`, "the file removed");
+      await t.click(".card button", "eject");
+      await t.until(`document.querySelector(".card .head .state")?.textContent === "slot empty"`, "the card out");
+      await t.click(".card button.blank");
+      await t.until(`document.querySelector(".card .head .state")?.textContent === "card in"`, "a blank card in");
+      await t.noErrors();
+    },
+  ],
+  [
+    "jade host on a development Jade v1.1 1.0.42: version info, a locked wallet's refusals (cached image)",
+    async (t) => {
+      // Published Jade builds take no mnemonic over the RPC
+      // (`debug_set_mnemonic` is CONFIG_DEBUG_MODE's), and a Jade save
+      // state does not load yet (rsemu-dev-esp32's DMA walker, web/README.md),
+      // so the restored wallet's signing is the scenarios' (jade-v1-1/
+      // restore-usb.wlt, sign-psbt.wlt, the same CBOR). Here: the panel
+      // against the real firmware, before any wallet.
+      const fw = cached("jadedev/jade1.1dev", "1.0.42_noradio_1036288_fw.bin");
+      if (!fw) skip("no cached jadedev 1.0.42 for the v1.1 (`wltemu fw fetch jade-v1-1 1.0.42 --source jadedev`)");
+      if (t.mode === "wasm" && !SLOW) skip("Jade boots in minutes on the tab's interpreter; run with --slow");
+      await t.open("?model=jade-v1-1");
+      await t.firmware(fw);
+      await t.logged("running 1.0.42_noradio_1036288_fw.bin");
+      await t.until(`!!document.querySelector(".jade .note")`, "the Jade panel");
+      const answer = `(document.querySelector(".jade .answer")?.textContent ?? "")`;
+      for (let i = 0; ; i++) {
+        // A request made before Jade's serial link is up is lost, as on
+        // the board: ask again until it answers.
+        await t.click(".jade button", "get_version_info");
+        try {
+          await t.until(`${answer}.includes("JADE_STATE")`, "Jade's version info", 10_000);
+          break;
+        } catch (e) {
+          if (i >= 90) throw e;
+        }
+      }
+      const info = await t.eval(answer);
+      assert(info.includes("BOARD_TYPE: JADE_V1.1") && info.includes("JADE_STATE: UNINIT"), `the version info: ${info}`);
+      // Not in this build: refused as the dispatcher refuses any method it
+      // does not offer before a wallet is unlocked.
+      await t.click(".jade button.set-mnemonic");
+      await t.until(`${answer}.startsWith("debug_set_mnemonic") && ${answer}.includes("-32002")`, "the refusal");
+      await t.click(".jade button", "get_xpub");
+      await t.until(`${answer}.startsWith("get_xpub") && ${answer}.includes("-32002")`, "get_xpub refused: no wallet");
+      assert(await t.eval(`document.querySelector(".jade .answer").classList.contains("fail")`), "shown as a failure");
+    },
+  ],
+  [
+    "lnbits host on Bowser 0.8.3: paired, restored, its xpub (cached release)",
+    async (t) => {
+      const fw = cached("lnbits", "Bowser-Wallet-v0.8.3-lilygo_tdisplay.zip");
+      if (!fw) skip("no cached Bowser 0.8.3 (`wltemu fw fetch lnbits-tdisplay 0.8.3`)");
+      if (t.mode === "wasm" && !SLOW) skip("Bowser's restore runs 100 000 PBKDF2 rounds: minutes on the tab's interpreter; run with --slow");
+      await t.open("?model=lnbits-tdisplay");
+      await t.firmware(fw);
+      await t.logged("running Bowser-Wallet-v0.8.3-lilygo_tdisplay.zip");
+      await t.until(`!!document.querySelector(".lnbits .note")`, "the LNbits panel");
+      const press = (label) =>
+        t.eval(`(() => { const b = __t.byText(".buttons .key", ${JSON.stringify(label)}); b.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); setTimeout(() => b.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })), 300); return true; })()`);
+      await t.click(".lnbits .head button.go");
+      // The image hash screen is up once the device has read its files
+      // (its /log lines); accept it, then pair inside the window it opens.
+      await t.until(`__t.all(".lnbits .history .msg.in .gist").some((g) => g.textContent.includes("hash.txt"))`, "the device's boot lines", 120_000);
+      for (let i = 0; ; i++) {
+        await new Promise((r) => setTimeout(r, 2_000));
+        await press("accept");
+        await new Promise((r) => setTimeout(r, 1_500));
+        await t.click(".lnbits button.pair");
+        try {
+          await t.until(`!!document.querySelector(".lnbits .state.paired")`, "paired", 8_000);
+          break;
+        } catch (e) {
+          if (i >= 10) throw e;
+        }
+      }
+      const code = await t.eval(`document.querySelector(".lnbits .state.paired").textContent`);
+      assert(/code [0-9A-F]{5}$/.test(code.trim()), `the code: ${code}`);
+      await t.click(".lnbits button.restore");
+      const answer = `(document.querySelector(".lnbits .answer")?.textContent ?? "")`;
+      await t.until(`${answer}.startsWith("/restore") && ${answer}.includes("1")`, "restored", 900_000);
+      await t.click(".lnbits button.xpub");
+      await t.until(`${answer}.includes("xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V")`, "the account xpub", 300_000);
+    },
+  ],
+  [
     "Safe 5 2.8.7: the bootloader Trezor does not publish, made in the page (cached images)",
     async (t) => {
       // 2.8.7 names bootloader 2.1.9, which Trezor does not publish: the
